@@ -160,10 +160,10 @@ const MessageItem = memo(({
           size="xs"
           className="w-6 h-6 text-[10px]"
         />
-        <span className="font-semibold text-slate-700 dark:text-zinc-300">
+        <span className="font-semibold vx-ink-meta">
           {senderDisplayName}
         </span>
-        <span className="text-slate-400 dark:text-zinc-400 text-[10px]">
+        <span className="vx-ink-meta text-[10px]">
           {timeStr}
         </span>
         {isSelf && (

@@ -110,3 +110,166 @@
 .vx-message-actions:has(.vx-message-action-trigger[aria-expanded=true]){opacity:1;z-index:20}
 .vx-message-shell[data-own=true] + .vx-message-actions .vx-message-menu{right:auto;left:0}
 @media(hover:none){.vx-message-action-trigger{min-height:40px}}
+
+/* Liquid Glass: material belongs to the controls, never the conversation text. */
+.vx-app {
+  --vx-ink: #18263d;
+  --vx-muted: #465875;
+  --vx-bg: #e9effa;
+  --vx-panel: #f6f9ff;
+  --vx-line: #c9d5e8;
+  --vx-soft: #e7eefb;
+  --vx-accent: #0753b1;
+  --vx-active: #d8e8ff;
+  --vx-wall: #eaf0fb;
+  --glass-surface: rgba(247, 251, 255, .78);
+  --glass-edge: rgba(255, 255, 255, .88);
+  --glass-reflection: rgba(255, 255, 255, .9);
+  --glass-shadow: rgba(35, 69, 125, .15);
+  --glass-blue: #0964ca;
+  --glass-blue-hover: #0754ac;
+  --glass-mist: #c3d8ff;
+  --glass-lavender: #e1d9fc;
+  --glass-aqua: #bcf0ed;
+  --chat-own: #d8eaff;
+  background:
+    radial-gradient(ellipse at 26% 0%, var(--glass-mist), transparent 57%),
+    radial-gradient(ellipse at 96% 16%, var(--glass-lavender), transparent 46%),
+    radial-gradient(ellipse at 75% 98%, var(--glass-aqua), transparent 55%),
+    var(--vx-bg);
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+}
+.dark .vx-app {
+  --vx-ink: #edf3fd;
+  --vx-muted: #b0bfda;
+  --vx-bg: #0c1323;
+  --vx-panel: #17243c;
+  --vx-line: #364967;
+  --vx-soft: #233552;
+  --vx-accent: #9bc6ff;
+  --vx-active: #253f64;
+  --vx-wall: #101d32;
+  --glass-surface: rgba(19, 31, 52, .84);
+  --glass-edge: rgba(183, 211, 255, .29);
+  --glass-reflection: rgba(174, 207, 255, .24);
+  --glass-shadow: rgba(0, 0, 0, .32);
+  --glass-blue: #2878d9;
+  --glass-blue-hover: #256ab9;
+  --glass-mist: #22447a;
+  --glass-lavender: #36294e;
+  --glass-aqua: #163c4b;
+  --chat-own: #234570;
+}
+.vx-top, .vx-chat-header, .vx-composer, .vx-search-dialog {
+  background: var(--vx-panel);
+  border: 1px solid var(--vx-line);
+  box-shadow: inset 0 1px 0 var(--glass-reflection), 0 6px 24px var(--glass-shadow);
+}
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .vx-top, .vx-chat-header, .vx-composer, .vx-search-dialog {
+    background: var(--glass-surface);
+    border-color: var(--glass-edge);
+    -webkit-backdrop-filter: blur(18px) saturate(145%);
+    backdrop-filter: blur(18px) saturate(145%);
+  }
+}
+.vx-top { margin: 12px clamp(11px, 2.2vw, 30px) 0; border-radius: 24px; padding-inline: clamp(10px, 2vw, 22px); }
+.vx-logo-icon, .vx-welcome-mark, .vx-primary, .vx-icon-primary, .vx-chat-meta b {
+  background: linear-gradient(162deg, #ffffff25 0%, #ffffff00 62%), var(--glass-blue);
+  color: #fff;
+  box-shadow: inset 0 1px 1px #ffffff4a, 0 3px 8px var(--glass-shadow);
+}
+.vx-icon-primary:hover, .vx-primary:hover { background: var(--glass-blue-hover); }
+.vx-logo-icon { border-radius: 13px; }
+.vx-primary, .vx-secondary, .vx-icon, .vx-avatar-button { border-radius: 999px; }
+.vx-global-search, .vx-filter-search { border-radius: 999px; padding-inline: 15px; }
+.vx-global-search kbd {
+  padding: 2px 7px; border-radius: 8px; background: var(--vx-panel); border: 1px solid var(--vx-line); font-size: .7rem;
+}
+.vx-account-actions { border-radius: 999px; gap: 5px; }
+.vx-connection i { box-shadow: 0 0 0 3px #b17d3121; }
+.vx-connection[data-online=true] i { box-shadow: 0 0 0 3px #1eb88a24; }
+.vx-verify {
+  margin: 9px clamp(11px, 2.2vw, 30px) 0;
+  border-radius: 14px; border: 1px solid var(--vx-line); background: var(--vx-active);
+}
+.vx-workspace { padding: 12px clamp(11px, 2.2vw, 30px) 14px; gap: 12px; }
+.vx-inbox {
+  border: 1px solid var(--glass-edge); border-radius: 26px;
+  box-shadow: inset 0 1px 0 var(--glass-reflection), 0 9px 25px var(--glass-shadow);
+  background: var(--glass-surface); overflow: hidden;
+}
+.vx-inbox-head { padding: 20px 15px 13px; }
+.vx-filters {
+  background: var(--vx-soft); width: max-content; max-width: 100%; border-radius: 999px;
+  padding: 3px; margin-top: 12px; gap: 2px;
+}
+.vx-filters button {
+  min-height: 36px; padding-inline: 12px;
+  border-color: transparent; background: transparent;
+}
+.vx-filters button[aria-pressed=true] {
+  color: var(--vx-accent); background: var(--vx-panel); box-shadow: 0 2px 5px var(--glass-shadow);
+}
+.vx-chat-row { border-radius: 17px; }
+.vx-chat-row[aria-current=page] { box-shadow: inset 0 0 0 1px var(--vx-line); }
+.vx-main {
+  border: 1px solid var(--glass-edge); border-radius: 26px;
+  box-shadow: inset 0 1px 0 var(--glass-reflection), 0 9px 25px var(--glass-shadow);
+  background:
+    radial-gradient(ellipse at 60% -22%, var(--glass-lavender), transparent 70%),
+    radial-gradient(ellipse at 100% 80%, var(--glass-mist), transparent 85%),
+    var(--vx-wall);
+}
+.vx-timeline {
+  background: radial-gradient(ellipse at 0% 94%, var(--glass-aqua), transparent 65%);
+}
+.vx-chat-header { margin: 8px 9px 0; border-radius: 19px; }
+.vx-composer {
+  margin: 0 9px 8px; padding: 7px 9px max(7px, env(safe-area-inset-bottom)); border-radius: 23px;
+}
+.vx-composer-bar { gap: 6px; }
+.vx-composer-bar textarea {
+  background: var(--vx-panel); border-radius: 20px; resize: none; padding-inline: 14px;
+}
+.vx-message-shell {
+  background: var(--vx-panel); color: var(--vx-ink); border-color: var(--vx-line);
+  box-shadow: 0 2px 4px var(--glass-shadow);
+}
+.vx-message-shell[data-own=true] { background: var(--chat-own); }
+.vx-chat-meta b { box-shadow: none; }
+.vx-details { background: var(--vx-panel); border-radius: 20px 0 0 20px; }
+.vx-search-dialog { border-radius: 24px; }
+.vx-search-dialog::backdrop { background: #101b3766; }
+.vx-app :is(button, a, input, textarea):focus-visible { outline-color: var(--vx-accent); }
+.vx-ink-meta { color: var(--vx-muted); }
+@media (max-width: 767px) {
+  .vx-app { height: 100vh; height: 100dvh; }
+  .vx-top { margin: max(7px, env(safe-area-inset-top)) 8px 0; min-height: 54px; border-radius: 20px; }
+  .vx-verify { margin: 7px 8px 0; }
+  .vx-workspace { padding: 8px 8px max(8px, env(safe-area-inset-bottom)); }
+  .vx-inbox, .vx-main { border-radius: 21px; }
+  .vx-chat-header { margin: 6px 6px 0; border-radius: 16px; }
+  .vx-composer { margin: 0 6px 6px; border-radius: 19px; padding-inline: 5px; }
+  .vx-top, .vx-chat-header, .vx-composer { -webkit-backdrop-filter: blur(11px); backdrop-filter: blur(11px); }
+  .vx-global-search { padding-inline: 0; }
+}
+@media (max-width: 380px) {
+  .vx-top { gap: 2px; padding-inline: 7px; }
+  .vx-account-actions { gap: 1px; }
+  .vx-composer-bar { gap: 2px; }
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .vx-app, .vx-main, .vx-timeline { background: var(--vx-wall); }
+  .vx-top, .vx-inbox, .vx-chat-header, .vx-composer, .vx-search-dialog {
+    background: var(--vx-panel); border-color: var(--vx-line); box-shadow: none;
+    -webkit-backdrop-filter: none; backdrop-filter: none;
+  }
+}
+@media (forced-colors: active) {
+  .vx-top, .vx-inbox, .vx-main, .vx-chat-header, .vx-composer, .vx-search-dialog, .vx-message-shell {
+    background: Canvas; color: CanvasText; border: 1px solid CanvasText;
+    -webkit-backdrop-filter: none; backdrop-filter: none;
+  }
+  .vx-chat-row[aria-current=page], .vx-filters button[aria-pressed=true] { outline: 2px solid Highlight; outline-offset: -2px; }
+}

@@ -34,3 +34,131 @@
 :root.light .va-form label{color:#214949}
 :root.light .va-panel .va-submit{color:#fff}
 :root.light .va-panel .va-submit:hover{background:#065d46}
+
+/* Keep labels on a legible material over an ambient wallpaper. */
+:root .va-screen {
+  --va-ink: #eaf3ff;
+  --va-dim: #bacbe4;
+  --va-bg: #0e1830;
+  --va-edge: #49658d;
+  --va-accent: #a5ccff;
+  --va-glass: rgba(17, 30, 54, .88);
+  --va-glass-solid: #142440;
+  --va-field: #172947;
+  --va-highlight: #b0ceff55;
+  --va-primary: #1366c5;
+  --va-primary-hover: #0857b2;
+  --va-shadow: #07102069;
+  --va-glow: #274d88;
+  --va-purple: #30244c;
+  --va-mint: #153b4d;
+  gap: clamp(14px, 3vw, 32px);
+  align-items: stretch;
+  padding: clamp(16px, 3.6vw, 52px);
+  background:
+    radial-gradient(ellipse at 2% 8%, var(--va-glow), transparent 59%),
+    radial-gradient(ellipse at 88% 9%, var(--va-purple), transparent 52%),
+    radial-gradient(ellipse at 76% 99%, var(--va-mint), transparent 46%),
+    var(--va-bg);
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+}
+:root.light .va-screen {
+  --va-ink: #142a47;
+  --va-dim: #455a78;
+  --va-bg: #eaf0fb;
+  --va-edge: #a6b9d4;
+  --va-accent: #0753b1;
+  --va-glass: rgba(246, 251, 255, .9);
+  --va-glass-solid: #f6faff;
+  --va-field: #fff;
+  --va-highlight: #ffffffea;
+  --va-shadow: #27466b32;
+  --va-glow: #c9ddff;
+  --va-purple: #e3d7ff;
+  --va-mint: #cbefef;
+}
+.va-glass-shell {
+  min-height: 100vh; min-height: 100dvh;
+  background: #0e1830; color: #edf3ff;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+}
+.light .va-glass-shell { background: #eaf0fb; color: #142a47; }
+.va-guest-header {
+  background: #162744f0; border-bottom: 1px solid #7ca6e34b;
+  -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
+}
+.light .va-guest-header { background: #f2f8ffeb; border-bottom-color: #b7cbe7; }
+.va-guest-header :is(.va-guest-wordmark,.va-guest-link) { color: inherit; }
+.va-guest-icon {
+  display:grid;place-items:center; width: 37px; height: 37px; color: #fff;
+  border-radius: 13px; background: linear-gradient(153deg, #84bcff, #1265c4 74%);
+  box-shadow: inset 0 1px 1px #fff9, 0 5px 13px #12366b45;
+}
+.va-guest-link { border-radius: 999px; }
+.va-guest-link:hover, .va-guest-theme:hover { background: #5383c32e; }
+.va-guest-theme { display:grid;place-items:center; min-width:44px;min-height:44px;border-radius:50%;color:inherit; cursor:pointer; }
+.va-guest-cta {
+  color: #fff; background: #1062be; border: 1px solid #ffffff4d;
+  border-radius: 999px; box-shadow: inset 0 1px 1px #ffffff5c; min-height: 36px;
+  display: inline-flex; align-items: center;
+}
+.va-guest-cta:hover { background:#0955aa; }
+.va-guest-footer { color: #b5c6df; background: #0e1830; }
+.light .va-guest-footer { color: #465875; background: #eaf0fb; }
+.va-screen .va-intro {
+  --va-ink: #f0f6ff; --va-dim: #dae9ff; --va-accent: #bcdfff;
+  min-height: min(640px, 69dvh); border-radius: 34px;
+  border: 1px solid #9bbcfa90; box-shadow: inset 0 1px 0 #d4e7ff70, 0 13px 45px #0d204b58;
+  background:
+    radial-gradient(ellipse at 91% 4%, #4c81bb8c, transparent 55%),
+    radial-gradient(ellipse at 94% 99%, #697bdcab, transparent 68%),
+    linear-gradient(144deg, #112a50 10%, #294977 56%, #323b73);
+}
+:root.light .va-screen .va-intro { --va-ink:#f0f6ff; --va-dim:#dae9ff; --va-accent:#bcdfff; }
+.va-intro::before, .va-intro::after {
+  content: ''; position: absolute; pointer-events: none;
+  border: 1px solid #d9ecff8c;
+  border-radius: 36% 64% 57% 43% / 46% 44% 56% 54%;
+  background: linear-gradient(126deg, #b5deff6e 3%, #96ceff17 35%, #af97f740 72%, #d1eaff92);
+  box-shadow: inset 0 2px 7px #e1f3ff92, inset 0 -12px 24px #19396550, 0 18px 46px #071b4b54;
+}
+.va-intro::before { width: min(56%, 330px); aspect-ratio: 1.22; right: -7%; bottom: -7%; transform: rotate(-24deg); }
+.va-intro::after { width: min(32%, 210px); aspect-ratio: 1.06; right: 0; top: 0; transform: translate(29%, -32%) rotate(32deg); opacity: .75; }
+.va-headline { font-size: clamp(2.4rem, 5vw, 5.4rem); max-width: 12ch; position:relative; }
+.va-brand { margin-bottom: clamp(1.5rem, 3vw, 3rem); }
+.va-response-mark {
+  right: 12%; bottom: 11%; border-color: #c2e3ff8c; background: #78b8f041; padding: .85rem 1.13rem;
+  box-shadow: inset 0 1px 1px #e8f6ff8c, 0 7px 18px #122e6a53;
+}
+.va-panel {
+  width: min(100%, 36rem); padding: clamp(1.4rem, 4.8vw, 3.35rem);
+  border: 1px solid var(--va-highlight); border-radius: 31px;
+  background: var(--va-glass-solid); box-shadow: inset 0 1px 0 var(--va-highlight), 0 15px 45px var(--va-shadow);
+}
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .va-panel { background: var(--va-glass); -webkit-backdrop-filter: blur(17px) saturate(155%); backdrop-filter: blur(17px) saturate(155%); }
+}
+.va-form input:not([type=checkbox]), :root.light .va-form input:not([type=checkbox]) {
+  background: var(--va-field); color: var(--va-ink); border-color: var(--va-edge); border-radius: 14px;
+}
+.va-form label, :root.light .va-form label { color: var(--va-ink); }
+.va-panel .va-submit, :root.light .va-panel .va-submit {
+  color: #fff; border-radius: 999px; background: var(--va-primary);
+  box-shadow: inset 0 1px 1px #ffffff60, 0 7px 13px #1766be30;
+}
+.va-panel .va-submit:hover, :root.light .va-panel .va-submit:hover { background: var(--va-primary-hover); }
+@media (max-width: 740px) {
+  .va-screen .va-intro { display: none; }
+  .va-screen { min-height: calc(100dvh - 123px); padding: 19px 11px; }
+  .va-panel { border-radius: 24px; }
+  .va-brand { margin-bottom: 1.3rem; }
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .va-panel, .va-guest-header { -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .va-panel { background: var(--va-glass-solid); border-color: var(--va-edge); }
+  .va-intro::before, .va-intro::after { display: none; }
+}
+@media (forced-colors: active) {
+  .va-screen, .va-panel { background: Canvas; color: CanvasText; }
+  .va-panel { border-color: CanvasText; -webkit-backdrop-filter: none; backdrop-filter: none; }
+}

@@ -1,8 +1,9 @@
 import { Outlet, Link } from 'react-router-dom';
 import { APP_NAME } from '@virexo/shared';
 import { usePreferencesStore } from '../store/usePreferencesStore';
-import { Sun, Moon, Laptop } from 'lucide-react';
+import { Sun, Moon, Laptop, MessagesSquare } from 'lucide-react';
 import { Dropdown } from '../components/ui/Dropdown';
+import '../components/auth-frame.css';
 
 export function PublicLayout() {
   const { theme, setTheme } = usePreferencesStore();
@@ -14,21 +15,21 @@ export function PublicLayout() {
   ];
 
   return (
-    <div className="min-h-screen bg-zinc-950 text-zinc-100 flex flex-col selection:bg-indigo-500 selection:text-white">
+    <div className="va-glass-shell flex flex-col">
       {/* Public Header */}
-      <header className="border-b border-zinc-800/80 bg-zinc-900/60 backdrop-blur-md sticky top-0 z-30">
+      <header className="va-guest-header sticky top-0 z-30">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
           <Link to="/" className="flex items-center space-x-3 group">
-            <div className="w-9 h-9 rounded-xl bg-indigo-600/20 border border-indigo-500/30 flex items-center justify-center text-indigo-400 font-bold text-lg group-hover:scale-105 transition">
-              V
+            <div className="va-guest-icon">
+              <MessagesSquare size={19} aria-hidden="true" />
             </div>
-            <span className="text-lg font-bold tracking-tight text-white">{APP_NAME}</span>
+            <span className="va-guest-wordmark text-lg font-bold tracking-tight">{APP_NAME}</span>
           </Link>
 
           <div className="flex items-center space-x-3">
             <Dropdown
               trigger={
-                <button className="p-2 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-300 transition cursor-pointer">
+                <button type="button" aria-label="Appearance" className="va-guest-theme">
                   {theme === 'light' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
                 </button>
               }
@@ -37,13 +38,13 @@ export function PublicLayout() {
 
             <Link
               to="/login"
-              className="text-xs font-semibold text-zinc-300 hover:text-white px-3 py-1.5 rounded-lg hover:bg-zinc-800 transition"
+              className="va-guest-link text-xs font-semibold px-3 py-2"
             >
               Sign In
             </Link>
             <Link
               to="/register"
-              className="text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-500 px-3.5 py-1.5 rounded-lg shadow-sm border border-indigo-500/30 transition"
+              className="va-guest-cta text-xs font-semibold px-3.5 py-1.5"
             >
               Get Started
             </Link>
@@ -57,7 +58,7 @@ export function PublicLayout() {
       </main>
 
       {/* Public Footer */}
-      <footer className="border-t border-zinc-900 bg-zinc-950 text-xs text-zinc-500 py-6 text-center">
+      <footer className="va-guest-footer text-xs py-6 text-center">
         © 2026 {APP_NAME} Real-Time Messaging Platform • All rights reserved.
       </footer>
     </div>
