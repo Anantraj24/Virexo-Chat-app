@@ -10,6 +10,8 @@ export const createMessageRules = [
     .withMessage('Conversation ID must be a valid ID'),
   body('content')
     .optional()
+    .isString()
+    .bail()
     .trim()
     .isLength({ max: 2000 })
     .withMessage('Message content cannot exceed 2000 characters'),
@@ -19,15 +21,13 @@ export const createMessageRules = [
     .isLength({ max: 100 })
     .withMessage('Idempotency key is too long'),
   body('replyTo')
-    .optional()
+    .optional({ values: 'null' })
     .isString()
     .withMessage('ReplyTo must be a valid ID'),
-  body('forwardedFrom')
-    .optional()
-    .isString()
-    .withMessage('ForwardedFrom must be a valid ID'),
+  body('attachments').optional().isArray({ max: 4 }).withMessage('You can attach up to four files per message'),
+  body('attachments.*.ticket').isString().isLength({ min: 16, max: 2500 }).withMessage('Upload each attachment before sending it'),
   body().custom((value, { req }) => {
-    const hasContent = req.body.content && req.body.content.trim().length > 0;
+    const hasContent = typeof req.body.content === 'string' && req.body.content.trim().length > 0;
     const hasAttachments = Array.isArray(req.body.attachments) && req.body.attachments.length > 0;
 
     if (!hasContent && !hasAttachments) {
@@ -48,8 +48,13 @@ export const getMessageHistoryRules = [
     .withMessage('Limit must be an integer between 1 and 100'),
   query('cursor')
     .optional()
-    .isISO8601()
-    .withMessage('Cursor must be a valid ISO Date string'),
+    .custom((value) => {
+      if (typeof value !== 'string' || value.length > 126) return false;
+      const [time, id, extra] = value.split('|');
+      return !extra && !value.endsWith('|') && Number.isFinite(Date.parse(time))
+        && /^\d{4}-\d{2}-\d{2}T/.test(time) && (id === undefined || /^[a-z0-9_-]{1,100}$/i.test(id));
+    })
+    .withMessage('Cursor must be a valid message cursor'),
   handleValidationErrors,
 ];
 

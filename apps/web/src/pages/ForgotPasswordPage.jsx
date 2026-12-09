@@ -9,6 +9,7 @@ import { validateEmail } from '../lib/validation';
 export function ForgotPasswordPage() {
   const [email, setEmail] = useState('');
   const [error, setError] = useState('');
+  const [serverError, setServerError] = useState('');
   const [loading, setLoading] = useState(false);
   const [submitted, setSubmitted] = useState(false);
 
@@ -21,14 +22,15 @@ export function ForgotPasswordPage() {
     }
 
     setError('');
+    setServerError('');
     setLoading(true);
 
     try {
       await forgotPasswordRequest({ email });
       setSubmitted(true);
-    } catch {
-      // Show generic message even on error to prevent email enumeration
-      setSubmitted(true);
+    } catch (err) {
+      setServerError(err.message || 'Could not request a reset link. Please try again.');
+
     } finally {
       setLoading(false);
     }
@@ -60,9 +62,11 @@ export function ForgotPasswordPage() {
           </div>
         ) : (
           <form onSubmit={handleSubmit} className="space-y-4">
+            {serverError && <p role="alert" className="text-sm text-red-300">{serverError}</p>}
             <Input
               label="Email Address"
               type="email"
+              autoComplete="email"
               placeholder="alex@example.com"
               leftIcon={<Mail className="w-4 h-4" />}
               value={email}

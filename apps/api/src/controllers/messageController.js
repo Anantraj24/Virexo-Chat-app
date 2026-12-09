@@ -4,9 +4,29 @@ import { createApiResponse, SOCKET_EVENTS } from '@virexo/shared';
 import { markRead } from '../services/receiptService.js';
 import { getIO } from '../socket/socketServer.js';
 import { deleteResource } from '../services/cloudinary.js';
+import { isProtectedAsset, resolveAttachmentTickets } from '../services/attachmentTickets.js';
 import { triggerNotification } from './notificationController.js';
 
 const DELETE_FOR_EVERYONE_WINDOW_MS = 2 * 60 * 1000;
+function pageCursor(message) {
+  return `${message.createdAt.toISOString()}|${message.id}`;
+}
+function timeBoundary(raw, direction = 'lt') {
+  const [time, id] = raw.split('|');
+  const createdAt = new Date(time);
+  return id
+    ? { OR: [{ createdAt: { [direction]: createdAt } }, { createdAt, id: { [direction]: id } }] }
+    : { createdAt: { [direction]: createdAt } };
+}
+function canShareReadReceipt(user) {
+  try { return (typeof user?.privacySettings === 'string' ? JSON.parse(user.privacySettings) : user?.privacySettings)?.readReceipts !== 'nobody'; }
+  catch { return true; }
+}
+function historyMember({ user, ...member }, currentUserId) {
+  if (member.userId === currentUserId || canShareReadReceipt(user)) return member;
+  return { ...member, lastReadAt: null };
+}
+
 
 const messageInclude = {
   sender: {
@@ -48,153 +68,114 @@ async function verifyMessageAccess(messageId, currentUserId) {
   return { message, conversation, member };
 }
 
+async function publishMessageEvent(conversationId, event, payload) {
+  try {
+    const io = getIO();
+    const members = await prisma.conversationMember.findMany({ where: { conversationId }, select: { userId: true } });
+    if (members.length) io.to(members.map(({ userId }) => `user:${userId}`)).emit(event, payload);
+  } catch { /* Persisted history remains the source of truth if delivery is unavailable. */ }
+}
+
+async function persistMessage(conversationId, senderId, messageData) {
+  return prisma.$transaction(async (tx) => {
+    // Updating the conversation first serializes last-message changes per conversation.
+    await tx.conversation.update({ where: { id: conversationId }, data: { updatedAt: new Date() } });
+    const member = await tx.conversationMember.findUnique({
+      where: { userId_conversationId: { userId: senderId, conversationId } },
+    });
+    if (!member) throw new ForbiddenError('You are not a member of this conversation', 'NOT_A_MEMBER');
+    if (messageData.idempotencyKey) {
+      const existing = await tx.message.findUnique({ where: { idempotencyKey: messageData.idempotencyKey }, include: messageInclude });
+      if (existing) {
+        if (existing.senderId !== senderId || existing.conversationId !== conversationId) {
+          throw new BadRequestError('Use a new key for this message', 'IDEMPOTENCY_KEY_CONFLICT');
+        }
+        return { message: existing, isExisting: true };
+      }
+    }
+    if (messageData.replyToId) {
+      const reply = await tx.message.findFirst({
+        where: { id: messageData.replyToId, conversationId, isDeleted: false },
+        select: { id: true },
+      });
+      if (!reply) throw new BadRequestError('Reply target is not available in this conversation', 'INVALID_REPLY');
+    }
+    const now = new Date();
+    const message = await tx.message.create({
+      data: {
+        ...messageData,
+        conversationId, senderId, createdAt: now,
+        readBy: { create: { userId: senderId, readAt: now } },
+        audit: { create: { createdById: senderId } },
+      },
+      include: messageInclude,
+    });
+    await tx.conversation.update({ where: { id: conversationId }, data: { lastMessageId: message.id, updatedAt: now } });
+    await tx.conversationMember.updateMany({
+      where: { conversationId, userId: senderId, lastReadAt: { lt: now } },
+      data: { lastReadAt: now },
+    });
+    return { message, isExisting: false };
+  });
+}
+
 export async function createMessage(req, res, next) {
   try {
-    const { conversationId, content = '', attachments = [], idempotencyKey, replyTo, forwardedFrom } = req.body;
-    const currentUserId = req.user.id || req.user.id;
-
-    const conversation = await prisma.conversation.findUnique({
-      where: { id: conversationId },
-      include: { members: true }
-    });
-
-    if (!conversation) {
-      throw new NotFoundError('Conversation not found', 'CONVERSATION_NOT_FOUND');
-    }
-
-    const member = conversation.members.find((m) => m.userId === currentUserId);
-    if (!member) {
+    const { conversationId, content = '', attachments = [], idempotencyKey, replyTo } = req.body;
+    const currentUserId = req.user.id;
+    const conversation = await prisma.conversation.findUnique({ where: { id: conversationId }, include: { members: true } });
+    if (!conversation) throw new NotFoundError('Conversation not found', 'CONVERSATION_NOT_FOUND');
+    if (!conversation.members.some((m) => m.userId === currentUserId)) {
       throw new ForbiddenError('You are not a member of this conversation', 'NOT_A_MEMBER');
     }
-
     if (idempotencyKey) {
-      const existingMessage = await prisma.message.findUnique({
-        where: { idempotencyKey },
-        include: messageInclude
-      });
-
-      if (existingMessage && existingMessage.senderId === currentUserId) {
-        return res.status(200).json(
-          createApiResponse(true, { message: existingMessage, isExisting: true })
-        );
+      const message = await prisma.message.findUnique({ where: { idempotencyKey }, include: messageInclude });
+      if (message?.senderId === currentUserId && message.conversationId === conversationId) {
+        return res.status(200).json(createApiResponse(true, { message, isExisting: true }));
       }
     }
-
-    const now = new Date();
-    
-    // Create message and audit in transaction
-    const message = await prisma.message.create({
-      data: {
-        conversationId,
-        senderId: currentUserId,
-        content,
-        idempotencyKey: idempotencyKey || null,
-        replyToId: replyTo || null,
-        forwardedFromId: forwardedFrom || null,
-        attachments: {
-          create: attachments.map(a => ({
-            url: a.url,
-            publicId: a.publicId || "",
-            type: a.type,
-            filename: a.filename,
-            size: a.size,
-            duration: a.duration || null,
-            width: a.width || null,
-            height: a.height || null
-          }))
-        },
-        readBy: {
-          create: { userId: currentUserId, readAt: now }
-        },
-        audit: {
-          create: { createdById: currentUserId }
-        }
-      },
-      include: messageInclude
+    const verified = resolveAttachmentTickets(attachments, currentUserId, conversationId);
+    const { message, isExisting } = await persistMessage(conversationId, currentUserId, {
+      content, idempotencyKey: idempotencyKey || null, replyToId: replyTo || null,
+      attachments: { create: verified },
     });
-
-    // Update conversation and member in transaction
-    await prisma.$transaction([
-      prisma.conversation.update({
-        where: { id: conversationId },
-        data: {
-          lastMessageId: message.id,
-          updatedAt: now
-        }
-      }),
-      prisma.conversationMember.update({
-        where: { userId_conversationId: { userId: currentUserId, conversationId } },
-        data: {
-          lastReadAt: now,
-          lastDeliveredAt: now
-        }
-      })
-    ]);
-
-    try {
-      const io = getIO();
-      io.to(`conversation:${conversationId}`).emit(SOCKET_EVENTS.MESSAGE_NEW, {
-        message,
-        conversationId,
-      });
-    } catch {
-      // Socket server may not be initialized in test mode
+    if (!isExisting) {
+      await publishMessageEvent(conversationId, SOCKET_EVENTS.MESSAGE_NEW, { message, conversationId });
+      notifyMessage(conversation, message).catch(() => {});
     }
+    res.status(isExisting ? 200 : 201).json(createApiResponse(true, { message, isExisting }));
+  } catch (error) { next(error); }
+}
 
-    if (replyTo) {
-      const originalMessage = await prisma.message.findUnique({ where: { id: replyTo } });
-      if (originalMessage && originalMessage.senderId !== currentUserId) {
-        triggerNotification({
-          recipientId: originalMessage.senderId,
-          actorId: currentUserId,
-          type: 'message_reply',
-          entityId: message.id,
-          entityModel: 'Message',
-          content: `replied to your message in "${conversation.type === 'group' ? conversation.name : 'a direct message'}"`,
-        }).catch(console.error);
-      }
-    }
-
-    // Extract mentions @username
-    const mentionRegex = /@(\w+)/g;
-    const matches = [...content.matchAll(mentionRegex)];
-    if (matches.length > 0) {
-      const usernames = matches.map((m) => m[1]);
-      const mentionedUsers = await prisma.user.findMany({ where: { username: { in: usernames } } });
-      
-      for (const mentionedUser of mentionedUsers) {
-        if (mentionedUser.id !== currentUserId) {
-          const isMember = conversation.members.some(m => m.userId === mentionedUser.id);
-          if (isMember) {
-            triggerNotification({
-              recipientId: mentionedUser.id,
-              actorId: currentUserId,
-              type: 'mention',
-              entityId: message.id,
-              entityModel: 'Message',
-              content: `mentioned you in "${conversation.type === 'group' ? conversation.name : 'a direct message'}"`,
-            }).catch(console.error);
-          }
-        }
-      }
-    }
-
-    res.status(201).json(createApiResponse(true, { message, isExisting: false }));
-  } catch (error) {
-    next(error);
+async function notifyMessage(conversation, message) {
+  const { senderId, id, content, replyToId } = message;
+  const label = conversation.type === 'group' ? conversation.name : 'a direct message';
+  const recipients = new Map();
+  if (replyToId) {
+    const source = await prisma.message.findUnique({ where: { id: replyToId }, select: { senderId: true } });
+    if (source) recipients.set(source.senderId, { type: 'message_reply', text: 'replied to your message' });
   }
+  const usernames = [...new Set([...content.matchAll(/@(\w+)/g)].map((item) => item[1]))];
+  if (usernames.length) {
+    const mentioned = await prisma.user.findMany({ where: { username: { in: usernames } }, select: { id: true } });
+    mentioned.forEach((user) => { if (!recipients.has(user.id)) recipients.set(user.id, { type: 'mention', text: 'mentioned you' }); });
+  }
+  const memberIds = new Set(conversation.members.map((m) => m.userId));
+  await Promise.allSettled([...recipients].filter(([uid]) => uid !== senderId && memberIds.has(uid)).map(([recipientId, event]) =>
+    triggerNotification({ recipientId, actorId: senderId, type: event.type, entityId: id, entityModel: 'Message', content: `${event.text} in "${label}"` }),
+  ));
 }
 
 export async function getMessageHistory(req, res, next) {
   try {
     const { conversationId } = req.params;
-    const currentUserId = req.user.id || req.user.id;
+    const currentUserId = req.user.id;
     const limit = parseInt(req.query.limit, 10) || 50;
-    const cursor = req.query.cursor ? new Date(req.query.cursor) : null;
+    const cursor = req.query.cursor || null;
 
     const conversation = await prisma.conversation.findUnique({
       where: { id: conversationId },
-      include: { members: true }
+      include: { members: { include: { user: { select: { privacySettings: true } } } } }
     });
 
     if (!conversation) {
@@ -206,23 +187,20 @@ export async function getMessageHistory(req, res, next) {
       throw new ForbiddenError('You are not a member of this conversation', 'NOT_A_MEMBER');
     }
 
-    const where = { conversationId };
-    if (cursor) {
-      where.createdAt = { lt: cursor };
-    }
+    const where = { conversationId, ...(cursor ? timeBoundary(cursor) : {}) };
 
     const rawMessages = await prisma.message.findMany({
       where,
-      orderBy: { createdAt: 'desc' },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: limit + 1,
       include: messageInclude
     });
 
     const hasNextPage = rawMessages.length > limit;
     const itemsDesc = hasNextPage ? rawMessages.slice(0, limit) : rawMessages;
-    const nextCursor = hasNextPage ? itemsDesc[itemsDesc.length - 1].createdAt.toISOString() : null;
+    const nextCursor = hasNextPage ? pageCursor(itemsDesc.at(-1)) : null;
 
-    const otherMembers = conversation.members.filter((m) => m.userId !== currentUserId);
+    const otherMembers = conversation.members.filter((m) => m.userId !== currentUserId).map((m) => historyMember(m, currentUserId));
 
     const items = itemsDesc.reverse().map((msgObj) => {
       const msgDate = new Date(msgObj.createdAt);
@@ -257,7 +235,7 @@ export async function getMessageHistory(req, res, next) {
           nextCursor,
         },
         unreadCount,
-        memberCursors: conversation.members,
+        memberCursors: conversation.members.map((m) => historyMember(m, currentUserId)),
       })
     );
   } catch (error) {
@@ -268,11 +246,11 @@ export async function getMessageHistory(req, res, next) {
 export async function getMessagesAround(req, res, next) {
   try {
     const { conversationId, messageId } = req.params;
-    const currentUserId = req.user.id || req.user.id;
+    const currentUserId = req.user.id;
 
     const conversation = await prisma.conversation.findUnique({
       where: { id: conversationId },
-      include: { members: true }
+      include: { members: { include: { user: { select: { privacySettings: true } } } } }
     });
 
     if (!conversation) {
@@ -297,10 +275,10 @@ export async function getMessagesAround(req, res, next) {
     const olderMessages = await prisma.message.findMany({
       where: {
         conversationId,
-        createdAt: { lt: targetMessage.createdAt },
+        ...timeBoundary(pageCursor(targetMessage)),
         isDeleted: false
       },
-      orderBy: { createdAt: 'desc' },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: 20,
       include: messageInclude
     });
@@ -309,10 +287,10 @@ export async function getMessagesAround(req, res, next) {
     const newerMessages = await prisma.message.findMany({
       where: {
         conversationId,
-        createdAt: { gt: targetMessage.createdAt },
+        ...timeBoundary(pageCursor(targetMessage), 'gt'),
         isDeleted: false
       },
-      orderBy: { createdAt: 'asc' },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
       take: 20,
       include: messageInclude
     });
@@ -324,7 +302,7 @@ export async function getMessagesAround(req, res, next) {
       ...olderMessages,
     ];
 
-    const otherMembers = conversation.members.filter((m) => m.userId !== currentUserId);
+    const otherMembers = conversation.members.filter((m) => m.userId !== currentUserId).map((m) => historyMember(m, currentUserId));
 
     const items = combinedDesc.reverse().map((msgObj) => {
       const msgDate = new Date(msgObj.createdAt);
@@ -341,7 +319,7 @@ export async function getMessagesAround(req, res, next) {
       return msgObj;
     });
 
-    const nextCursor = olderMessages.length === 20 ? olderMessages[olderMessages.length - 1].createdAt.toISOString() : null;
+    const nextCursor = olderMessages.length === 20 ? pageCursor(olderMessages.at(-1)) : null;
 
     res.status(200).json(createApiResponse(true, { messages: items, nextCursor, targetId: targetMessage.id }));
   } catch (error) {
@@ -352,9 +330,9 @@ export async function getMessagesAround(req, res, next) {
 export async function markConversationRead(req, res, next) {
   try {
     const { conversationId } = req.params;
-    const currentUserId = req.user.id || req.user.id;
+    const currentUserId = req.user.id;
 
-    const result = await markRead(conversationId, currentUserId);
+    const result = await markRead(conversationId, currentUserId, req.body?.messageId);
     if (!result) {
       throw new NotFoundError('Conversation not found or user not a member', 'CONVERSATION_NOT_FOUND');
     }
@@ -374,7 +352,7 @@ export async function markConversationRead(req, res, next) {
 export async function editMessage(req, res, next) {
   try {
     const { id } = req.params;
-    const currentUserId = req.user.id || req.user.id;
+    const currentUserId = req.user.id;
     const { content } = req.body;
 
     if (!content || !content.trim()) {
@@ -419,18 +397,13 @@ export async function editMessage(req, res, next) {
       include: messageInclude
     });
 
-    try {
-      const io = getIO();
-      io.to(`conversation:${conversation.id}`).emit(SOCKET_EVENTS.MESSAGE_EDITED, {
+    await publishMessageEvent(conversation.id, SOCKET_EVENTS.MESSAGE_EDITED, {
         messageId: updatedMessage.id,
         conversationId: conversation.id,
         content: updatedMessage.content,
         isEdited: updatedMessage.isEdited,
         editedAt: updatedMessage.audit?.editedAt || now,
-      });
-    } catch {
-      // Ignore if socket IO server is not booted in test mode
-    }
+    });
 
     res.status(200).json(
       createApiResponse(true, { message: updatedMessage, previousContent })
@@ -443,7 +416,7 @@ export async function editMessage(req, res, next) {
 export async function deleteMessage(req, res, next) {
   try {
     const { id } = req.params;
-    const currentUserId = req.user.id || req.user.id;
+    const currentUserId = req.user.id;
 
     const { message, conversation } = await verifyMessageAccess(id, currentUserId);
 
@@ -467,12 +440,12 @@ export async function deleteMessage(req, res, next) {
             create: {
               deletedAt: new Date(),
               deletedById: currentUserId,
-              deletionScope: 'self'
+              deletionScope: 'everyone'
             },
             update: {
               deletedAt: new Date(),
               deletedById: currentUserId,
-              deletionScope: 'self'
+              deletionScope: 'everyone'
             }
           }
         }
@@ -480,17 +453,12 @@ export async function deleteMessage(req, res, next) {
       include: messageInclude
     });
 
-    try {
-      const io = getIO();
-      io.to(`conversation:${updatedMessage.conversationId}`).emit(SOCKET_EVENTS.MESSAGE_DELETED, {
+    await publishMessageEvent(updatedMessage.conversationId, SOCKET_EVENTS.MESSAGE_DELETED, {
         messageId: updatedMessage.id,
         conversationId: updatedMessage.conversationId,
-        deletionScope: 'self',
+        deletionScope: 'everyone',
         deletedBy: currentUserId,
-      });
-    } catch {
-      // Ignore if socket IO server is not booted in test mode
-    }
+    });
 
     res.status(200).json(
       createApiResponse(true, { message: updatedMessage, info: 'Message deleted successfully' })
@@ -503,7 +471,7 @@ export async function deleteMessage(req, res, next) {
 export async function deleteMessageForEveryone(req, res, next) {
   try {
     const { id } = req.params;
-    const currentUserId = req.user.id || req.user.id;
+    const currentUserId = req.user.id;
 
     const { message, member } = await verifyMessageAccess(id, currentUserId);
 
@@ -520,13 +488,13 @@ export async function deleteMessageForEveryone(req, res, next) {
       throw new ForbiddenError('Messages can only be deleted for everyone within 2 minutes of sending', 'DELETE_WINDOW_EXPIRED');
     }
 
-    if (message.audit?.deletionScope === 'everyone') {
+    if (message.isDeleted) {
       throw new BadRequestError('Message already deleted for everyone', 'ALREADY_DELETED');
     }
 
     if (message.attachments && message.attachments.length > 0) {
       for (const attachment of message.attachments) {
-        if (attachment.publicId) {
+        if (attachment.publicId && !isProtectedAsset(attachment.url)) {
           deleteResource(attachment.publicId, attachment.type === 'document' ? 'raw' : (attachment.type === 'audio' || attachment.type === 'video' ? 'video' : 'image')).catch(() => {});
         }
       }
@@ -557,17 +525,12 @@ export async function deleteMessageForEveryone(req, res, next) {
       include: messageInclude
     });
 
-    try {
-      const io = getIO();
-      io.to(`conversation:${updatedMessage.conversationId}`).emit(SOCKET_EVENTS.MESSAGE_DELETED, {
+    await publishMessageEvent(updatedMessage.conversationId, SOCKET_EVENTS.MESSAGE_DELETED, {
         messageId: updatedMessage.id,
         conversationId: updatedMessage.conversationId,
         deletionScope: 'everyone',
         deletedBy: currentUserId,
-      });
-    } catch {
-      // Ignore if socket IO server is not booted in test mode
-    }
+    });
 
     res.status(200).json(
       createApiResponse(true, { message: updatedMessage, info: 'Message deleted for everyone' })
@@ -580,7 +543,7 @@ export async function deleteMessageForEveryone(req, res, next) {
 export async function pinMessage(req, res, next) {
   try {
     const { id } = req.params;
-    const currentUserId = req.user.id || req.user.id;
+    const currentUserId = req.user.id;
 
     const { message, conversation, member } = await verifyMessageAccess(id, currentUserId);
 
@@ -608,16 +571,11 @@ export async function pinMessage(req, res, next) {
       include: messageInclude
     });
 
-    try {
-      const io = getIO();
-      io.to(`conversation:${conversation.id}`).emit(SOCKET_EVENTS.MESSAGE_PINNED, {
+    await publishMessageEvent(conversation.id, SOCKET_EVENTS.MESSAGE_PINNED, {
         messageId: updatedMessage.id,
         conversationId: conversation.id,
         pinnedBy: currentUserId,
-      });
-    } catch {
-      // Ignore if socket IO server is not booted in test mode
-    }
+    });
 
     res.status(200).json(createApiResponse(true, { message: updatedMessage, info: 'Message pinned' }));
   } catch (error) {
@@ -628,7 +586,7 @@ export async function pinMessage(req, res, next) {
 export async function unpinMessage(req, res, next) {
   try {
     const { id } = req.params;
-    const currentUserId = req.user.id || req.user.id;
+    const currentUserId = req.user.id;
 
     const { message, conversation, member } = await verifyMessageAccess(id, currentUserId);
 
@@ -654,16 +612,11 @@ export async function unpinMessage(req, res, next) {
       include: messageInclude
     });
 
-    try {
-      const io = getIO();
-      io.to(`conversation:${conversation.id}`).emit(SOCKET_EVENTS.MESSAGE_UNPINNED, {
+    await publishMessageEvent(conversation.id, SOCKET_EVENTS.MESSAGE_UNPINNED, {
         messageId: updatedMessage.id,
         conversationId: conversation.id,
         unpinnedBy: currentUserId,
-      });
-    } catch {
-      // Ignore if socket IO server is not booted in test mode
-    }
+    });
 
     res.status(200).json(createApiResponse(true, { message: updatedMessage, info: 'Message unpinned' }));
   } catch (error) {
@@ -674,7 +627,7 @@ export async function unpinMessage(req, res, next) {
 export async function addReaction(req, res, next) {
   try {
     const { id } = req.params;
-    const currentUserId = req.user.id || req.user.id;
+    const currentUserId = req.user.id;
     const { emoji } = req.body;
 
     if (!emoji || typeof emoji !== 'string' || emoji.length > 2) {
@@ -714,21 +667,10 @@ export async function addReaction(req, res, next) {
       include: messageInclude
     });
 
-    try {
-      const io = getIO();
-      io.to(`conversation:${conversation.id}`).emit(
-        existingReaction ? SOCKET_EVENTS.MESSAGE_REACTION_REMOVED : SOCKET_EVENTS.MESSAGE_REACTION_ADDED,
-        {
-          messageId: updatedMessage.id,
-          conversationId: conversation.id,
-          emoji,
-          userId: currentUserId,
-          action: existingReaction ? 'removed' : 'added',
-        }
-      );
-    } catch {
-      // Ignore if socket IO server is not booted in test mode
-    }
+    await publishMessageEvent(conversation.id,
+      existingReaction ? SOCKET_EVENTS.MESSAGE_REACTION_REMOVED : SOCKET_EVENTS.MESSAGE_REACTION_ADDED,
+      { messageId: updatedMessage.id, conversationId: conversation.id, emoji, userId: currentUserId },
+    );
 
     if (!existingReaction && updatedMessage.senderId !== currentUserId) {
       triggerNotification({
@@ -750,7 +692,7 @@ export async function addReaction(req, res, next) {
 export async function removeReaction(req, res, next) {
   try {
     const { id } = req.params;
-    const currentUserId = req.user.id || req.user.id;
+    const currentUserId = req.user.id;
     const { emoji } = req.body;
 
     if (!emoji || typeof emoji !== 'string') {
@@ -780,17 +722,12 @@ export async function removeReaction(req, res, next) {
       include: messageInclude
     });
 
-    try {
-      const io = getIO();
-      io.to(`conversation:${conversation.id}`).emit(SOCKET_EVENTS.MESSAGE_REACTION_REMOVED, {
+    await publishMessageEvent(conversation.id, SOCKET_EVENTS.MESSAGE_REACTION_REMOVED, {
         messageId: updatedMessage.id,
         conversationId: conversation.id,
         emoji,
         userId: currentUserId,
-      });
-    } catch {
-      // Ignore if socket IO server is not booted in test mode
-    }
+    });
 
     res.status(200).json(createApiResponse(true, { message: updatedMessage, info: 'Reaction removed' }));
   } catch (error) {
@@ -802,21 +739,14 @@ export async function removeReaction(req, res, next) {
 export async function forwardMessage(req, res, next) {
   try {
     const { id } = req.params;
-    const currentUserId = req.user.id || req.user.id;
+    const currentUserId = req.user.id;
     const { conversationId } = req.body;
 
     if (!conversationId) {
       throw new BadRequestError('Conversation ID is required', 'CONVERSATION_ID_REQUIRED');
     }
 
-    const sourceMessage = await prisma.message.findUnique({
-      where: { id },
-      include: { attachments: true }
-    });
-
-    if (!sourceMessage) {
-      throw new NotFoundError('Message not found', 'MESSAGE_NOT_FOUND');
-    }
+    const { message: sourceMessage } = await verifyMessageAccess(id, currentUserId);
 
     if (sourceMessage.isDeleted) {
       throw new ForbiddenError('Cannot forward a deleted message', 'MESSAGE_DELETED');
@@ -836,62 +766,13 @@ export async function forwardMessage(req, res, next) {
       throw new ForbiddenError('You are not a member of the target conversation', 'NOT_A_MEMBER');
     }
 
-    const now = new Date();
-
-    const forwardedMessage = await prisma.message.create({
-      data: {
-        conversationId,
-        senderId: currentUserId,
-        content: sourceMessage.content || '',
-        forwardedFromId: sourceMessage.id,
-        attachments: {
-          create: sourceMessage.attachments.map(a => ({
-            url: a.url,
-            publicId: a.publicId || "",
-            type: a.type,
-            filename: a.filename,
-            size: a.size,
-            duration: a.duration || null,
-            width: a.width || null,
-            height: a.height || null
-          }))
-        },
-        readBy: {
-          create: { userId: currentUserId, readAt: now }
-        },
-        audit: {
-          create: { createdById: currentUserId }
-        }
-      },
-      include: messageInclude
+    const { message: forwardedMessage } = await persistMessage(conversationId, currentUserId, {
+      content: sourceMessage.content || '',
+      forwardedFromId: sourceMessage.id,
+      attachments: { create: sourceMessage.attachments.map(({ url, publicId, type, filename, size, duration, width, height }) =>
+        ({ url, publicId, type, filename, size, duration, width, height })) },
     });
-
-    await prisma.$transaction([
-      prisma.conversation.update({
-        where: { id: conversationId },
-        data: {
-          lastMessageId: forwardedMessage.id,
-          updatedAt: now
-        }
-      }),
-      prisma.conversationMember.update({
-        where: { userId_conversationId: { userId: currentUserId, conversationId } },
-        data: {
-          lastReadAt: now,
-          lastDeliveredAt: now
-        }
-      })
-    ]);
-
-    try {
-      const io = getIO();
-      io.to(`conversation:${conversationId}`).emit(SOCKET_EVENTS.MESSAGE_NEW, {
-        message: forwardedMessage,
-        conversationId,
-      });
-    } catch {
-      // Ignore if socket IO server is not booted in test mode
-    }
+    await publishMessageEvent(conversationId, SOCKET_EVENTS.MESSAGE_NEW, { message: forwardedMessage, conversationId });
 
     res.status(201).json(createApiResponse(true, { message: forwardedMessage }));
   } catch (error) {

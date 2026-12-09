@@ -1,5 +1,5 @@
 import { useRef, useEffect, useCallback, useMemo, memo, useState } from 'react';
-import { ArrowUp } from 'lucide-react';
+import { ArrowUp, MessagesSquare } from 'lucide-react';
 import { Skeleton } from '../ui/Skeleton';
 import { EmptyState } from '../ui/EmptyState';
 import { Avatar } from '../ui/Avatar';
@@ -8,6 +8,7 @@ import { DateSeparator } from './DateSeparator';
 import { MessageActionMenu } from './MessageActionMenu';
 import { FileText, Download } from 'lucide-react';
 import { cn } from '../../lib/utils';
+import { getAttachmentAccess } from '../../api/mediaApi';
 
 function isSameDay(date1, date2) {
   return date1.toDateString() === date2.toDateString();
@@ -20,70 +21,98 @@ function shouldShowDateSeparator(currentMsg, prevMsg) {
   return !isSameDay(currentDate, prevDate);
 }
 
-function formatReplyPreview(message, allMessages) {
-  if (!message.replyTo) return null;
-  const replyMessage = allMessages.find((m) => m.id === message.replyTo);
+function formatReplyPreview(message, messagesById) {
+  const replyId = message.replyToId || message.replyTo;
+  if (!replyId) return null;
+  const replyMessage = messagesById.get(replyId);
   if (!replyMessage) return null;
   const sender = replyMessage.sender || (typeof replyMessage.senderId === 'object' ? replyMessage.senderId : null) || { username: 'Unknown', displayName: 'Unknown' };
   const content = replyMessage.isDeleted ? '[This message was deleted]' : (replyMessage.content || '[Attachment]');
   return { senderName: sender.displayName || sender.username, content: content.substring(0, 60) };
 }
 
-const MessageAttachment = memo(({ attachment }) => {
+export const MessageAttachment = memo(({ attachment }) => {
+  const [access, setAccess] = useState(null);
+  const [opening, setOpening] = useState(false);
+  const [error, setError] = useState(null);
+  const id = attachment?.id;
+  const protectedFile = attachment?.url?.startsWith('private:v1:');
+  const container = useRef(null);
+  const requestRef = useRef(null);
+  const load = useCallback(async () => {
+    if (!id) return null;
+    if (!requestRef.current) {
+      requestRef.current = getAttachmentAccess(id)
+        .then(({ data }) => data)
+        .finally(() => { requestRef.current = null; });
+    }
+    return requestRef.current;
+  }, [id]);
+
+  useEffect(() => {
+    if (!protectedFile || attachment?.type !== 'image' || !id || !container.current) return;
+    let mounted = true;
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry?.isIntersecting) {
+        observer.disconnect();
+        load().then((value) => { if (mounted) setAccess(value); }).catch(() => {});
+      }
+    }, { rootMargin: '140px' });
+    observer.observe(container.current);
+    return () => { mounted = false; observer.disconnect(); };
+  }, [id, protectedFile, attachment?.type, load]);
+
   if (!attachment) return null;
+  const filename = attachment.filename || 'Attachment';
+  // Legacy public CDN links remain readable but were not private; avoid arbitrary legacy destinations.
+  const legacy = /^https:\/\/res\.cloudinary\.com\//i.test(attachment.url || '') ? attachment.url : null;
+  const preview = protectedFile ? access?.url : legacy;
 
-  if (attachment.type === 'image') {
-    return (
-      <div className="mt-2.5 max-w-sm rounded-xl overflow-hidden border border-slate-200/80 dark:border-zinc-700/80">
-        <a href={attachment.url} target="_blank" rel="noopener noreferrer" aria-label={`View image ${attachment.filename || ''}`}>
-          <img 
-            src={attachment.url} 
-            alt={attachment.filename || "attachment"} 
-            className="w-full h-auto max-h-64 object-cover bg-slate-100 dark:bg-zinc-800" 
-            loading="lazy" 
-            width={attachment.width} 
-            height={attachment.height} 
-          />
-        </a>
-      </div>
-    );
-  }
+  const open = async () => {
+    if (opening || !id) return;
+    setOpening(true);
+    setError(null);
+    try {
+      const active = access?.expiresAt > Date.now()/1000 + 10 ? access : await load();
+      setAccess(active);
+      if (attachment.type === 'document') {
+        const link = document.createElement('a');
+        link.href = active.url;
+        link.rel = 'noopener noreferrer';
+        link.referrerPolicy = 'no-referrer';
+        link.download = filename;
+        link.click();
+      }
+    } catch (err) {
+      setAccess(null);
+      setError(err.message || 'This file is unavailable');
+    } finally { setOpening(false); }
+  };
 
-  if (attachment.type === 'video') {
-    return (
-      <div className="mt-2.5 max-w-sm rounded-xl overflow-hidden border border-slate-200/80 dark:border-zinc-700/80 bg-black">
-        <video src={attachment.url} controls className="w-full h-auto max-h-64" preload="metadata" aria-label={`Video ${attachment.filename || ''}`} />
-      </div>
-    );
-  }
-
-  if (attachment.type === 'audio') {
-    return (
-      <div className="mt-2.5 max-w-sm rounded-full overflow-hidden border border-slate-200/80 dark:border-zinc-700/80 bg-white dark:bg-zinc-800 px-3 py-2">
-        <audio src={attachment.url} controls className="h-8 w-full max-w-[240px]" preload="metadata" aria-label={`Audio ${attachment.filename || ''}`} />
-      </div>
-    );
-  }
-
-  // Document fallback
   return (
-    <div className="mt-2.5 flex items-center space-x-3 bg-white/90 dark:bg-zinc-800/80 p-3 rounded-xl border border-slate-200/80 dark:border-zinc-700/80 max-w-sm shadow-xs">
-      <div className="w-9 h-9 rounded-lg bg-blue-50 dark:bg-blue-950/50 flex items-center justify-center shrink-0">
-        <FileText className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+    <div ref={container} className="mt-2.5 max-w-sm overflow-hidden rounded-xl border border-current/15 bg-black/5">
+      {preview && attachment.type === 'image' && (
+        <img src={preview} alt={filename} loading="lazy" referrerPolicy="no-referrer" className="max-h-64 w-full object-contain" onError={() => { if (protectedFile) setAccess(null); }} />
+      )}
+      {preview && attachment.type === 'video' && (
+        <video src={preview} controls preload="metadata" className="max-h-64 w-full" aria-label={filename} onError={() => { if (protectedFile) setAccess(null); }} />
+      )}
+      {preview && attachment.type === 'audio' && (
+        <audio src={preview} controls preload="metadata" className="w-full" aria-label={filename} onError={() => { if (protectedFile) setAccess(null); }} />
+      )}
+      <div className="flex items-center gap-2 px-3 py-2 text-xs">
+        <FileText className="size-4 shrink-0" aria-hidden="true"/>
+        <span className="min-w-0 flex-1 truncate" title={filename}>{filename}</span>
+        {protectedFile && (attachment.type === 'document' || !preview) && (
+          <button type="button" onClick={open} disabled={opening} className="inline-flex min-h-8 items-center gap-1 rounded-md border border-current/20 px-2 font-medium" aria-label={`Open ${filename}`}>
+            <Download className="size-3.5" aria-hidden="true"/>{opening ? 'Opening…' : 'Open'}
+          </button>
+        )}
+        {!protectedFile && legacy && attachment.type === 'document' && (
+          <a href={legacy} target="_blank" rel="noopener noreferrer" className="underline" aria-label={`Open ${filename}`}>Open</a>
+        )}
       </div>
-      <div className="flex-1 min-w-0">
-        <div className="text-xs font-medium text-slate-800 dark:text-zinc-200 truncate">{attachment.filename || 'Document.pdf'}</div>
-        <div className="text-[10px] text-slate-400">PDF Document</div>
-      </div>
-      <a
-        href={attachment.url}
-        target="_blank"
-        rel="noopener noreferrer"
-        aria-label={`Download ${attachment.filename || 'Document'}`}
-        className="w-7 h-7 rounded-full bg-slate-100 dark:bg-zinc-700 hover:bg-slate-200 dark:hover:bg-zinc-600 flex items-center justify-center text-slate-600 dark:text-zinc-300 transition shrink-0"
-      >
-        <Download className="w-3.5 h-3.5" />
-      </a>
+      {error && <p className="px-3 pb-2 text-xs" role="alert">{error}</p>}
     </div>
   );
 });
@@ -95,7 +124,7 @@ const MessageItem = memo(({
   isSelf,
   formatTime,
   currentUser,
-  allMessages,
+  messagesById,
   onEdit,
   onDelete,
   onDeleteForEveryone,
@@ -108,7 +137,7 @@ const MessageItem = memo(({
 }) => {
   const sender = message.sender || (typeof message.senderId === 'object' ? message.senderId : null) || { username: 'User', displayName: 'User' };
   const timeStr = formatTime(message.createdAt);
-  const replyPreview = formatReplyPreview(message, allMessages);
+  const replyPreview = formatReplyPreview(message, messagesById);
 
   const reactionSummary = useMemo(() => {
     if (!message.reactions || !Array.isArray(message.reactions)) return [];
@@ -148,11 +177,10 @@ const MessageItem = memo(({
       <div className="relative max-w-[85%] sm:max-w-[70%]">
         <div
           className={cn(
-            'px-4 py-3 rounded-2xl text-xs leading-relaxed select-text shadow-xs relative',
-            isSelf 
-              ? 'bg-[#ebf4ff] dark:bg-indigo-950/40 text-slate-800 dark:text-blue-100 border border-blue-100/90 dark:border-indigo-900/40 rounded-tr-xs' 
-              : 'bg-slate-100 dark:bg-zinc-800 text-slate-800 dark:text-zinc-100 border border-slate-200/60 dark:border-zinc-700/60 rounded-tl-xs'
+            'vx-message-shell px-3.5 py-2.5 rounded-2xl text-sm leading-relaxed select-text shadow-xs relative',
+            isSelf ? 'rounded-tr-sm' : 'rounded-tl-sm'
           )}
+          data-own={isSelf}
         >
           {/* Reply Context */}
           {replyPreview && (
@@ -163,15 +191,15 @@ const MessageItem = memo(({
           )}
 
           {/* Main Message Text */}
-          <div className="break-words">
+          <div className="whitespace-pre-wrap wrap-anywhere">
             {message.content && (
               <span className={cn(message.isDeleted && 'italic text-slate-400 dark:text-zinc-400')}>
                 {message.content}
               </span>
             )}
 
-            {!message.isDeleted && message.attachments?.map((att, idx) => (
-              <MessageAttachment key={idx} attachment={att} />
+            {!message.isDeleted && message.attachments?.map((att) => (
+              <MessageAttachment key={att.id || att.url || att.filename} attachment={att} />
             ))}
           </div>
 
@@ -199,7 +227,7 @@ const MessageItem = memo(({
 
         {/* Hover Action Menu */}
         <div className={cn(
-          'absolute top-1 opacity-0 group-hover:opacity-100 transition-opacity z-10',
+          'vx-message-actions absolute top-1 transition-opacity z-10',
           isSelf ? '-left-8' : '-right-8'
         )}>
           <MessageActionMenu
@@ -230,6 +258,7 @@ export function MessageList({
   loadError,
   pagination,
   onLoadEarlier,
+  onRetry,
   formatDateSeparator,
   formatTime,
   currentUser,
@@ -248,6 +277,7 @@ export function MessageList({
 }) {
   const scrollContainerRef = useRef(null);
   const [announcement, setAnnouncement] = useState('');
+  const messagesById = useMemo(() => new Map(messages.map((message) => [message.id, message])), [messages]);
 
   useEffect(() => {
     if (messages.length > 0) {
@@ -269,7 +299,7 @@ export function MessageList({
 
   if (loading) {
     return (
-      <div className="flex-1 p-6 space-y-4 overflow-y-auto bg-white dark:bg-zinc-900/40">
+      <div className="vx-timeline flex-1 p-6 space-y-4 overflow-y-auto" role="status" aria-label="Loading messages">
         <Skeleton className="h-10 w-48 rounded-2xl" />
         <Skeleton className="h-14 w-72 rounded-2xl ml-auto" />
         <Skeleton className="h-12 w-64 rounded-2xl" />
@@ -278,64 +308,29 @@ export function MessageList({
     );
   }
 
-  if (loadError) {
+  if (loadError && messages.length === 0) {
     return (
-      <div className="flex-1 flex items-center justify-center p-6 bg-white dark:bg-zinc-900/40">
+      <div className="vx-timeline flex-1 flex items-center justify-center p-6" role="alert">
         <EmptyState
           title="Failed to load messages"
           description={loadError}
-          action={{ label: 'Retry', onClick: () => window.location.reload() }}
+          action={<button type="button" className="vx-secondary" onClick={onRetry || (() => window.location.reload())}>Try again</button>}
         />
       </div>
     );
   }
 
-  // Provide realistic messages if conversation is empty
-  const displayMessages = messages.length > 0 ? messages : [
-    {
-      id: 'demo-1',
-      sender: { displayName: 'Matthew Anderson', username: 'matthew', avatarUrl: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100' },
-      content: "Hey there! 👋 I'm new here and I'm really interested in the concept of tokenized real estate. Can anyone explain how it works?",
-      createdAt: new Date(Date.now() - 3600000).toISOString(),
-      status: 'read'
-    },
-    {
-      id: 'demo-2',
-      sender: { displayName: currentUser?.displayName || currentUser?.username || 'John Wilson', username: currentUser?.username || 'john', id: currentUser?.id },
-      senderId: currentUser?.id,
-      content: "Hey Matthew, welcome! Tokenized real estate is a way to represent ownership in real estate properties using blockchain technology. Each property is divided into tokens, and each token represents a certain fraction of ownership in that property.",
-      createdAt: new Date(Date.now() - 2400000).toISOString(),
-      status: 'read',
-      reactions: [{ emoji: '👍', userId: 'matthew-1' }]
-    },
-    {
-      id: 'demo-3',
-      sender: { displayName: 'Matthew Anderson', username: 'matthew', avatarUrl: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100' },
-      content: "That sounds fascinating! So, does that mean I can invest in real estate without actually buying a whole property? I found an option, what do you think? 🔥",
-      createdAt: new Date(Date.now() - 1800000).toISOString(),
-      status: 'read'
-    },
-    {
-      id: 'demo-4',
-      sender: { displayName: currentUser?.displayName || currentUser?.username || 'John Wilson', username: currentUser?.username || 'john', id: currentUser?.id },
-      senderId: currentUser?.id,
-      content: "Exactly! By owning tokens, you can invest in different properties without the need to purchase an entire property. It provides more flexibility and accessibility to the real estate market.",
-      createdAt: new Date(Date.now() - 600000).toISOString(),
-      status: 'delivered'
-    }
-  ];
-
   return (
     <div
       ref={handleContainerRef}
       onScroll={onScroll}
-      className="flex-1 overflow-y-auto bg-white dark:bg-zinc-900/40 relative py-4"
+      className="vx-timeline flex flex-col flex-1 overflow-y-auto relative py-4" aria-label="Message history"
     >
       <div aria-live="polite" aria-atomic="true" className="sr-only">
         {announcement}
       </div>
 
-      {pagination?.hasMore && (
+      {(pagination?.hasNextPage || pagination?.hasMore) && (
         <div className="flex justify-center py-2">
           <button
             onClick={onLoadEarlier}
@@ -348,17 +343,19 @@ export function MessageList({
         </div>
       )}
 
-      {/* Date badge pill */}
-      <div className="flex justify-center my-3">
-        <span className="px-4 py-1 rounded-full text-[11px] font-medium bg-slate-100 dark:bg-zinc-800 text-slate-500 dark:text-zinc-400 border border-slate-200/50 dark:border-zinc-700/50 shadow-2xs">
-          Today, Jun 20
-        </span>
-      </div>
+      {loadError && <p role="alert" className="text-center px-4 text-sm">{loadError}</p>}
 
-      {/* Messages Render */}
-      {displayMessages.map((msg, index) => {
-        const prevMsg = index > 0 ? displayMessages[index - 1] : null;
-        const showSeparator = index > 0 && shouldShowDateSeparator(msg, prevMsg);
+      {messages.length === 0 &&
+        <div className="vx-timeline-empty">
+          <MessagesSquare size={29} aria-hidden="true" />
+          <h2>No messages yet</h2>
+          <p>Send the first message when you’re ready.</p>
+        </div>
+      }
+
+      {messages.map((msg, index) => {
+        const prevMsg = index > 0 ? messages[index - 1] : null;
+        const showSeparator = shouldShowDateSeparator(msg, prevMsg);
         const msgSenderId = msg.sender?.id || (typeof msg.senderId === 'object' ? msg.senderId?.id : msg.senderId);
         const isSelf = currentUser && msgSenderId === currentUser.id;
 
@@ -372,7 +369,7 @@ export function MessageList({
               isSelf={isSelf}
               formatTime={formatTime}
               currentUser={currentUser}
-              allMessages={displayMessages}
+              messagesById={messagesById}
               onEdit={onEdit}
               onDelete={onDelete}
               onDeleteForEveryone={onDeleteForEveryone}

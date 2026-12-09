@@ -3,13 +3,11 @@ import { logger } from '../../utils/logger.js';
 /**
  * Console email adapter for local development and testing.
  * Logs email details to structured console output.
- * Never logs raw token values — only the full URL.
+ * Do not expose sample links in shared logs.
  */
-export async function sendEmail({ to, subject, html: _html, text }) {
+export async function sendEmail({ subject }) {
   logger.info(`[Email:Console] Sending email`, {
-    to,
     subject,
-    preview: text.substring(0, 120).replace(/\n/g, ' '),
   });
 
   // In test environment, keep output minimal

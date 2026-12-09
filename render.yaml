@@ -2,19 +2,20 @@ services:
   - type: web
     name: virexo-api
     runtime: node
-    plan: free
+    plan: starter
     region: oregon
-    buildCommand: npm install && npm run build
+    buildCommand: npm ci && npm run build
     startCommand: npm run start -w apps/api
-    healthCheckPath: /health
-    autoDeploy: true
+    preDeployCommand: npm run db:migrate -w apps/api
+    healthCheckPath: /ready
+    autoDeployTrigger: off
     envVars:
       - key: NODE_ENV
         value: production
-      - key: PORT
-        value: 10000
       - key: CLIENT_URL
-        value: https://virexo-chat-app.web.app,https://virexo-chat-app.firebaseapp.com,http://localhost:5173
+        sync: false
+      - key: TRUST_PROXY_HOPS
+        value: 1
       - key: DATABASE_URL
         sync: false
       - key: JWT_ACCESS_SECRET
@@ -22,7 +23,11 @@ services:
       - key: JWT_REFRESH_SECRET
         generateValue: true
       - key: EMAIL_PROVIDER
-        value: console
+        value: brevo
+      - key: BREVO_API_KEY
+        sync: false
+      - key: EMAIL_FROM_ADDRESS
+        sync: false
       - key: CLOUDINARY_CLOUD_NAME
         sync: false
       - key: CLOUDINARY_API_KEY

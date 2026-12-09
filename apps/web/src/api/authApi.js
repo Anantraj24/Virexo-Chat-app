@@ -1,18 +1,18 @@
-import { apiClient } from './axiosClient.js';
+import { apiClient, withSessionLock } from './axiosClient.js';
 
 const AUTH_BASE = '/api/v1/auth';
 
 export const signupRequest = ({ username, email, password }) =>
-  apiClient.post(`${AUTH_BASE}/signup`, { username, email, password });
+  withSessionLock(() => apiClient.post(`${AUTH_BASE}/signup`, { username, email, password }));
 
-export const loginRequest = ({ identifier, password, rememberMe = true }) =>
-  apiClient.post(`${AUTH_BASE}/login`, { identifier, password, rememberMe });
+export const loginRequest = ({ identifier, password, rememberMe = false }) =>
+  withSessionLock(() => apiClient.post(`${AUTH_BASE}/login`, { identifier, password, rememberMe }));
 
 export const refreshRequest = () =>
-  apiClient.post(`${AUTH_BASE}/refresh`);
+  withSessionLock(() => apiClient.post(`${AUTH_BASE}/refresh`));
 
 export const logoutRequest = () =>
-  apiClient.post(`${AUTH_BASE}/logout`);
+  withSessionLock(() => apiClient.post(`${AUTH_BASE}/logout`));
 
 export const logoutAllRequest = () =>
   apiClient.post(`${AUTH_BASE}/logout-all`);
@@ -20,8 +20,14 @@ export const logoutAllRequest = () =>
 export const getMeRequest = () =>
   apiClient.get(`${AUTH_BASE}/me`);
 
-export const verifyEmailRequest = ({ token }) =>
-  apiClient.post(`${AUTH_BASE}/verify-email`, { token });
+const pendingVerifications = new Map();
+export const verifyEmailRequest = ({ token }) => {
+  if (!pendingVerifications.has(token)) {
+    pendingVerifications.set(token, apiClient.post(`${AUTH_BASE}/verify-email`, { token })
+      .finally(() => pendingVerifications.delete(token)));
+  }
+  return pendingVerifications.get(token);
+};
 
 export const resendVerificationRequest = () =>
   apiClient.post(`${AUTH_BASE}/resend-verification`);

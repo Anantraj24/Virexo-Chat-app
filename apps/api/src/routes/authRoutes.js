@@ -18,15 +18,21 @@ import {
   forgotPasswordRules,
   resetPasswordRules,
 } from '../middleware/validators.js';
-import { authLimiter } from '../middleware/rateLimiter.js';
-import { authenticate } from '../middleware/auth.js';
+import { authLimiter, sessionLimiter } from '../middleware/rateLimiter.js';
+import { authenticate, guardAuthOrigin } from '../middleware/auth.js';
 
 const router = express.Router();
 
+router.use((req, res, next) => {
+  res.set('Cache-Control', 'no-store');
+  if (req.method === 'POST') return guardAuthOrigin(req, res, next);
+  next();
+});
+
 router.post('/signup', authLimiter, signupRules, signup);
 router.post('/login', authLimiter, loginRules, login);
-router.post('/refresh', authLimiter, refresh);
-router.post('/logout', logout);
+router.post('/refresh', sessionLimiter, refresh);
+router.post('/logout', sessionLimiter, logout);
 router.post('/logout-all', authenticate, logoutAll);
 router.get('/me', authenticate, getMe);
 

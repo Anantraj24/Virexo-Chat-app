@@ -1,16 +1,18 @@
 import { useState, useRef, useEffect } from 'react';
 import { Edit2, Trash2, Reply, Forward, Pin, PinOff, Smile, XCircle, MoreVertical } from 'lucide-react';
 
-export function MessageActionMenu({ message, currentUser, onEdit, onDelete, onDeleteForEveryone, onReply, onPin, onUnpin, onReaction, onForward, onReport }) {
+export function MessageActionMenu({ message, currentUser, onEdit, onDeleteForEveryone, onReply, onPin, onUnpin, onReaction, onForward, onReport }) {
   const [isOpen, setIsOpen] = useState(false);
   const [showReactions, setShowReactions] = useState(false);
   const menuRef = useRef(null);
+  const triggerRef = useRef(null);
 
   const senderId = message.sender?.id || (typeof message.senderId === 'object' ? message.senderId?.id : message.senderId);
   const isSender = senderId === currentUser?.id;
   const isPinned = message.isPinned;
   const canEdit = isSender && !message.isDeleted;
-  const canDelete = isSender || currentUser?.role === 'owner' || currentUser?.role === 'admin';
+  const canDelete = (isSender || currentUser?.role === 'owner' || currentUser?.role === 'admin')
+    && Date.now() - Date.parse(message.createdAt) <= 120000;
   const canPin = currentUser?.role === 'owner' || currentUser?.role === 'admin';
 
   const commonEmojis = ['👍', '❤️', '😂', '😮', '😢', '🔥', '👏', '✅', '❌', '⭐'];
@@ -22,9 +24,19 @@ export function MessageActionMenu({ message, currentUser, onEdit, onDelete, onDe
         setShowReactions(false);
       }
     };
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, []);
+    const closeOnEscape = (event) => {
+      if (event.key !== 'Escape' || !isOpen) return;
+      setIsOpen(false);
+      setShowReactions(false);
+      triggerRef.current?.focus();
+    };
+    document.addEventListener('pointerdown', handleClickOutside);
+    document.addEventListener('keydown', closeOnEscape);
+    return () => {
+      document.removeEventListener('pointerdown', handleClickOutside);
+      document.removeEventListener('keydown', closeOnEscape);
+    };
+  }, [isOpen]);
 
   const handleReactionClick = (emoji) => {
     onReaction(emoji);
@@ -35,19 +47,22 @@ export function MessageActionMenu({ message, currentUser, onEdit, onDelete, onDe
   return (
     <div className="relative inline-block" ref={menuRef}>
       <button
+        type="button"
+        ref={triggerRef}
+        aria-expanded={isOpen}
+        aria-label="Message actions"
         onClick={(e) => {
           e.stopPropagation();
           setIsOpen(!isOpen);
           setShowReactions(false);
         }}
-        className="opacity-0 group-hover:opacity-100 p-1 text-zinc-500 hover:text-white transition cursor-pointer"
-        title="Message actions"
+        className="vx-message-action-trigger"
       >
         <MoreVertical className="w-3.5 h-3.5" />
       </button>
 
       {isOpen && (
-        <div className="absolute right-0 top-full mt-1 w-48 rounded-xl bg-zinc-900 border border-zinc-800 shadow-xl py-1 z-50">
+        <div className="vx-message-menu absolute right-0 top-full mt-1 w-48 rounded-xl bg-zinc-900 border border-zinc-800 shadow-xl py-1 z-50">
           {canEdit && (
             <button
               onClick={() => { onEdit(); setIsOpen(false); }}
@@ -137,25 +152,17 @@ export function MessageActionMenu({ message, currentUser, onEdit, onDelete, onDe
             </>
           )}
 
-          {canDelete && (
+          {canDelete && onDeleteForEveryone && (
             <>
               <div className="h-px bg-zinc-800 my-1" />
               <button
-                onClick={() => { onDelete(); setIsOpen(false); }}
+                type="button"
+                onClick={() => { onDeleteForEveryone(); setIsOpen(false); }}
                 className="w-full text-left px-3.5 py-2 text-xs font-medium flex items-center space-x-2.5 text-red-400 hover:bg-red-950/30 hover:text-red-300 transition cursor-pointer"
               >
                 <Trash2 className="w-3.5 h-3.5" />
-                <span>Delete for me</span>
+                <span>Delete for everyone</span>
               </button>
-              {onDeleteForEveryone && (
-                <button
-                  onClick={() => { onDeleteForEveryone(); setIsOpen(false); }}
-                  className="w-full text-left px-3.5 py-2 text-xs font-medium flex items-center space-x-2.5 text-red-400 hover:bg-red-950/30 hover:text-red-300 transition cursor-pointer"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  <span>Delete for everyone</span>
-                </button>
-              )}
             </>
           )}
         </div>

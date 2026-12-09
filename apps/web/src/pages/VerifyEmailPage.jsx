@@ -1,15 +1,16 @@
 import { useState, useEffect } from 'react';
-import { useSearchParams, Link } from 'react-router-dom';
+import { useLocation, useSearchParams, Link } from 'react-router-dom';
 import { Button } from '../components/ui/Button';
 import { Spinner } from '../components/ui/Spinner';
 import { CheckCircle2, AlertTriangle, Mail } from 'lucide-react';
-import { verifyEmailRequest, resendVerificationRequest } from '../api/authApi';
+import { verifyEmailRequest, resendVerificationRequest, getMeRequest } from '../api/authApi';
 import { useAuthStore } from '../store/useAuthStore';
 import { useToast } from '../components/ui/Toast';
 
 export function VerifyEmailPage() {
   const [searchParams] = useSearchParams();
-  const token = searchParams.get('token');
+  const { hash } = useLocation();
+  const token = new URLSearchParams(hash.slice(1)).get('token') || searchParams.get('token');
 
   const [status, setStatus] = useState(token ? 'verifying' : 'missing_token'); // verifying | success | error | missing_token
   const [errorMessage, setErrorMessage] = useState('');
@@ -24,7 +25,15 @@ export function VerifyEmailPage() {
     let isMounted = true;
     verifyEmailRequest({ token })
       .then(() => {
-        if (isMounted) setStatus('success');
+        if (!isMounted) return;
+        setStatus('success');
+        const state = useAuthStore.getState();
+        if (state.isAuthenticated) {
+          getMeRequest().then(({ data }) => {
+            const latest = useAuthStore.getState();
+            if (latest.user?.id === data.user.id) latest.setUser(data.user);
+          }).catch(() => { /* verified state will hydrate at next sign-in */ });
+        }
       })
       .catch((err) => {
         if (isMounted) {

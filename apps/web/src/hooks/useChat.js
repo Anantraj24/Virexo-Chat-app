@@ -19,6 +19,7 @@ import {
 } from '../api/messageApi';
 import { uploadMediaRequest } from '../api/mediaApi';
 import { getConversationRequest } from '../api/conversationApi';
+import { applyReceipt, mergeTimeline } from '../lib/chatTimeline';
 
 const PAGE_SIZE = 50;
 const TYPING_TIMEOUT_MS = 2000;
@@ -26,6 +27,7 @@ const SCROLL_THRESHOLD = 100;
 
 export function useChat(conversationId, jumpToMessageId = null) {
   const { user: currentUser } = useAuthStore();
+  const currentUserId = currentUser?.id;
   const { addToast } = useToast();
   const typingIndicatorsMap = useSocketStore((state) => state.typingIndicators[conversationId]);
   const typingUsers = useMemo(() => {
@@ -60,6 +62,13 @@ export function useChat(conversationId, jumpToMessageId = null) {
   const prevScrollHeightRef = useRef(0);
   const conversationIdRef = useRef(conversationId);
   const jumpToMessageIdRef = useRef(jumpToMessageId);
+  const requestRevision = useRef(0);
+  const pendingSend = useRef(new Set());
+  const renderedJump = useRef(null);
+  const queuedFiles = useRef(new Set());
+  const messagesRef = useRef([]);
+  const lastReadRequest = useRef(null);
+  messagesRef.current = messages;
 
   conversationIdRef.current = conversationId;
   jumpToMessageIdRef.current = jumpToMessageId;
@@ -74,82 +83,111 @@ export function useChat(conversationId, jumpToMessageId = null) {
     return scrollHeight - scrollTop - clientHeight < SCROLL_THRESHOLD;
   }, []);
 
-  const loadConversationData = useCallback(async () => {
+  const loadConversationData = useCallback(async ({ background = false } = {}) => {
     const cid = conversationId;
-    const jid = jumpToMessageId;
-    if (!cid) {
-      setLoading(false);
-      setConversation(null);
-      setMessages([]);
-      return;
-    }
-    setLoading(true);
-    setError(null);
-
+    if (!cid) { setLoading(false); return; }
+    const revision = ++requestRevision.current;
+    const current = () => conversationIdRef.current === cid && requestRevision.current === revision;
+    if (!background) { setLoading(true); setError(null); }
     try {
-      let historyRes;
-      const convRes = await getConversationRequest(cid);
-
-      if (jid) {
-        historyRes = await getMessagesAroundRequest(cid, jid);
-      } else {
-        historyRes = await getMessageHistoryRequest(cid, { limit: PAGE_SIZE });
-      }
-
+      const [convRes, historyRes] = await Promise.all([
+        getConversationRequest(cid),
+        jumpToMessageId && !background
+          ? getMessagesAroundRequest(cid, jumpToMessageId)
+          : getMessageHistoryRequest(cid, { limit: PAGE_SIZE }),
+      ]);
+      if (!current()) return;
+      const history = historyRes.data.messages || [];
+      const latest = history.at(-1);
+      const next = historyRes.data.pagination || { hasNextPage: Boolean(historyRes.data.nextCursor), nextCursor: historyRes.data.nextCursor || null };
+      const previous = messagesRef.current.filter((m) => m.conversationId === cid && !m.id.startsWith('temp-'));
+      const reconnectGap = background && history.length > 0 && previous.length > 0 && !history.some((msg) => previous.some((old) => old.id === msg.id));
+      setError(null);
       setConversation(convRes.data.conversation);
-      setMessages(historyRes.data.messages || []);
-      setPagination(historyRes.data.pagination || { hasNextPage: false, nextCursor: null });
-      markReadRequest(cid).catch(() => {});
-
-      const socket = socketClientManager.connect();
-      if (socket) {
-        socket.emit(SOCKET_EVENTS.JOIN_CONVERSATION, { conversationId: cid });
-        socket.emit(SOCKET_EVENTS.MESSAGE_READ, { conversationId: cid });
+      setMessages((prev) => {
+        const sameChat = prev.filter((m) => m.conversationId === cid);
+        const preserved = reconnectGap
+          ? sameChat.filter((m) => m.id.startsWith('temp-') || new Date(m.createdAt) > new Date(latest.createdAt))
+          : sameChat;
+        return mergeTimeline(preserved, history);
+      });
+      if (!background || reconnectGap || previous.length === 0) setPagination(next);
+      if (latest && !jumpToMessageId && document.visibilityState === 'visible') {
+        markReadRequest(cid, latest.id).catch(() => {});
       }
+      if (!background || checkIfNearBottom()) requestAnimationFrame(() => scrollToBottom('auto'));
     } catch (err) {
-      setError(err.message || 'Failed to load conversation');
-      addToast({ message: err.message || 'Failed to load conversation', type: 'error' });
+      if (!current()) return;
+      if (!background || err.status === 403 || err.status === 404) {
+        setError(err.message || 'Failed to load conversation');
+        if (background) { setConversation(null); setMessages([]); }
+      }
     } finally {
-      setLoading(false);
+      if (current()) setLoading(false);
     }
-  }, [conversationId, jumpToMessageId, addToast]);
+  }, [conversationId, jumpToMessageId, checkIfNearBottom, scrollToBottom]);
 
   useEffect(() => {
+    ++requestRevision.current;
+    renderedJump.current = null;
+    lastReadRequest.current = null;
+    setConversation(null);
+    setMessages([]);
+    setPagination({ hasNextPage: false, nextCursor: null });
+    setInputText('');
+    setReplyingTo(null);
+    setEditingMessage(null);
+    setPendingAttachments([]);
+    queuedFiles.current.clear();
+    setOptimisticMessages([]);
+    setFailedMessages([]);
+    setSending(false);
     loadConversationData();
+    return () => {
+      ++requestRevision.current;
+      clearTimeout(typingTimeoutRef.current);
+    };
   }, [loadConversationData]);
 
   useEffect(() => {
-    if (!loading && messages.length > 0) {
-      if (jumpToMessageIdRef.current) {
-        // Find the message element and scroll to it
-        setTimeout(() => {
-          const el = document.getElementById(`message-${jumpToMessageIdRef.current}`);
-          if (el) {
-            el.scrollIntoView({ behavior: 'auto', block: 'center' });
-            el.classList.add('bg-primary/10', 'transition-colors', 'duration-1000');
-            setTimeout(() => el.classList.remove('bg-primary/10'), 2000);
-          }
-        }, 100);
-      } else {
-        scrollToBottom('auto');
-      }
+    if (loading || !jumpToMessageId || renderedJump.current === jumpToMessageId) return;
+    const el = document.getElementById(`message-${jumpToMessageId}`);
+    if (el) {
+      renderedJump.current = jumpToMessageId;
+      el.scrollIntoView({ behavior: 'auto', block: 'center' });
     }
-  }, [loading, messages.length, scrollToBottom]);
+  }, [loading, messages, jumpToMessageId]);
 
   useEffect(() => {
-    const socket = socketClientManager.getSocket();
+    const socket = socketClientManager.connect();
     if (!socket || !conversationId) return;
 
     const cid = conversationId;
+    const readVisible = () => {
+      if (document.visibilityState !== 'visible') return;
+      const last = messagesRef.current.filter((m) => m.conversationId === cid && !m.id.startsWith('temp-')).at(-1);
+      if (last && checkIfNearBottom()) markReadRequest(cid, last.id).catch(() => {});
+    };
+    let connectedOnce = socket.connected;
+    const join = () => {
+      socket.emit(SOCKET_EVENTS.JOIN_CONVERSATION, { conversationId: cid });
+      if (connectedOnce) void loadConversationData({ background: true });
+      connectedOnce = true;
+    };
+    if (socket.connected) socket.emit(SOCKET_EVENTS.JOIN_CONVERSATION, { conversationId: cid });
+    document.addEventListener('visibilitychange', readVisible);
+    socket.on('connect', join);
 
     const handleNewMessage = ({ message, conversationId: eventConvId }) => {
       if (eventConvId === cid) {
-        setMessages((prev) => [...prev, message]);
-        socket.emit(SOCKET_EVENTS.MESSAGE_DELIVERED, { conversationId: cid, messageId: message.id });
-        socket.emit(SOCKET_EVENTS.MESSAGE_READ, { conversationId: cid });
-        if (checkIfNearBottom()) {
-          setTimeout(scrollToBottom, 50);
+        const atBottom = checkIfNearBottom();
+        setMessages((prev) => mergeTimeline(prev, [message]));
+        if (message.senderId !== currentUserId && socket.connected) {
+          const event = atBottom && document.visibilityState === 'visible'
+            ? SOCKET_EVENTS.MESSAGE_READ : SOCKET_EVENTS.MESSAGE_DELIVERED;
+          socket.emit(event, { conversationId: cid, messageId: message.id });
         }
+        if (atBottom && !jumpToMessageIdRef.current) setTimeout(scrollToBottom, 50);
       }
     };
 
@@ -161,22 +199,6 @@ export function useChat(conversationId, jumpToMessageId = null) {
               ? { ...m, isDeleted: true, content: '[This message was deleted]', attachments: [] }
               : m
           )
-        );
-      }
-    };
-
-    const handleMessageDelivered = ({ conversationId: eventConvId, messageId }) => {
-      if (eventConvId === cid) {
-        setMessages((prev) =>
-          prev.map((m) => (m.id === messageId ? { ...m, status: 'delivered' } : m))
-        );
-      }
-    };
-
-    const handleMessageRead = ({ conversationId: eventConvId, messageId }) => {
-      if (eventConvId === cid) {
-        setMessages((prev) =>
-          prev.map((m) => (m.id === messageId ? { ...m, status: 'read' } : m))
         );
       }
     };
@@ -241,16 +263,12 @@ export function useChat(conversationId, jumpToMessageId = null) {
       }
     };
 
-    const handleReceiptUpdate = ({ conversationId: eventConvId, receipts }) => {
-      if (eventConvId === cid) {
-        useSocketStore.getState().syncReceiptState({ [eventConvId]: receipts });
-      }
+    const handleReceiptUpdate = (event) => {
+      if (event.conversationId === cid) setMessages((prev) => applyReceipt(prev, event, currentUserId));
     };
 
     socket.on(SOCKET_EVENTS.MESSAGE_NEW, handleNewMessage);
     socket.on(SOCKET_EVENTS.MESSAGE_DELETED, handleDeletedMessage);
-    socket.on(SOCKET_EVENTS.MESSAGE_DELIVERED, handleMessageDelivered);
-    socket.on(SOCKET_EVENTS.MESSAGE_READ, handleMessageRead);
     socket.on(SOCKET_EVENTS.MESSAGE_EDITED, handleMessageEdited);
     socket.on(SOCKET_EVENTS.MESSAGE_PINNED, handleMessagePinned);
     socket.on(SOCKET_EVENTS.MESSAGE_UNPINNED, handleMessageUnpinned);
@@ -259,19 +277,19 @@ export function useChat(conversationId, jumpToMessageId = null) {
     socket.on(SOCKET_EVENTS.RECEIPT_UPDATE, handleReceiptUpdate);
 
     return () => {
+      document.removeEventListener('visibilitychange', readVisible);
+      socket.off('connect', join);
       socket.off(SOCKET_EVENTS.MESSAGE_NEW, handleNewMessage);
       socket.off(SOCKET_EVENTS.MESSAGE_DELETED, handleDeletedMessage);
-      socket.off(SOCKET_EVENTS.MESSAGE_DELIVERED, handleMessageDelivered);
-      socket.off(SOCKET_EVENTS.MESSAGE_READ, handleMessageRead);
-      socket.off(SOCKET_EVENTS.MESSAGE_EDITED, handleMessageEdited);
+          socket.off(SOCKET_EVENTS.MESSAGE_EDITED, handleMessageEdited);
       socket.off(SOCKET_EVENTS.MESSAGE_PINNED, handleMessagePinned);
       socket.off(SOCKET_EVENTS.MESSAGE_UNPINNED, handleMessageUnpinned);
       socket.off(SOCKET_EVENTS.MESSAGE_REACTION_ADDED, handleReactionAdded);
       socket.off(SOCKET_EVENTS.MESSAGE_REACTION_REMOVED, handleReactionRemoved);
       socket.off(SOCKET_EVENTS.RECEIPT_UPDATE, handleReceiptUpdate);
-      socket.emit(SOCKET_EVENTS.LEAVE_CONVERSATION, { conversationId: cid });
+      if (socket.connected) socket.emit(SOCKET_EVENTS.LEAVE_CONVERSATION, { conversationId: cid });
     };
-  }, [conversationId, checkIfNearBottom, scrollToBottom]);
+  }, [conversationId, currentUserId, checkIfNearBottom, scrollToBottom, loadConversationData]);
 
   const handleLoadEarlier = useCallback(async () => {
     const cid = conversationIdRef.current;
@@ -289,15 +307,20 @@ export function useChat(conversationId, jumpToMessageId = null) {
       });
       const earlierMessages = res.data.messages || [];
 
-      setMessages((prev) => [...earlierMessages, ...prev]);
+      if (conversationIdRef.current !== cid) return;
+      setMessages((prev) => mergeTimeline(prev, earlierMessages));
       setPagination(res.data.pagination || { hasNextPage: false, nextCursor: null });
 
       if (wasNearBottom) {
         requestAnimationFrame(() => scrollToBottom('auto'));
       } else if (containerRef.current && prevScrollHeightRef.current > 0) {
-        const newScrollHeight = containerRef.current.scrollHeight;
-        const scrollOffset = newScrollHeight - prevScrollHeightRef.current;
-        containerRef.current.scrollTop += scrollOffset;
+        const container = containerRef.current;
+        const before = prevScrollHeightRef.current;
+        requestAnimationFrame(() => {
+          if (conversationIdRef.current === cid && containerRef.current === container) {
+            container.scrollTop += container.scrollHeight - before;
+          }
+        });
       }
     } catch (err) {
       setLoadError(err.message || 'Failed to load earlier messages');
@@ -308,11 +331,23 @@ export function useChat(conversationId, jumpToMessageId = null) {
   }, [pagination.nextCursor, loadingMore, checkIfNearBottom, scrollToBottom, addToast]);
 
   const removePendingAttachment = useCallback((clientId) => {
+    queuedFiles.current.delete(clientId);
     setPendingAttachments((prev) => prev.filter((a) => a.clientId !== clientId));
   }, []);
 
   const uploadAttachment = useCallback(async (file) => {
-    const clientId = `upload_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
+    const cid = conversationIdRef.current;
+    if (!cid) return;
+    if (file.size > 10 * 1024 * 1024) {
+      addToast({ message: 'Files must be 10 MB or smaller', type: 'error' });
+      return;
+    }
+    if (queuedFiles.current.size >= 4) {
+      addToast({ message: 'Use up to four files per message', type: 'error' });
+      return;
+    }
+    const clientId = `upload_${globalThis.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2)}`;
+    queuedFiles.current.add(clientId);
     const newPending = {
       clientId,
       file,
@@ -325,8 +360,8 @@ export function useChat(conversationId, jumpToMessageId = null) {
     setPendingAttachments((prev) => [...prev, newPending]);
 
     try {
-      const data = await uploadMediaRequest(file, (progressEvent) => {
-        const percentCompleted = Math.round((progressEvent.loaded * 100) / progressEvent.total);
+      const data = await uploadMediaRequest(file, cid, (progressEvent) => {
+        const percentCompleted = progressEvent.total ? Math.round((progressEvent.loaded * 100) / progressEvent.total) : 0;
         setPendingAttachments((prev) =>
           prev.map((a) => (a.clientId === clientId ? { ...a, progress: percentCompleted } : a))
         );
@@ -343,7 +378,7 @@ export function useChat(conversationId, jumpToMessageId = null) {
       setPendingAttachments((prev) =>
         prev.map((a) =>
           a.clientId === clientId
-            ? { ...a, uploading: false, error: err.response?.data?.error?.message || 'Upload failed' }
+            ? { ...a, uploading: false, error: err.message || 'Upload failed' }
             : a
         )
       );
@@ -360,20 +395,21 @@ export function useChat(conversationId, jumpToMessageId = null) {
       .map((a) => a.attachment);
 
     if (!content && readyAttachments.length === 0) return;
-    if (sending) return;
+    if (sending || pendingAttachments.some((a) => a.uploading || a.error)) return;
 
     const cid = conversationId;
-    if (!cid) return;
+    if (!cid || pendingSend.current.has(cid)) return;
+    pendingSend.current.add(cid);
     const idempotencyKey =
       typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : Math.random().toString();
-    const tempId = `temp-${Date.now()}`;
+    const tempId = `temp-${idempotencyKey}`;
 
     setInputText('');
     setSending(true);
     setReplyingTo(null);
 
     const socket = socketClientManager.getSocket();
-    if (socket) {
+    if (socket?.connected) {
       socket.emit(SOCKET_EVENTS.TYPING_STOP, { conversationId: cid });
     }
 
@@ -407,31 +443,39 @@ export function useChat(conversationId, jumpToMessageId = null) {
         attachments: readyAttachments,
       });
 
-      setPendingAttachments([]);
+      if (conversationIdRef.current !== cid) return;
+      const uploaded = new Set(readyAttachments.map((a) => a.ticket));
+      pendingAttachments.filter((a) => uploaded.has(a.attachment?.ticket)).forEach((a) => queuedFiles.current.delete(a.clientId));
+      setPendingAttachments((prev) => prev.filter((a) => !uploaded.has(a.attachment?.ticket)));
 
       const newMsg = res.data.message;
-      setMessages((prev) => prev.map((m) => (m.id === tempId ? newMsg : m)));
+      setMessages((prev) => mergeTimeline(prev, [newMsg]));
       setOptimisticMessages((prev) => prev.filter((m) => m.id !== tempId));
       setTimeout(scrollToBottom, 50);
     } catch (err) {
+      if (conversationIdRef.current !== cid) return;
       setMessages((prev) => prev.filter((m) => m.id !== tempId));
       setOptimisticMessages((prev) => prev.filter((m) => m.id !== tempId));
-      setFailedMessages((prev) => [...prev, { content, idempotencyKey, error: err.message || 'Failed to send' }]);
+      const uploaded = new Set(readyAttachments.map((a) => a.ticket));
+      pendingAttachments.filter((a) => uploaded.has(a.attachment?.ticket)).forEach((a) => queuedFiles.current.delete(a.clientId));
+      setPendingAttachments((prev) => prev.filter((a) => !uploaded.has(a.attachment?.ticket)));
+      setFailedMessages((prev) => [...prev, { content, idempotencyKey, attachments: readyAttachments, replyTo: replyingTo?.id || null, error: err.message || 'Failed to send' }]);
       addToast({ message: 'Message failed to send. Tap to retry.', type: 'error' });
-      setInputText(content);
     } finally {
-      setSending(false);
+      pendingSend.current.delete(cid);
+      if (conversationIdRef.current === cid) setSending(false);
     }
   }, [inputText, sending, currentUser, scrollToBottom, addToast, replyingTo, pendingAttachments, conversationId]);
 
   const handleRetryMessage = useCallback(async (failedMsg) => {
     const cid = conversationIdRef.current;
-    if (!cid) return;
+    if (!cid || pendingSend.current.has(cid)) return;
+    pendingSend.current.add(cid);
 
     setFailedMessages((prev) => prev.filter((m) => m.idempotencyKey !== failedMsg.idempotencyKey));
     setSending(true);
 
-    const tempId = `temp-${Date.now()}`;
+    const tempId = `temp-${failedMsg.idempotencyKey}`;
     const optimisticMsg = {
       id: tempId,
       content: failedMsg.content,
@@ -442,7 +486,8 @@ export function useChat(conversationId, jumpToMessageId = null) {
       createdAt: new Date().toISOString(),
       isDeleted: false,
       idempotencyKey: failedMsg.idempotencyKey,
-      replyTo: replyingTo?.id || null,
+      replyTo: failedMsg.replyTo,
+      attachments: failedMsg.attachments || [],
       reactions: [],
       isEdited: false,
       isPinned: false,
@@ -456,22 +501,26 @@ export function useChat(conversationId, jumpToMessageId = null) {
         conversationId: cid,
         content: failedMsg.content,
         idempotencyKey: failedMsg.idempotencyKey,
-        replyTo: replyingTo?.id || null,
+        replyTo: failedMsg.replyTo,
+      attachments: failedMsg.attachments || [],
       });
 
       const newMsg = res.data.message;
-      setMessages((prev) => prev.map((m) => (m.id === tempId ? newMsg : m)));
+      if (conversationIdRef.current !== cid) return;
+      setMessages((prev) => mergeTimeline(prev, [newMsg]));
       setOptimisticMessages((prev) => prev.filter((m) => m.id !== tempId));
       setTimeout(scrollToBottom, 50);
     } catch (err) {
+      if (conversationIdRef.current !== cid) return;
       setMessages((prev) => prev.filter((m) => m.id !== tempId));
       setOptimisticMessages((prev) => prev.filter((m) => m.id !== tempId));
-      setFailedMessages((prev) => [...prev, { content: failedMsg.content, idempotencyKey: failedMsg.idempotencyKey, error: err.message || 'Failed to send' }]);
+      setFailedMessages((prev) => [...prev, { ...failedMsg, error: err.message || 'Failed to send' }]);
       addToast({ message: 'Message failed to send again.', type: 'error' });
     } finally {
-      setSending(false);
+      pendingSend.current.delete(cid);
+      if (conversationIdRef.current === cid) setSending(false);
     }
-  }, [currentUser, scrollToBottom, addToast, replyingTo]);
+  }, [currentUser, scrollToBottom, addToast]);
 
   const handleEditMessage = useCallback((messageId) => {
     const msg = messages.find((m) => m.id === messageId);
@@ -664,10 +713,6 @@ export function useChat(conversationId, jumpToMessageId = null) {
     }
   }, [messages, currentUser, addToast]);
 
-  const handleForwardMessage = useCallback(async () => {
-    setForwardingMessage(null);
-    addToast({ message: 'Message forwarded', type: 'success' });
-  }, [addToast]);
 
 
   const handleInputChange = useCallback((e) => {
@@ -675,7 +720,7 @@ export function useChat(conversationId, jumpToMessageId = null) {
     const socket = socketClientManager.getSocket();
     const cid = conversationIdRef.current;
 
-    if (socket && cid) {
+    if (socket?.connected && cid) {
       socket.emit(SOCKET_EVENTS.TYPING_START, { conversationId: cid });
 
       if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
@@ -689,6 +734,16 @@ export function useChat(conversationId, jumpToMessageId = null) {
     if (!containerRef.current) return;
     const { scrollTop } = containerRef.current;
     isNearBottomRef.current = scrollTop + containerRef.current.clientHeight >= (containerRef.current.scrollHeight - SCROLL_THRESHOLD);
+    if (isNearBottomRef.current && document.visibilityState === 'visible') {
+      const cid = conversationIdRef.current;
+      const latest = messagesRef.current.filter((m) => m.conversationId === cid && !m.id.startsWith('temp-')).at(-1);
+      if (latest && lastReadRequest.current !== latest.id) {
+        lastReadRequest.current = latest.id;
+        markReadRequest(cid, latest.id).catch(() => {
+          if (lastReadRequest.current === latest.id) lastReadRequest.current = null;
+        });
+      }
+    }
   }, []);
 
   const handleRetryFailed = useCallback((idempotencyKey) => {
@@ -805,7 +860,7 @@ export function useChat(conversationId, jumpToMessageId = null) {
     forwardingMessage,
     setForwardingMessage,
     onCancelForward: () => setForwardingMessage(null),
-    onSubmitForward: handleForwardMessage,
+    retryCurrent: loadConversationData,
     pendingAttachments,
     uploadAttachment,
     removePendingAttachment,

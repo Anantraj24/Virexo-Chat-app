@@ -1,78 +1,64 @@
-import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import request from 'supertest';
 import app from '../app.js';
-import { setupTestDB, teardownTestDB, cleanCollections, prisma } from './testSetup.js';
-import { generateAccessToken } from '../utils/token.js';
+import { setupTestDB, teardownTestDB, cleanCollections, createTestUser, createConversation } from './testSetup.js';
 
-beforeAll(async () => {
-  await setupTestDB();
-}, 60000);
+const image = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64',
+);
+let sender, reader, outsider, conversation;
 
-afterAll(async () => {
-  await teardownTestDB();
-});
-
-let token;
-let user;
-
+beforeAll(setupTestDB, 60000);
+afterAll(teardownTestDB);
 beforeEach(async () => {
   await cleanCollections();
-  
-  user = await prisma.user.create({
-    data: {
-      username: 'media_test_user',
-      email: 'media@example.com',
-      passwordHash: 'hashedpassword',
-      isEmailVerified: true
-    }
-  });
-
-  token = generateAccessToken(user);
+  sender = await createTestUser({ username: 'media_sender' });
+  reader = await createTestUser({ username: 'media_reader' });
+  outsider = await createTestUser({ username: 'media_outsider' });
+  conversation = await createConversation([{ userId: sender.user.id }, { userId: reader.user.id }]);
 });
 
-describe('Media API Integration Tests', () => {
-  it('should return 401 if unauthorized', async () => {
-    const res = await request(app).post('/api/v1/media/upload');
-    expect(res.status).toBe(401);
+const upload = () => request(app).post('/api/v1/media/upload').query({ conversationId: conversation.id })
+  .set('Authorization', `Bearer ${sender.token}`);
+
+describe('Conversation file sharing', () => {
+  it('requires a signed-in conversation member before receiving a file', async () => {
+    expect((await request(app).post('/api/v1/media/upload')).status).toBe(401);
+    const res = await request(app).post('/api/v1/media/upload').query({ conversationId: conversation.id })
+      .set('Authorization', `Bearer ${outsider.token}`);
+    expect(res.status).toBe(404);
   });
 
-  it('should return 400 if no file is uploaded', async () => {
-    const res = await request(app)
-      .post('/api/v1/media/upload')
-      .set('Authorization', `Bearer ${token}`);
-    
+  it('returns a useful application response when the file is missing', async () => {
+    const res = await upload();
     expect(res.status).toBe(400);
     expect(res.body.success).toBe(false);
   });
 
-  it('should successfully upload an image and return metadata', async () => {
-    const imageBuffer = Buffer.from(
-      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=',
-      'base64'
-    );
+  it('round-trips a shared file from upload ticket to member-only access', async () => {
+    const uploaded = await upload().attach('file', image, 'garden.png');
+    expect(uploaded.status).toBe(201);
+    const attachment = uploaded.body.data.attachment;
+    expect(attachment).toMatchObject({ type: 'image', filename: 'garden.png', size: image.length });
+    expect(attachment.ticket).toEqual(expect.any(String));
+    expect(attachment.url).toBeUndefined();
 
-    const res = await request(app)
-      .post('/api/v1/media/upload')
-      .set('Authorization', `Bearer ${token}`)
-      .attach('file', imageBuffer, 'test.png');
-
-    expect(res.status).toBe(201);
-    expect(res.body.success).toBe(true);
-    expect(res.body.data.attachment.type).toBe('image');
-    expect(res.body.data.attachment.url).toBeDefined();
-    expect(res.body.data.attachment.publicId).toBeDefined();
-    expect(res.body.data.attachment.filename).toBe('test.png');
+    const delivered = await request(app).post('/api/v1/messages').set('Authorization', `Bearer ${sender.token}`)
+      .send({ conversationId: conversation.id, replyTo: null, attachments: [{ ticket: attachment.ticket }] });
+    expect(delivered.status).toBe(201);
+    const [{ id, url }] = delivered.body.data.message.attachments;
+    expect(url).toMatch(/^private:v1:/);
+    const access = await request(app).get(`/api/v1/media/${id}/access`).set('Authorization', `Bearer ${reader.token}`);
+    expect(access.status).toBe(200);
+    expect(access.headers['cache-control']).toBe('private, no-store');
+    expect(access.body.data.expiresAt).toBeGreaterThan(Date.now()/1000);
+    const inaccessible = await request(app).get(`/api/v1/media/${id}/access`).set('Authorization', `Bearer ${outsider.token}`);
+    expect(inaccessible.status).toBe(404);
   });
 
-  it('should reject unsupported file types', async () => {
-    const txtBuffer = Buffer.from('hello world', 'utf8');
-
-    const res = await request(app)
-      .post('/api/v1/media/upload')
-      .set('Authorization', `Bearer ${token}`)
-      .attach('file', txtBuffer, 'test.txt');
-
+  it('declines unsupported plain-text attachments', async () => {
+    const res = await upload().attach('file', Buffer.from('shopping list'), 'list.txt');
     expect(res.status).toBe(400);
-    expect(res.body.error.message).toMatch(/Unsupported file type/);
+    expect(res.body.error.message).toMatch(/supported/);
   });
 });

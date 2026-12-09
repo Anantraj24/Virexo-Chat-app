@@ -1,10 +1,13 @@
 import express from 'express';
+import { existsSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import cors from 'cors';
 import helmet from 'helmet';
 import cookieParser from 'cookie-parser';
 import { APP_NAME, APP_VERSION, createApiResponse } from '@virexo/shared';
 import { env, validateEnv, getAllowedOrigins } from './config/env.js';
 import { isDBConnected } from './config/db.js';
+import { isRedisReady } from './config/redis.js';
 import { requestIdMiddleware } from './middleware/requestId.js';
 import { errorHandler } from './middleware/errorHandler.js';
 import { NotFoundError } from './utils/errors.js';
@@ -24,26 +27,26 @@ import { apiLimiter } from './middleware/rateLimiter.js';
 validateEnv();
 
 const app = express();
+app.disable('x-powered-by');
+if (env.TRUST_PROXY_HOPS) app.set('trust proxy', env.TRUST_PROXY_HOPS);
 
 // Security & Parsing Middleware Pipeline
 app.use(requestIdMiddleware);
-app.use(helmet());
+app.use(helmet({ contentSecurityPolicy: { directives: {
+  imgSrc: ["'self'", 'data:', 'blob:', 'https://res.cloudinary.com'],
+  mediaSrc: ["'self'", 'blob:', 'https://res.cloudinary.com'],
+  connectSrc: ["'self'", ...getAllowedOrigins().map((origin) => origin.replace(/^http/u, 'ws'))],
+  upgradeInsecureRequests: env.isProduction ? [] : null,
+} } }));
 app.use(
   cors({
     origin: (origin, callback) => {
-      // Allow dynamic local network origins in development
-      if (env.isDevelopment) {
-        if (!origin || origin.startsWith('http://localhost:') || origin.match(/^http:\/\/(192\.168\.|172\.|10\.)/)) {
-          return callback(null, true);
-        }
-      }
-
       // Check allowed origins list (supports comma-separated list in CLIENT_URL)
       const allowed = getAllowedOrigins();
       if (!origin || allowed.includes(origin)) {
         callback(null, true);
       } else {
-        callback(new Error('Not allowed by CORS'));
+        callback(null, false);
       }
     },
     credentials: true,
@@ -58,9 +61,8 @@ app.use((req, res, next) => {
   const start = Date.now();
   res.on('finish', () => {
     const duration = Date.now() - start;
-    logger.info(`${req.method} ${req.originalUrl} ${res.statusCode} ${duration}ms`, {
+    logger.info(`${req.method} ${req.path} ${res.statusCode} ${duration}ms`, {
       requestId: req.id,
-      ip: req.ip,
     });
   });
   next();
@@ -80,8 +82,8 @@ app.get('/health', (req, res) => {
 });
 
 // Readiness Endpoint (/ready)
-app.get('/ready', (req, res) => {
-  const dbStatus = isDBConnected();
+app.get('/ready', async (req, res) => {
+  const dbStatus = await isDBConnected() && isRedisReady();
   if (dbStatus) {
     return res.status(200).json(
       createApiResponse(true, {
@@ -95,7 +97,7 @@ app.get('/ready', (req, res) => {
     return res.status(503).json(
       createApiResponse(false, null, {
         code: 'SERVICE_UNAVAILABLE',
-        message: 'Database is not connected',
+        message: 'A required backing service is unavailable',
         database: 'disconnected',
       })
     );
@@ -117,6 +119,17 @@ app.use('/api/v1/notifications', notificationRoutes);
 app.use('/api/v1/reports', reportRoutes);
 app.use('/api/v1/admin', adminRoutes);
 
+// Serve the compiled SPA and the API on one origin, including browser deep links.
+const webDir = fileURLToPath(new URL('../../web/dist/', import.meta.url));
+if (!env.isTest && existsSync(webDir + 'index.html')) {
+  app.use(express.static(webDir, { index: false, maxAge: '1h' }));
+  app.get(/^\/(?!api(?:\/|$)|assets(?:\/|$)|socket\.io(?:\/|$))[^.]*$/u, (req, res, next) => {
+    if (!req.accepts('html')) return next();
+    res.set('Cache-Control', 'no-cache');
+    return res.sendFile(webDir + 'index.html');
+  });
+}
+
 // Root Info Endpoint
 app.get('/', (req, res) => {
   res.status(200).json(
@@ -136,7 +149,7 @@ app.get('/', (req, res) => {
 
 // 404 Handler
 app.use((req, res, next) => {
-  next(new NotFoundError(`Cannot ${req.method} ${req.originalUrl}`, 'ROUTE_NOT_FOUND'));
+  next(new NotFoundError(`Cannot ${req.method} ${req.path}`, 'ROUTE_NOT_FOUND'));
 });
 
 // Centralized Error Handling Middleware

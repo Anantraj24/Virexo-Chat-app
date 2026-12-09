@@ -32,6 +32,8 @@ export function Input({
 
         <input
           id={id}
+          aria-invalid={Boolean(error)}
+          aria-describedby={error || helperText ? `${id}-details` : undefined}
           className={cn(
             'w-full bg-zinc-900/90 text-zinc-100 placeholder-zinc-500 border border-zinc-800 rounded-lg text-sm transition duration-150 focus:outline-none focus:ring-2 focus:ring-indigo-500/50 focus:border-indigo-500 disabled:opacity-50 disabled:bg-zinc-950',
             leftIcon ? 'pl-9' : 'pl-3.5',
@@ -51,9 +53,9 @@ export function Input({
       </div>
 
       {error ? (
-        <p className="text-xs text-red-400 font-medium">{error}</p>
+        <p id={`${id}-details`} className="text-xs text-red-400 font-medium">{error}</p>
       ) : helperText ? (
-        <p className="text-xs text-zinc-500">{helperText}</p>
+        <p id={`${id}-details`} className="text-xs text-zinc-500">{helperText}</p>
       ) : null}
     </div>
   );

@@ -10,6 +10,7 @@ export const useSocketStore = create((set, get) => ({
   receipts: {}, // conversationId -> { members: [{ userId, lastReadAt, lastDeliveredAt }] }
 
   setConnected: (connected) => set({ connected }),
+  clearTypingIndicators: () => set({ typingIndicators: {} }),
 
   updateUserPresence: ({ userId, status }) => {
     set((state) => ({

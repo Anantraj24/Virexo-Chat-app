@@ -23,8 +23,9 @@ export async function teardownTestDB() {
  * VERY IMPORTANT: ONLY runs if NODE_ENV is 'test'
  */
 export async function cleanCollections() {
-  if (process.env.NODE_ENV !== 'test') {
-    throw new Error('cleanCollections can only be run in the test environment');
+  const database = new URL(process.env.DATABASE_URL || 'postgresql://localhost/undefined').pathname.slice(1);
+  if (process.env.NODE_ENV !== 'test' || !database.endsWith('_test')) {
+    throw new Error('Integration tests require NODE_ENV=test and a disposable database named *_test');
   }
 
   // Delete all records in reverse dependency order

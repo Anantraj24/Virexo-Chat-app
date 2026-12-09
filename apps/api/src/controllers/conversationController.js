@@ -156,10 +156,22 @@ export async function listConversations(req, res, next) {
     const hasNextPage = conversations.length > limit;
     const items = hasNextPage ? conversations.slice(0, limit) : conversations;
     const nextCursor = hasNextPage ? items[items.length - 1].updatedAt.toISOString() : null;
+    const lastMessageIds = items.map((item) => item.lastMessageId).filter(Boolean);
+    const lastMessages = lastMessageIds.length ? await prisma.message.findMany({
+      where: { id: { in: lastMessageIds }, conversationId: { in: items.map((item) => item.id) } },
+      select: { id: true, conversationId: true, content: true, createdAt: true, isDeleted: true, _count: { select: { attachments: true } } },
+    }) : [];
+    const lastByConversation = new Map(lastMessages.map((message) => [message.conversationId, {
+      id: message.id,
+      content: message.isDeleted ? null : message.content,
+      createdAt: message.createdAt,
+      isDeleted: message.isDeleted,
+      attachmentCount: message.isDeleted ? 0 : message._count.attachments,
+    }]));
 
     res.status(200).json(
       createApiResponse(true, {
-        conversations: items,
+        conversations: items.map((item) => ({ ...item, lastMessage: lastByConversation.get(item.id) || null })),
         pagination: {
           limit,
           hasNextPage,

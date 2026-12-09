@@ -1,344 +1,185 @@
-import { useState, useRef, useCallback, useEffect } from 'react';
-import { 
-  Send, 
-  XCircle, 
-  RotateCcw, 
-  Edit2, 
-  Plus, 
-  FileText, 
-  Image as ImageIcon, 
-  Film, 
-  Mic, 
-  Square, 
-  Trash2, 
-  Video
-} from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Check, Edit2, FileText, Mic, Paperclip, RotateCcw, Send, Square, Trash2, X } from 'lucide-react';
 
-export function MessageComposer({
-  inputText,
-  onInputChange,
-  onSend,
-  sending,
-  failedMessages,
-  onRetryFailed,
-  disabled,
-  placeholder = 'Write your message...',
-  replyingTo,
-  onCancelReply,
-  editingMessage,
-  onCancelEdit,
-  pendingAttachments = [],
-  uploadAttachment,
-  removePendingAttachment,
-}) {
-  const inputRef = useRef(null);
-  const fileInputRef = useRef(null);
-  const mediaRecorderRef = useRef(null);
-  const audioChunksRef = useRef([]);
+const MAX_FILES = 4;
+const MAX_BYTES = 10 * 1024 * 1024;
+const types = ['image/jpeg','image/png','image/gif','image/webp','video/mp4','video/webm','audio/mpeg','audio/wav','audio/webm','audio/ogg','application/pdf'];
 
-  const [isRecording, setIsRecording] = useState(false);
-  const [recordingDuration, setRecordingDuration] = useState(0);
-  const recordingTimerRef = useRef(null);
+export function MessageComposer({ inputText, onInputChange, onSend, sending, failedMessages = [], onRetryFailed, disabled, placeholder = 'Write a message…', replyingTo, onCancelReply, editingMessage, onCancelEdit, onSubmitEdit, pendingAttachments = [], uploadAttachment, removePendingAttachment }) {
+  const input = useRef(null);
+  const files = useRef(null);
+  const recorder = useRef(null);
+  const streamRef = useRef(null);
+  const timerRef = useRef(null);
+  const cancelled = useRef(false);
+  const mounted = useRef(false);
+  const [recording, setRecording] = useState(false);
+  const [awaitingMic, setAwaitingMic] = useState(false);
+  const [seconds, setSeconds] = useState(0);
+  const [error, setError] = useState('');
 
   useEffect(() => {
+    mounted.current = true;
     return () => {
-      if (recordingTimerRef.current) clearInterval(recordingTimerRef.current);
-      if (mediaRecorderRef.current && mediaRecorderRef.current.state === 'recording') {
-        mediaRecorderRef.current.stop();
-      }
+      mounted.current = false;
+      cancelled.current = true;
+      clearInterval(timerRef.current);
+      if (recorder.current?.state === 'recording') recorder.current.stop();
+      streamRef.current?.getTracks().forEach((track) => track.stop());
     };
   }, []);
 
   useEffect(() => {
     if (editingMessage) {
       onInputChange({ target: { value: editingMessage.content } });
-      inputRef.current?.focus();
+      input.current?.focus();
     }
   }, [editingMessage, onInputChange]);
 
-  const handleRetry = useCallback((idempotencyKey) => {
-    onRetryFailed(idempotencyKey);
-  }, [onRetryFailed]);
+  const uploading = pendingAttachments.some((item) => item.uploading);
+  const uploadFailed = pendingAttachments.some((item) => item.error);
+  const ready = pendingAttachments.some((item) => item.attachment && !item.error);
+  const sendDisabled = disabled || sending || recording || awaitingMic || uploading || uploadFailed || (!inputText.trim() && (editingMessage || !ready));
+  const attachmentDisabled = disabled || sending || recording || awaitingMic || !!editingMessage || pendingAttachments.length >= MAX_FILES;
 
-  const handleFileChange = (e) => {
-    const files = Array.from(e.target.files);
-    files.forEach((file) => {
-      uploadAttachment(file);
-    });
-    if (fileInputRef.current) {
-      fileInputRef.current.value = '';
+  function addFiles(event) {
+    const chosen = Array.from(event.target.files || []);
+    event.target.value = '';
+    setError('');
+    const available = MAX_FILES - pendingAttachments.length;
+    if (chosen.length > available) {
+      setError('You can add up to four files per message.');
+      return;
     }
-  };
+    if (chosen.some((file) => !types.includes(file.type) || file.size === 0 || file.size > MAX_BYTES)) {
+      setError('Choose JPEG, PNG, GIF, WebP, MP4, WebM, MP3, WAV, OGG or PDF files up to 10 MB each.');
+      return;
+    }
+    chosen.forEach(uploadAttachment);
+  }
 
-  const startRecording = async () => {
+  async function record() {
+    setError('');
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+      setError('This browser does not support recording voice notes.');
+      return;
+    }
+    setAwaitingMic(true);
     try {
+      const mime = ['audio/webm','audio/ogg'].find((type) => MediaRecorder.isTypeSupported(type));
+      if (!mime) throw new Error('This browser cannot record a compatible audio file.');
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const mediaRecorder = new MediaRecorder(stream);
-      mediaRecorderRef.current = mediaRecorder;
-      audioChunksRef.current = [];
-
-      mediaRecorder.ondataavailable = (e) => {
-        if (e.data.size > 0) {
-          audioChunksRef.current.push(e.data);
-        }
-      };
-
-      mediaRecorder.onstop = () => {
-        const audioBlob = new Blob(audioChunksRef.current, { type: 'audio/webm' });
-        if (audioChunksRef.current.length > 0) {
-          const file = new File([audioBlob], `voice-note-${Date.now()}.webm`, { type: 'audio/webm' });
-          uploadAttachment(file);
-        }
-        
+      if (!mounted.current) {
         stream.getTracks().forEach((track) => track.stop());
-        setIsRecording(false);
-        setRecordingDuration(0);
-        if (recordingTimerRef.current) clearInterval(recordingTimerRef.current);
+        return;
+      }
+      streamRef.current = stream;
+      const current = new MediaRecorder(stream, { mimeType: mime });
+      recorder.current = current;
+      const chunks = [];
+      cancelled.current = false;
+      let elapsed = 0;
+      current.ondataavailable = (event) => { if (event.data.size) chunks.push(event.data); };
+      current.onstop = () => {
+        clearInterval(timerRef.current);
+        stream.getTracks().forEach((track) => track.stop());
+        streamRef.current = null;
+        if (!mounted.current) return;
+        setRecording(false);
+        if (cancelled.current || !chunks.length) return;
+        const name = `voice-note-${Date.now()}.${mime === 'audio/ogg' ? 'ogg' : 'webm'}`;
+        const file = new File(chunks, name, { type: mime });
+        if (file.size > MAX_BYTES) setError('This recording is over 10 MB. Try a shorter voice note.');
+        else uploadAttachment(file);
       };
-
-      mediaRecorder.start();
-      setIsRecording(true);
-      setRecordingDuration(0);
-
-      recordingTimerRef.current = setInterval(() => {
-        setRecordingDuration((prev) => prev + 1);
+      current.start();
+      setRecording(true);
+      setSeconds(0);
+      timerRef.current = setInterval(() => {
+        elapsed += 1;
+        setSeconds(elapsed);
+        if (elapsed >= 120 && current.state === 'recording') current.stop();
       }, 1000);
-    } catch (err) {
-      console.error('Microphone access denied or error:', err);
+    } catch (failure) {
+      streamRef.current?.getTracks().forEach((track) => track.stop());
+      streamRef.current = null;
+      if (mounted.current) setError(failure?.name === 'NotAllowedError'
+        ? 'Microphone access was denied. You can still attach an audio file.'
+        : 'The microphone is unavailable. You can still attach an audio file.');
+    } finally {
+      if (mounted.current) setAwaitingMic(false);
     }
-  };
+  }
 
-  const stopRecording = () => {
-    if (mediaRecorderRef.current && mediaRecorderRef.current.state === 'recording') {
-      mediaRecorderRef.current.stop();
+  function stop(discard) {
+    if (recorder.current?.state === 'recording') {
+      cancelled.current = discard;
+      recorder.current.stop();
     }
-  };
+  }
 
-  const cancelRecording = () => {
-    if (mediaRecorderRef.current && mediaRecorderRef.current.state === 'recording') {
-      audioChunksRef.current = [];
-      mediaRecorderRef.current.stop();
+  function submit(event) {
+    event.preventDefault();
+    if (sendDisabled) return;
+    if (editingMessage) {
+      onSubmitEdit?.(editingMessage.id, inputText.trim());
+      onInputChange({ target: { value: '' } });
+    } else {
+      onSend(event);
     }
-  };
-
-  const formatDuration = (secs) => {
-    const m = Math.floor(secs / 60);
-    const s = secs % 60;
-    return `${m}:${s < 10 ? '0' : ''}${s}`;
-  };
-
-  const handleSubmit = (e) => {
-    e.preventDefault();
-    if (!inputText.trim() && pendingAttachments.length === 0) return;
-    onSend(e);
-  };
+  }
 
   return (
-    <div className="p-4 bg-white dark:bg-zinc-900 border-t border-slate-100 dark:border-zinc-800/80">
-      {/* Reply Banner */}
-      {replyingTo && (
-        <div className="flex items-center justify-between px-3.5 py-2 bg-indigo-50/70 dark:bg-indigo-950/40 border-l-4 border-indigo-500 rounded-lg mb-2">
-          <div className="text-xs">
-            <span className="font-semibold text-indigo-600 dark:text-indigo-400">
-              Replying to {replyingTo.sender?.displayName || replyingTo.sender?.username || 'User'}
-            </span>
-            <p className="text-slate-600 dark:text-zinc-400 truncate max-w-md">{replyingTo.content}</p>
-          </div>
-          <button
-            type="button"
-            onClick={onCancelReply}
-            className="text-slate-400 hover:text-slate-600 dark:hover:text-zinc-200 p-1 transition cursor-pointer"
-          >
-            <XCircle className="w-4 h-4" />
-          </button>
-        </div>
-      )}
-
-      {/* Editing Banner */}
-      {editingMessage && (
-        <div className="flex items-center justify-between px-3.5 py-2 bg-amber-50/70 dark:bg-amber-950/40 border-l-4 border-amber-500 rounded-lg mb-2">
-          <div className="flex items-center space-x-2 text-xs text-amber-700 dark:text-amber-300">
-            <Edit2 className="w-3.5 h-3.5" />
-            <span>Editing message</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => {
-              onCancelEdit();
+    <section className="vx-composer" aria-label="Compose a message">
+      {(editingMessage || replyingTo) && (
+        <div className="vx-composer-context">
+          <div>{editingMessage ? <><Edit2 size={15} aria-hidden="true" /> Editing message</> : <>Replying to {replyingTo.sender?.displayName || replyingTo.sender?.username || 'a message'}</>}</div>
+          {replyingTo && !editingMessage && <p>{replyingTo.content || 'Attachment'}</p>}
+          <button type="button" className="vx-icon" aria-label={editingMessage ? 'Cancel editing' : 'Cancel reply'} onClick={() => {
+            if (editingMessage) {
+              onCancelEdit?.();
               onInputChange({ target: { value: '' } });
-            }}
-            className="text-slate-400 hover:text-slate-600 dark:hover:text-zinc-200 p-1 transition cursor-pointer"
-          >
-            <XCircle className="w-4 h-4" />
-          </button>
+            } else onCancelReply?.();
+          }}><X size={18} aria-hidden="true" /></button>
         </div>
       )}
-
-      {/* Failed Messages Retry */}
-      {failedMessages.length > 0 && (
-        <div className="flex flex-wrap gap-2 px-2 py-1 mb-2">
-          {failedMessages.map((msg) => (
-            <div
-              key={msg.idempotencyKey}
-              className="flex items-center space-x-2 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800/60 rounded-lg px-3 py-1.5 text-xs"
-            >
-              <span className="text-rose-600 dark:text-rose-300 truncate max-w-[200px]">
-                {msg.content}
-              </span>
-              <button
-                onClick={() => handleRetry(msg.idempotencyKey)}
-                className="text-rose-500 hover:text-rose-700 dark:hover:text-rose-200 p-0.5 transition cursor-pointer"
-                title="Retry message"
-              >
-                <RotateCcw className="w-3 h-3" />
-              </button>
-            </div>
-          ))}
-        </div>
-      )}
-
-      {/* Pending Attachments */}
+      {failedMessages.map((message) => (
+        <div className="vx-upload-row" key={message.idempotencyKey} role="alert"><span>Couldn’t send: {message.content || 'Attachment'}</span><button type="button" className="vx-icon" aria-label="Retry failed message" onClick={() => onRetryFailed?.(message.idempotencyKey)}><RotateCcw size={17} aria-hidden="true" /></button></div>
+      ))}
       {pendingAttachments.length > 0 && (
-        <div className="flex flex-wrap gap-2 px-2 py-2 border-b border-slate-100 dark:border-zinc-800/60 mb-2">
-          {pendingAttachments.map((att) => (
-            <div key={att.clientId} className="relative group w-14 h-14 bg-slate-50 dark:bg-zinc-800 rounded-xl overflow-hidden border border-slate-200 dark:border-zinc-700 flex items-center justify-center">
-              {att.file.type.startsWith('image/') ? (
-                <ImageIcon className="w-5 h-5 text-slate-400" />
-              ) : att.file.type.startsWith('video/') ? (
-                <Film className="w-5 h-5 text-slate-400" />
-              ) : (
-                <FileText className="w-5 h-5 text-slate-400" />
-              )}
-              
-              {att.uploading && (
-                <div className="absolute inset-0 bg-black/60 flex flex-col items-center justify-center">
-                  <div className="text-[10px] text-white font-medium">{att.progress}%</div>
-                  <div className="w-3/4 h-1 bg-zinc-700 rounded-full mt-1 overflow-hidden">
-                    <div className="h-full bg-blue-500 transition-all duration-300" style={{ width: `${att.progress}%` }} />
-                  </div>
-                </div>
-              )}
-
-              <button
-                type="button"
-                onClick={() => removePendingAttachment(att.clientId)}
-                className="absolute top-0.5 right-0.5 bg-black/60 rounded-full p-0.5 text-white"
-              >
-                <XCircle className="w-3.5 h-3.5" />
-              </button>
-            </div>
+        <ul className="vx-uploads" aria-label="Attachments">
+          {pendingAttachments.map((item) => (
+            <li className="vx-upload-row" key={item.clientId}>
+              <FileText size={17} aria-hidden="true" /><span><strong>{item.file.name}</strong><small role="status">{item.error || (item.uploading ? `Uploading ${Number.isFinite(item.progress) ? item.progress : 0}%` : 'Ready to send')}</small></span>
+              <button type="button" className="vx-icon" onClick={() => removePendingAttachment(item.clientId)} aria-label={`Remove ${item.file.name}`}><X size={17} aria-hidden="true" /></button>
+            </li>
           ))}
-        </div>
+        </ul>
       )}
-
-      {/* Composer Input Bar matching screenshot */}
-      <form onSubmit={handleSubmit} className="flex items-center space-x-2 bg-slate-50 dark:bg-zinc-800/60 border border-slate-200 dark:border-zinc-700/80 rounded-2xl px-3 py-1.5 focus-within:border-blue-500/80 transition-all">
-        {/* Plus Attachment Button */}
-        <button
-          type="button"
-          onClick={() => fileInputRef.current?.click()}
-          disabled={sending || disabled || editingMessage}
-          className="w-8 h-8 rounded-full border border-slate-200 dark:border-zinc-700 flex items-center justify-center text-slate-500 dark:text-zinc-400 hover:text-slate-800 dark:hover:text-zinc-200 hover:bg-white dark:hover:bg-zinc-700 transition disabled:opacity-50 cursor-pointer shrink-0"
-          title="Add attachment"
-        >
-          <Plus className="w-4 h-4" />
-        </button>
-
-        <input
-          type="file"
-          ref={fileInputRef}
-          onChange={handleFileChange}
-          multiple
-          className="hidden"
-          accept="image/*,video/*,application/pdf,.doc,.docx"
-        />
-
-        {!isRecording ? (
+      {error && <p className="vx-composer-error" role="alert">{error}</p>}
+      <form className="vx-composer-bar" onSubmit={submit}>
+        <button type="button" className="vx-icon" onClick={() => files.current?.click()} disabled={attachmentDisabled} aria-label="Attach files, up to four files and 10 MB each"><Paperclip size={22} aria-hidden="true" /></button>
+        <input type="file" hidden ref={files} multiple onChange={addFiles} accept={types.join(',')} />
+        {recording ? (
           <>
-            <input
-              ref={inputRef}
-              type="text"
-              value={inputText}
-              onChange={onInputChange}
-              disabled={sending || disabled}
-              placeholder={placeholder}
-              className="flex-1 bg-transparent border-none text-xs text-slate-800 dark:text-zinc-100 placeholder-slate-400 dark:placeholder-zinc-500 focus:outline-none px-2 py-2"
-            />
-
-            {/* Right icons inside composer bar matching screenshot */}
-            <div className="flex items-center space-x-1 text-slate-400 dark:text-zinc-400 shrink-0">
-              <button
-                type="button"
-                className="p-1.5 hover:text-slate-700 dark:hover:text-zinc-200 rounded-lg hover:bg-slate-200/50 dark:hover:bg-zinc-700/50 transition cursor-pointer"
-                title="Formatting"
-              >
-                <span className="text-xs font-semibold px-0.5">Aa</span>
-              </button>
-
-              <button
-                type="button"
-                className="p-1.5 hover:text-slate-700 dark:hover:text-zinc-200 rounded-lg hover:bg-slate-200/50 dark:hover:bg-zinc-700/50 transition cursor-pointer"
-                title="Video"
-              >
-                <Video className="w-4 h-4" />
-              </button>
-
-              <button
-                type="button"
-                onClick={startRecording}
-                disabled={sending || disabled}
-                className="p-1.5 hover:text-slate-700 dark:hover:text-zinc-200 rounded-lg hover:bg-slate-200/50 dark:hover:bg-zinc-700/50 transition disabled:opacity-50 cursor-pointer"
-                title="Voice Note"
-              >
-                <Mic className="w-4 h-4" />
-              </button>
-
-              <button
-                type="button"
-                className="p-1.5 hover:text-slate-700 dark:hover:text-zinc-200 rounded-lg hover:bg-slate-200/50 dark:hover:bg-zinc-700/50 transition cursor-pointer"
-                title="Templates"
-              >
-                <FileText className="w-4 h-4" />
-              </button>
-
-              {/* Blue Send Action Button */}
-              <button
-                type="submit"
-                disabled={sending || disabled || (!inputText.trim() && pendingAttachments.length === 0 && !editingMessage)}
-                className="ml-1 p-2 bg-[#2563eb] hover:bg-blue-700 text-white rounded-xl transition flex items-center justify-center shadow-xs disabled:opacity-40 cursor-pointer"
-                title="Send message"
-              >
-                <Send className="w-3.5 h-3.5" />
-              </button>
-            </div>
+            <span className="vx-recording" role="status">Recording {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}</span>
+            <button type="button" className="vx-icon" onClick={() => stop(true)} aria-label="Discard recording"><Trash2 size={19} aria-hidden="true" /></button>
+            <button type="button" className="vx-icon vx-icon-primary" onClick={() => stop(false)} aria-label="Attach recording"><Square size={18} aria-hidden="true" /></button>
           </>
         ) : (
-          <div className="flex-1 flex items-center justify-between px-2 py-1">
-            <div className="flex items-center space-x-2 text-rose-500">
-              <div className="w-2 h-2 rounded-full bg-rose-500 animate-pulse" />
-              <span className="text-xs font-medium font-mono">{formatDuration(recordingDuration)}</span>
-            </div>
-            <div className="flex items-center space-x-2">
-              <button
-                type="button"
-                onClick={cancelRecording}
-                className="p-1.5 text-slate-400 hover:text-rose-500 rounded-full transition"
-                title="Cancel"
-              >
-                <Trash2 className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                onClick={stopRecording}
-                className="p-1.5 bg-rose-500 text-white hover:bg-rose-600 rounded-full transition"
-                title="Stop & Send"
-              >
-                <Square className="w-3.5 h-3.5" fill="currentColor" />
-              </button>
-            </div>
-          </div>
+          <>
+            <textarea ref={input} rows={1} value={inputText} onChange={onInputChange} disabled={disabled} placeholder={placeholder} aria-label="Message" maxLength={2000}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && window.matchMedia('(pointer: fine)').matches) {
+                  event.preventDefault();
+                  event.currentTarget.form?.requestSubmit();
+                }
+              }} />
+            <button type="button" className="vx-icon" onClick={record} disabled={attachmentDisabled} aria-label="Record voice note"><Mic size={20} aria-hidden="true" /></button>
+            <button type="submit" className="vx-icon vx-icon-primary" disabled={sendDisabled} aria-label={editingMessage ? 'Save edit' : 'Send message'}>{editingMessage ? <Check size={20} aria-hidden="true" /> : <Send size={20} aria-hidden="true" />}</button>
+          </>
         )}
       </form>
-    </div>
+    </section>
   );
 }

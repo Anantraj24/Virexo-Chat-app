@@ -75,6 +75,21 @@ describe('Authentication API Integration Tests', () => {
     expect(loginRes.body.error.code).toBe('INVALID_CREDENTIALS');
   });
 
+  it('restores the profile while retaining the non-persistent session policy', async () => {
+    await request(app).post('/api/v1/auth/signup').send(testUser);
+    const login = await request(app).post('/api/v1/auth/login').send({
+      identifier: testUser.username, password: testUser.password, rememberMe: false,
+    });
+    expect(login.status).toBe(200);
+    const cookie = login.headers['set-cookie'][0];
+    expect(cookie).not.toMatch(/Max-Age|Expires=/i);
+    const refreshed = await request(app).post('/api/v1/auth/refresh').set('Cookie', cookie.split(';')[0]);
+    expect(refreshed.status).toBe(200);
+    expect(refreshed.body.data.user).toMatchObject({ username: testUser.username, email: testUser.email });
+    expect(refreshed.body.data.user.passwordResetExpires).toBeUndefined();
+    expect(refreshed.headers['set-cookie'][0]).not.toMatch(/Max-Age|Expires=/i);
+  });
+
   it('GET /api/v1/auth/me should return authenticated user profile', async () => {
     const signupRes = await request(app).post('/api/v1/auth/signup').send(testUser);
     const token = signupRes.body.data.accessToken;
@@ -139,6 +154,18 @@ describe('Authentication API Integration Tests', () => {
     const dbUser = await prisma.user.findFirst({ where: { email: testUser.email } });
     const tokenCount = await prisma.refreshToken.count({ where: { userId: dbUser.id } });
     expect(tokenCount).toBe(0);
+  });
+
+  it('requires a fresh sign-in after an ordinary session has been logged out', async () => {
+    const agent = request.agent(app);
+    const signup = await agent.post('/api/v1/auth/signup').send(testUser);
+    expect(signup.status).toBe(201);
+    const bearer = `Bearer ${signup.body.data.accessToken}`;
+    expect((await agent.get('/api/v1/auth/me').set('Authorization', bearer)).status).toBe(200);
+    expect((await agent.post('/api/v1/auth/logout')).status).toBe(200);
+    const profile = await agent.get('/api/v1/auth/me').set('Authorization', bearer);
+    expect(profile.status).toBe(401);
+    expect(profile.body.error.code).toBe('SESSION_REVOKED');
   });
 
   it('POST /api/v1/auth/logout-all should revoke all active sessions for authenticated user', async () => {

@@ -1,13 +1,11 @@
 import express from 'express';
-import { uploadMedia } from '../controllers/mediaController.js';
+import { getMediaAccess, requireUploadMembership, uploadMedia } from '../controllers/mediaController.js';
 import { authenticate } from '../middleware/auth.js';
-import { authLimiter } from '../middleware/rateLimiter.js';
-import { upload } from '../middleware/upload.js';
+import { mediaUploadLimiter } from '../middleware/rateLimiter.js';
+import { receiveUpload } from '../middleware/upload.js';
 
 const router = express.Router();
-
 router.use(authenticate);
-
-router.post('/upload', authLimiter, upload.single('file'), uploadMedia);
-
+router.post('/upload', mediaUploadLimiter, requireUploadMembership, receiveUpload, uploadMedia);
+router.get('/:id/access', getMediaAccess);
 export default router;

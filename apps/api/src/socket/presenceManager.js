@@ -1,83 +1,35 @@
+import { SOCKET_EVENTS } from '@virexo/shared';
 import prisma from '../config/prisma.js';
+import { logger } from '../utils/logger.js';
 
-class PresenceManager {
-  constructor() {
-    // Map<userIdString, Set<socketIdString>>
-    this.userConnections = new Map();
-    // Map<userIdString, timestampMs>
-    this.lastDbWrite = new Map();
-  }
-
-  /**
-   * Tracks a new socket connection for a user.
-   * Returns true if this is the user's first active tab (0 -> 1 transition).
-   */
-  trackConnect(userId, socketId) {
-    const uId = userId.toString();
-    if (!this.userConnections.has(uId)) {
-      this.userConnections.set(uId, new Set());
+export const presenceManager = {
+  async sync(io, socket, connecting) {
+    const userId = socket.userId;
+    const user = socket.user;
+    const now = new Date();
+    try {
+      // With Redis this sees every instance. Reconcile the transition rather than
+      // treating each tab or each process as a distinct user.
+      const sockets = await io.in(`user:${userId}`).fetchSockets();
+      if (connecting ? !socket.connected || sockets.length !== 1 : sockets.length !== 0) return;
+      const status = connecting ? 'online' : 'offline';
+      const update = await prisma.user.updateMany({
+        where: { id: userId, status: { not: status }, lastSeen: { lte: now } },
+        data: { status, lastSeen: now },
+      });
+      if (!update.count || user.privacySettings?.showOnlineStatus === false) return;
+      const peers = await prisma.conversationMember.findMany({
+        where: { userId: { not: userId }, conversation: { members: { some: { userId } } } },
+        distinct: ['userId'], select: { userId: true },
+      });
+      if (!peers.length) return;
+      io.to(peers.map((member) => `user:${member.userId}`)).emit(SOCKET_EVENTS.USER_PRESENCE, {
+        userId, username: user.username, status,
+        ...(connecting ? { timestamp: now.toISOString() } : user.privacySettings?.showLastSeen === false ? {} : { lastSeen: now.toISOString() }),
+      });
+    } catch {
+      // Presence is best-effort; durable delivery is independent of it.
+      logger.warn('Presence update skipped: backing service unavailable');
     }
-
-    const sockets = this.userConnections.get(uId);
-    const isFirstTab = sockets.size === 0;
-    sockets.add(socketId);
-
-    return { isFirstTab, connectionCount: sockets.size };
-  }
-
-  /**
-   * Tracks a socket disconnect for a user.
-   * Returns true if this was the user's last active tab (1 -> 0 transition).
-   */
-  trackDisconnect(userId, socketId) {
-    const uId = userId.toString();
-    if (!this.userConnections.has(uId)) {
-      return { isLastTab: true, connectionCount: 0 };
-    }
-
-    const sockets = this.userConnections.get(uId);
-    sockets.delete(socketId);
-
-    const isLastTab = sockets.size === 0;
-    if (isLastTab) {
-      this.userConnections.delete(uId);
-    }
-
-    return { isLastTab, connectionCount: sockets.size };
-  }
-
-  /**
-   * Gets total active connection count for a user across tabs.
-   */
-  getConnectionCount(userId) {
-    const uId = userId.toString();
-    return this.userConnections.get(uId)?.size || 0;
-  }
-
-  /**
-   * Persists online/offline status to DB with 30-second write throttling.
-   */
-  async updateUserStatusThrottled(userId, status) {
-    const uId = userId.toString();
-    const now = Date.now();
-    const lastWrite = this.lastDbWrite.get(uId) || 0;
-
-    // Force update if status is offline or if > 30 seconds since last write
-    if (status === 'offline' || now - lastWrite > 30000) {
-      this.lastDbWrite.set(uId, now);
-      try {
-        await prisma.user.update({
-          where: { id: uId },
-          data: {
-            status,
-            lastSeen: new Date(),
-          }
-        });
-      } catch {
-        // Silently ignore background presence DB write failures
-      }
-    }
-  }
-}
-
-export const presenceManager = new PresenceManager();
+  },
+};

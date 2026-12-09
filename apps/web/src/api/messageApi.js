@@ -16,8 +16,8 @@ export const getMessagesAroundRequest = (conversationId, messageId) => {
   return apiClient.get(`${MSG_BASE}/conversation/${conversationId}/around/${messageId}`);
 };
 
-export const markReadRequest = (conversationId) =>
-  apiClient.post(`${MSG_BASE}/conversation/${conversationId}/read`);
+export const markReadRequest = (conversationId, messageId) =>
+  apiClient.post(`${MSG_BASE}/conversation/${conversationId}/read`, messageId ? { messageId } : {});
 
 export const deleteMessageRequest = (messageId) =>
   apiClient.delete(`${MSG_BASE}/${messageId}`);
@@ -41,4 +41,4 @@ export const removeReactionRequest = (messageId, { emoji }) =>
   apiClient.delete(`${MSG_BASE}/${messageId}/reactions`, { data: { emoji } });
 
 export const forwardMessageRequest = (messageId, { targetConversationId }) =>
-  apiClient.post(`${MSG_BASE}/${messageId}/forward`, { targetConversationId });
+  apiClient.post(`${MSG_BASE}/${messageId}/forward`, { conversationId: targetConversationId });

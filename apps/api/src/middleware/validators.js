@@ -26,6 +26,9 @@ export const signupRules = [
     .isEmail()
     .withMessage('Must be a valid email address'),
   body('password')
+    .isString().bail()
+    .custom((value) => Buffer.byteLength(value, 'utf8') <= 72)
+    .withMessage('Password exceeds 72 UTF-8 bytes')
     .isLength({ min: 8 })
     .withMessage('Password must be at least 8 characters long')
     .matches(/\d/)
@@ -36,15 +39,18 @@ export const signupRules = [
 export const loginRules = [
   body().custom((value, { req }) => {
     const id = req.body?.identifier || req.body?.email || req.body?.username;
-    if (!id || typeof id !== 'string' || !id.trim()) {
+    if (!id || typeof id !== 'string' || !id.trim() || id.length > 254) {
       throw new Error('Username or email is required');
     }
     req.body.identifier = id.trim();
     return true;
   }),
+  body('rememberMe').optional().isBoolean({ strict: true }).withMessage('Remember me must be true or false'),
   body('password')
+    .isString().bail()
     .notEmpty()
-    .withMessage('Password is required'),
+    .withMessage('Password is required')
+    .isLength({ max: 1024 }).withMessage('Password is too long'),
   handleValidationErrors,
 ];
 
@@ -75,6 +81,9 @@ export const resetPasswordRules = [
     .isLength({ max: 128 })
     .withMessage('Token format is invalid'),
   body('password')
+    .isString().bail()
+    .custom((value) => Buffer.byteLength(value, 'utf8') <= 72)
+    .withMessage('Password exceeds 72 UTF-8 bytes')
     .isLength({ min: 8 })
     .withMessage('Password must be at least 8 characters long')
     .matches(/\d/)

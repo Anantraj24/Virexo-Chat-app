@@ -1,6 +1,7 @@
 import { verifyAccessToken } from '../utils/token.js';
 import { UnauthorizedError, ForbiddenError } from '../utils/errors.js';
 import prisma from '../config/prisma.js';
+import { env, getAllowedOrigins } from '../config/env.js';
 
 export async function authenticate(req, res, next) {
   try {
@@ -24,8 +25,16 @@ export async function authenticate(req, res, next) {
       throw new UnauthorizedError('User session no longer exists', 'USER_NOT_FOUND');
     }
 
-    if (user.accountStatus === 'suspended') {
+    if (user.accountStatus !== 'active') {
       throw new ForbiddenError('Your account has been suspended', 'ACCOUNT_SUSPENDED');
+    }
+
+    if (decoded.familyId) {
+      const active = await prisma.refreshToken.findFirst({
+        where: { userId: user.id, familyId: decoded.familyId, expiresAt: { gt: new Date() } },
+        select: { id: true },
+      });
+      if (!active) throw new UnauthorizedError('This session is no longer active', 'SESSION_REVOKED');
     }
 
     req.user = user;
@@ -41,4 +50,19 @@ export function authorizeAdmin(req, res, next) {
   } else {
     next(new ForbiddenError('Access denied: Admin privileges required', 'ADMIN_REQUIRED'));
   }
+}
+
+
+// Protect cookie mutations as well as credential sign-in from cross-origin browsers.
+export function guardAuthOrigin(req, _res, next) {
+  const origin = req.get('Origin');
+  const browserSite = req.get('Sec-Fetch-Site');
+  const optedInCrossSite = env.isProduction && process.env.VIREXO_CROSS_SITE_COOKIE === '1';
+  const configured = !origin || getAllowedOrigins().includes(origin);
+  const developmentProxy = !env.isProduction && browserSite === 'same-origin';
+  if ((!configured && !developmentProxy)
+      || (browserSite === 'cross-site' && (!optedInCrossSite || !origin || !configured))) {
+    return next(new ForbiddenError('This sign-in request did not come from Virexo', 'AUTH_ORIGIN_DENIED'));
+  }
+  next();
 }

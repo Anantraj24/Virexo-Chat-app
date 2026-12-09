@@ -8,40 +8,63 @@ import {
   generateRefreshToken,
   verifyRefreshToken,
 } from '../utils/token.js';
-import { BadRequestError, UnauthorizedError } from '../utils/errors.js';
+import { AppError, BadRequestError, ForbiddenError, UnauthorizedError } from '../utils/errors.js';
 import { createApiResponse } from '@virexo/shared';
 import { env } from '../config/env.js';
 import { sendVerificationEmail, sendPasswordResetEmail } from '../services/emailService.js';
+import { getIO } from '../socket/socketServer.js';
 
 // Constants
 const VERIFICATION_TOKEN_EXPIRY_HOURS = 24;
 const RESET_TOKEN_EXPIRY_MINUTES = 60;
 const RESEND_COOLDOWN_SECONDS = 60;
+// Public constant used only to give nonexistent accounts the same bcrypt work.
+const UNUSED_PASSWORD_HASH = '$2a$12$QTHMHXzarfz0GAGJb93WlO1wJAHAgK1Sjb2OrTfPhztWIg4yGcEk2';
 
 // Helper to generate a cryptographically secure hex token
 function generateSecureToken() {
   return crypto.randomBytes(32).toString('hex');
 }
 
-// Helper to set HttpOnly refresh token cookie
-function setRefreshTokenCookie(res, token, expiresInDays) {
+// Same-site is the default; cross-site cookies require an explicit deployment opt-in.
+const refreshCookieOptions = () => ({
+  httpOnly: true,
+  secure: env.isProduction,
+  sameSite: env.isProduction && process.env.VIREXO_CROSS_SITE_COOKIE === '1' ? 'none' : 'lax',
+  path: '/api/v1/auth',
+});
+
+function setRefreshTokenCookie(res, token, expiresAt, rememberMe) {
   res.cookie('refreshToken', token, {
-    httpOnly: true,
-    secure: env.isProduction,
-    sameSite: env.isProduction ? 'none' : 'lax', // Support cross-origin Vercel/Render deployment
-    maxAge: expiresInDays * 24 * 60 * 60 * 1000,
-    path: '/api/v1/auth',
+    ...refreshCookieOptions(),
+    ...(rememberMe ? { maxAge: Math.max(1, expiresAt.getTime() - Date.now()) } : {}),
   });
 }
 
-// Helper to clear refresh token cookie
 function clearRefreshTokenCookie(res) {
-  res.clearCookie('refreshToken', {
-    httpOnly: true,
-    secure: env.isProduction,
-    sameSite: env.isProduction ? 'none' : 'lax',
-    path: '/api/v1/auth',
+  res.clearCookie('refreshToken', refreshCookieOptions());
+}
+
+function disconnectSockets(room) {
+  // The API can be exercised without the socket server, and DB revocation is authoritative.
+  try { getIO().in(room).disconnectSockets(true); } catch { /* uninitialized in HTTP tests */ }
+}
+
+function publicProfile(user) {
+  const {
+    passwordHash, emailVerificationToken, emailVerificationExpires, lastVerificationSentAt,
+    passwordResetToken, passwordResetExpires, ...profile
+  } = user;
+  return profile;
+}
+
+async function startSession(db, user, rememberMe) {
+  const familyId = crypto.randomUUID();
+  const { token, expiresAt } = generateRefreshToken(user, familyId, rememberMe);
+  await db.refreshToken.create({
+    data: { userId: user.id, hash: hashToken(token), familyId, expiresAt },
   });
+  return { token, expiresAt, familyId };
 }
 
 // Signup Controller
@@ -70,53 +93,41 @@ export async function signup(req, res, next) {
     // Generate email verification token
     const rawVerificationToken = generateSecureToken();
     const hashedVerificationToken = hashToken(rawVerificationToken);
-    const familyId = crypto.randomUUID();
-    
-    // We need to create the user and their first refresh token in a transaction
-    // Or sequentially, since we need user ID for the token
-    const user = await prisma.user.create({
-      data: {
-        username: username.toLowerCase(),
-        email: email.toLowerCase(),
-        passwordHash,
-        isEmailVerified: false,
-        emailVerificationToken: hashedVerificationToken,
-        emailVerificationExpires: new Date(Date.now() + VERIFICATION_TOKEN_EXPIRY_HOURS * 60 * 60 * 1000),
-        lastVerificationSentAt: new Date(),
-      }
+    const { user, session } = await prisma.$transaction(async (db) => {
+      const createdUser = await db.user.create({
+        data: {
+          username: username.toLowerCase(),
+          email: email.toLowerCase(),
+          passwordHash,
+          isEmailVerified: false,
+          emailVerificationToken: hashedVerificationToken,
+          emailVerificationExpires: new Date(Date.now() + VERIFICATION_TOKEN_EXPIRY_HOURS * 60 * 60 * 1000),
+          lastVerificationSentAt: new Date(),
+        },
+      });
+
+      return { user: createdUser, session: await startSession(db, createdUser, false) };
     });
+    void sendVerificationEmail(user.email, user.username, rawVerificationToken);
 
-    const { token: refreshToken, expiresInDays } = generateRefreshToken(user, familyId, true);
-    const hashedRefresh = hashToken(refreshToken);
-
-    await prisma.refreshToken.create({
-      data: {
-        userId: user.id,
-        hash: hashedRefresh,
-        familyId,
-        expiresAt: new Date(Date.now() + expiresInDays * 24 * 60 * 60 * 1000),
-      }
-    });
-
-    // Fire-and-forget: send verification email (signup succeeds even if email fails)
-    sendVerificationEmail(user.email, user.username, rawVerificationToken);
-
-    setRefreshTokenCookie(res, refreshToken, expiresInDays);
-    const accessToken = generateAccessToken(user);
-
-    const safeUser = { ...user };
-    delete safeUser.passwordHash;
-    delete safeUser.emailVerificationToken;
-    delete safeUser.emailVerificationExpires;
-    delete safeUser.passwordResetToken;
+    setRefreshTokenCookie(res, session.token, session.expiresAt, false);
+    const accessToken = generateAccessToken(user, session.familyId);
 
     res.status(201).json(
       createApiResponse(true, {
-        user: safeUser,
+        user: publicProfile(user),
         accessToken,
       })
     );
   } catch (error) {
+    if (error.code === 'P2002') {
+      const target = error.meta?.target;
+      const emailTaken = Array.isArray(target) && target.includes('email');
+      return next(new BadRequestError(
+        emailTaken ? 'An account with this email already exists' : 'This username is already taken',
+        emailTaken ? 'EMAIL_TAKEN' : 'USERNAME_TAKEN'
+      ));
+    }
     next(error);
   }
 }
@@ -124,7 +135,7 @@ export async function signup(req, res, next) {
 // Login Controller
 export async function login(req, res, next) {
   try {
-    const { password, rememberMe = true } = req.body;
+    const { password, rememberMe = false } = req.body;
     const rawId = req.body.identifier || req.body.email || req.body.username || '';
     const identifier = rawId.trim();
 
@@ -136,50 +147,33 @@ export async function login(req, res, next) {
         ],
       },
     });
-    if (!user) {
+    const isMatch = await comparePassword(password, user?.passwordHash ?? UNUSED_PASSWORD_HASH);
+    if (!user || !isMatch) {
       throw new UnauthorizedError('Invalid username/email or password', 'INVALID_CREDENTIALS');
     }
 
-    const isMatch = await comparePassword(password, user.passwordHash);
-    if (!isMatch) {
-      throw new UnauthorizedError('Invalid username/email or password', 'INVALID_CREDENTIALS');
+    if (user.accountStatus !== 'active') {
+      throw new ForbiddenError('This account is not active', 'ACCOUNT_SUSPENDED');
     }
 
-    const familyId = crypto.randomUUID();
-    const { token: refreshToken, expiresInDays } = generateRefreshToken(user, familyId, rememberMe);
-    const hashedRefresh = hashToken(refreshToken);
-
-    // Limit active sessions array to max 10 sessions per user
-    const userTokens = await prisma.refreshToken.findMany({
-      where: { userId: user.id },
-      orderBy: { createdAt: 'asc' }
-    });
-
-    if (userTokens.length >= 10) {
-      // Delete the oldest token
-      await prisma.refreshToken.delete({ where: { id: userTokens[0].id } });
-    }
-
-    await prisma.refreshToken.create({
-      data: {
-        userId: user.id,
-        hash: hashedRefresh,
-        familyId,
-        expiresAt: new Date(Date.now() + expiresInDays * 24 * 60 * 60 * 1000),
+    const session = await prisma.$transaction(async (db) => {
+      await db.refreshToken.deleteMany({ where: { userId: user.id, expiresAt: { lte: new Date() } } });
+      const expiredSessions = await db.refreshToken.findMany({
+        where: { userId: user.id },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        skip: 9, select: { id: true },
+      });
+      if (expiredSessions.length) {
+        await db.refreshToken.deleteMany({ where: { id: { in: expiredSessions.map(({ id }) => id) } } });
       }
+      return startSession(db, user, rememberMe);
     });
-
-    setRefreshTokenCookie(res, refreshToken, expiresInDays);
-    const accessToken = generateAccessToken(user);
-
-    const safeUser = { ...user };
-    delete safeUser.passwordHash;
-    delete safeUser.emailVerificationToken;
-    delete safeUser.passwordResetToken;
+    setRefreshTokenCookie(res, session.token, session.expiresAt, rememberMe);
+    const accessToken = generateAccessToken(user, session.familyId);
 
     res.status(200).json(
       createApiResponse(true, {
-        user: safeUser,
+        user: publicProfile(user),
         accessToken,
       })
     );
@@ -202,60 +196,37 @@ export async function refresh(req, res, next) {
       throw new UnauthorizedError('Refresh token invalid or expired', 'INVALID_REFRESH_TOKEN');
     }
 
-    const hashedInput = hashToken(rawRefreshToken);
     const user = await prisma.user.findUnique({ where: { id: decoded.userId } });
-
-    if (!user) {
+    if (!user || user.accountStatus !== 'active') {
       clearRefreshTokenCookie(res);
       throw new UnauthorizedError('User session not found', 'USER_NOT_FOUND');
     }
 
-    const existingToken = await prisma.refreshToken.findFirst({
-      where: { 
-        userId: user.id,
-        hash: hashedInput 
-      }
-    });
-
-    // TOKEN REUSE DETECTION TRIGGERED
-    if (!existingToken) {
-      // Invalidate ALL tokens in this family
-      await prisma.refreshToken.deleteMany({
-        where: {
-          userId: user.id,
-          familyId: decoded.familyId
-        }
+    const rememberMe = decoded.rememberMe !== false;
+    const { token, expiresAt } = generateRefreshToken(user, decoded.familyId, rememberMe, decoded.exp);
+    const now = new Date();
+    const family = { userId: user.id, familyId: decoded.familyId };
+    const consumed = await prisma.$transaction(async (db) => {
+      const result = await db.refreshToken.updateMany({
+        where: { ...family, hash: hashToken(rawRefreshToken), expiresAt: { gt: now } },
+        data: { hash: hashToken(token), expiresAt },
       });
+      if (result.count === 1) return true;
+      // Clear the affected session only. Other devices stay signed in.
+      await db.refreshToken.deleteMany({ where: family });
+      return false;
+    });
+    if (!consumed) {
+      disconnectSockets(`session:${decoded.familyId}`);
       clearRefreshTokenCookie(res);
-      throw new UnauthorizedError(
-        'Security alert: Attempted reuse of revoked token. Session revoked.',
-        'TOKEN_REUSE_DETECTED'
-      );
+      throw new UnauthorizedError('This session is no longer valid. Please sign in again.', 'TOKEN_REUSE_DETECTED');
     }
 
-    // Token is valid -> ROTATE
-    await prisma.refreshToken.delete({ where: { id: existingToken.id } });
-
-    const { token: newRefreshToken, expiresInDays } = generateRefreshToken(user, decoded.familyId, true);
-    const newHashedRefresh = hashToken(newRefreshToken);
-
-    await prisma.refreshToken.create({
-      data: {
-        userId: user.id,
-        hash: newHashedRefresh,
-        familyId: decoded.familyId,
-        expiresAt: new Date(Date.now() + expiresInDays * 24 * 60 * 60 * 1000),
-      }
-    });
-
-    setRefreshTokenCookie(res, newRefreshToken, expiresInDays);
-    const accessToken = generateAccessToken(user);
-
-    res.status(200).json(
-      createApiResponse(true, {
-        accessToken,
-      })
-    );
+    setRefreshTokenCookie(res, token, expiresAt, rememberMe);
+    res.status(200).json(createApiResponse(true, {
+      user: publicProfile(user),
+      accessToken: generateAccessToken(user, decoded.familyId),
+    }));
   } catch (error) {
     next(error);
   }
@@ -266,16 +237,16 @@ export async function logout(req, res, next) {
   try {
     const rawRefreshToken = req.cookies?.refreshToken;
     if (rawRefreshToken) {
-      const hashedInput = hashToken(rawRefreshToken);
       const decoded = verifyRefreshToken(rawRefreshToken);
 
       if (decoded?.userId) {
         await prisma.refreshToken.deleteMany({
           where: {
             userId: decoded.userId,
-            hash: hashedInput
+            familyId: decoded.familyId
           }
         });
+        disconnectSockets(`session:${decoded.familyId}`);
       }
     }
 
@@ -289,10 +260,11 @@ export async function logout(req, res, next) {
 // Logout All Sessions Controller
 export async function logoutAll(req, res, next) {
   try {
-    const userId = req.user.id || req.user.id;
+    const userId = req.user.id;
     await prisma.refreshToken.deleteMany({
       where: { userId }
     });
+    disconnectSockets(`user:${userId}`);
 
     clearRefreshTokenCookie(res);
     res.status(200).json(createApiResponse(true, { message: 'Logged out of all active sessions' }));
@@ -303,13 +275,7 @@ export async function logoutAll(req, res, next) {
 
 // Get Current User Profile Controller
 export async function getMe(req, res) {
-  // Ensure req.user doesn't have sensitive data if it's already stripped, but for safety:
-  const safeUser = { ...req.user };
-  delete safeUser.passwordHash;
-  delete safeUser.emailVerificationToken;
-  delete safeUser.passwordResetToken;
-  
-  res.status(200).json(createApiResponse(true, { user: safeUser }));
+  res.status(200).json(createApiResponse(true, { user: publicProfile(req.user) }));
 }
 
 // ─── Email Verification & Password Recovery ─────────────────────────────
@@ -351,7 +317,7 @@ export async function verifyEmail(req, res, next) {
 // Resend Verification Email Controller
 export async function resendVerification(req, res, next) {
   try {
-    const userId = req.user.id || req.user.id;
+    const userId = req.user.id;
     const user = await prisma.user.findUnique({ where: { id: userId } });
 
     if (user.isEmailVerified) {
@@ -382,7 +348,14 @@ export async function resendVerification(req, res, next) {
       }
     });
 
-    await sendVerificationEmail(user.email, user.username, rawToken);
+    const delivery = await sendVerificationEmail(user.email, user.username, rawToken);
+    if (!delivery?.success) {
+      await prisma.user.updateMany({
+        where: { id: user.id, emailVerificationToken: hashedToken },
+        data: { emailVerificationToken: null, emailVerificationExpires: null, lastVerificationSentAt: null },
+      });
+      throw new AppError('Could not send a verification email. Please try again later.', 503, 'EMAIL_UNAVAILABLE');
+    }
 
     res.status(200).json(
       createApiResponse(true, { message: 'Verification email sent' })
@@ -446,19 +419,19 @@ export async function resetPassword(req, res, next) {
     // Update password and clear reset token
     const passwordHash = await hashPassword(password);
 
-    await prisma.user.update({
-      where: { id: user.id },
-      data: {
-        passwordHash,
-        passwordResetToken: null,
-        passwordResetExpires: null,
-      }
+    const reset = await prisma.$transaction(async (db) => {
+      const updated = await db.user.updateMany({
+        where: { id: user.id, passwordResetToken: hashedToken, passwordResetExpires: { gt: new Date() } },
+        data: { passwordHash, passwordResetToken: null, passwordResetExpires: null },
+      });
+      if (!updated.count) return false;
+      await db.refreshToken.deleteMany({ where: { userId: user.id } });
+      return true;
     });
-
-    // Revoke all active sessions (security: force re-authentication)
-    await prisma.refreshToken.deleteMany({
-      where: { userId: user.id }
-    });
+    if (!reset) {
+      throw new BadRequestError('Reset token is invalid or has expired', 'INVALID_RESET_TOKEN');
+    }
+    disconnectSockets(`user:${user.id}`);
 
     res.status(200).json(
       createApiResponse(true, { message: 'Password reset successfully. Please log in with your new password.' })

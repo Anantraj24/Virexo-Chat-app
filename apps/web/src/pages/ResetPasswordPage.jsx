@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useSearchParams, Link } from 'react-router-dom';
+import { useLocation, useSearchParams, Link } from 'react-router-dom';
 import { Input } from '../components/ui/Input';
 import { Button } from '../components/ui/Button';
 import { Lock, CheckCircle2, AlertTriangle, ArrowLeft } from 'lucide-react';
@@ -8,7 +8,8 @@ import { validatePassword, validatePasswordMatch } from '../lib/validation';
 
 export function ResetPasswordPage() {
   const [searchParams] = useSearchParams();
-  const token = searchParams.get('token');
+  const { hash } = useLocation();
+  const token = new URLSearchParams(hash.slice(1)).get('token') || searchParams.get('token');
 
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -101,6 +102,7 @@ export function ResetPasswordPage() {
           <form onSubmit={handleSubmit} className="space-y-4">
             <Input
               label="New Password"
+              autoComplete="new-password"
               type="password"
               placeholder="••••••••"
               leftIcon={<Lock className="w-4 h-4" />}
@@ -116,6 +118,7 @@ export function ResetPasswordPage() {
 
             <Input
               label="Confirm New Password"
+              autoComplete="new-password"
               type="password"
               placeholder="••••••••"
               leftIcon={<Lock className="w-4 h-4" />}

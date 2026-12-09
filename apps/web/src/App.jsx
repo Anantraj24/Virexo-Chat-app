@@ -6,7 +6,7 @@ import { ToastProvider } from './components/ui/Toast';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { usePreferencesStore, applyThemeToDocument } from './store/usePreferencesStore';
 import { useAuthStore } from './store/useAuthStore';
-import { refreshRequest, getMeRequest } from './api/authApi';
+import { refreshSession } from './api/axiosClient';
 import { lazy, Suspense } from 'react';
 
 const AdminDashboard = lazy(() => import('./pages/admin/AdminDashboard'));
@@ -33,41 +33,21 @@ import { PublicLayout } from './layouts/PublicLayout';
 import { Spinner } from './components/ui/Spinner';
 
 function AuthInitializer({ children }) {
-  const { setAuth, clearAuth, setInitializing } = useAuthStore();
-
   useEffect(() => {
-    let isMounted = true;
+    let mounted = true;
+    const { sessionGeneration } = useAuthStore.getState();
 
-    async function initAuth() {
-      try {
-        // Attempt silent refresh using HttpOnly cookie
-        const refreshRes = await refreshRequest();
-        const accessToken = refreshRes.data.accessToken;
-
-        // Fetch current user profile with the new access token
-        const meRes = await getMeRequest();
-        const user = meRes.data.user;
-
-        if (isMounted) {
-          setAuth(user, accessToken);
+    refreshSession({ bootstrap: true })
+      .catch((error) => {
+        const state = useAuthStore.getState();
+        if (mounted && state.sessionGeneration === sessionGeneration) {
+          if (error.status === 401 || error.status === 403) state.clearAuth();
+          else state.setInitializing(false);
         }
-      } catch {
-        if (isMounted) {
-          clearAuth();
-        }
-      } finally {
-        if (isMounted) {
-          setInitializing(false);
-        }
-      }
-    }
+      });
 
-    initAuth();
-
-    return () => {
-      isMounted = false;
-    };
-  }, [setAuth, clearAuth, setInitializing]);
+    return () => { mounted = false; };
+  }, []);
 
   return children;
 }

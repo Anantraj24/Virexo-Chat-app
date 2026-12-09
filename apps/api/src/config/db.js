@@ -1,31 +1,20 @@
 import prisma from './prisma.js';
-import { env } from './env.js';
 
-export const connectDB = async () => {
-  try {
-    await prisma.$connect();
-    console.log(`[PostgreSQL] Connected successfully to database via Prisma`);
-    return prisma;
-  } catch (error) {
-    console.error('[PostgreSQL] Connection error:', error.message);
-    if (!env.isTest) {
-      process.exit(1);
-    }
-    throw error;
-  }
-};
+export async function connectDB() {
+  await prisma.$connect();
+  await prisma.$queryRaw`SELECT 1`;
+  return prisma;
+}
 
-export const disconnectDB = async () => {
+export async function disconnectDB() {
   await prisma.$disconnect();
-  console.log('[PostgreSQL] Disconnected cleanly');
-};
+}
 
-export const isDBConnected = async () => {
+export async function isDBConnected() {
   try {
-    // Simple query to verify connection
     await prisma.$queryRaw`SELECT 1`;
     return true;
   } catch {
     return false;
   }
-};
+}

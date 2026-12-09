@@ -98,8 +98,8 @@ describe('Message Operations API', () => {
     });
   });
 
-  describe('DELETE /api/v1/messages/:id - Delete For Me', () => {
-    it('should delete message for me successfully', async () => {
+  describe('DELETE /api/v1/messages/:id - Legacy Shared Delete', () => {
+    it('should audit legacy deletion as a shared deletion', async () => {
       const res = await request(app)
         .delete(`/api/v1/messages/${message.id}`)
         .set('Authorization', `Bearer ${token1}`);
@@ -109,10 +109,10 @@ describe('Message Operations API', () => {
       const dbMessage = await prisma.message.findUnique({ where: { id: message.id }, include: { audit: true } });
       expect(dbMessage.isDeleted).toBe(true);
       expect(dbMessage.audit.deletedById).toBe(user1.id);
-      expect(dbMessage.audit.deletionScope).toBe('self');
+      expect(dbMessage.audit.deletionScope).toBe('everyone');
     });
 
-    it('should allow group admin to delete someone else message for me', async () => {
+    it('should not allow a group admin to use legacy deletion for another sender', async () => {
       const groupConv = await prisma.conversation.create({ data: {
         type: 'group',
         name: 'Test Group',

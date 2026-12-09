@@ -28,13 +28,13 @@ import {
   getMessagesAroundRules,
 } from '../middleware/messageValidators.js';
 import { authenticate } from '../middleware/auth.js';
-import { authLimiter } from '../middleware/rateLimiter.js';
+import { chatWriteLimiter } from '../middleware/rateLimiter.js';
 
 const router = express.Router();
 
 router.use(authenticate);
 
-router.post('/', authLimiter, createMessageRules, createMessage);
+router.post('/', chatWriteLimiter, createMessageRules, createMessage);
 
 router.get('/conversation/:conversationId', getMessageHistoryRules, getMessageHistory);
 router.get('/conversation/:conversationId/around/:messageId', getMessagesAroundRules, getMessagesAround);
@@ -50,6 +50,6 @@ router.delete('/:id/pin', unpinMessageRules, unpinMessage);
 router.post('/:id/reactions', addReactionRules, addReaction);
 router.delete('/:id/reactions', removeReactionRules, removeReaction);
 
-router.post('/:id/forward', forwardMessageRules, forwardMessage);
+router.post('/:id/forward', chatWriteLimiter, forwardMessageRules, forwardMessage);
 
 export default router;

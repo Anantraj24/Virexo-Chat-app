@@ -134,6 +134,40 @@ describe('Message REST Domain API Integration Tests', () => {
     expect(historyRes.body.data.unreadCount).toBe(3); // User2 hasn't read them yet
   }, 25000);
 
+  it('paginates without dropping messages that share the same timestamp', async () => {
+    const one = await createTestUser('time_sender', 'ts@example.com');
+    const two = await createTestUser('time_reader', 'tr@example.com');
+    const result = await request(app).post('/api/v1/conversations/direct')
+      .set('Authorization', `Bearer ${one.token}`).send({ recipientId: two.user.id });
+    const conversationId = result.body.data.conversation.id;
+    const createdAt = new Date();
+    await prisma.message.createMany({ data: [1, 2, 3].map((id) => ({
+      id: `matched_time_${id}`, conversationId, senderId: one.user.id, content: `Text ${id}`, createdAt,
+    })) });
+    const first = await request(app).get(`/api/v1/messages/conversation/${conversationId}`).query({ limit: 2 })
+      .set('Authorization', `Bearer ${two.token}`);
+    expect(first.status).toBe(200);
+    const second = await request(app).get(`/api/v1/messages/conversation/${conversationId}`)
+      .query({ limit: 2, cursor: first.body.data.pagination.nextCursor })
+      .set('Authorization', `Bearer ${two.token}`);
+    expect(second.status).toBe(200);
+    expect(new Set([...first.body.data.messages, ...second.body.data.messages].map((m) => m.id)).size).toBe(3);
+  });
+
+  it('persists one record when a client retries the same send concurrently', async () => {
+    const one = await createTestUser('retry_sender', 'rs@example.com');
+    const two = await createTestUser('retry_reader', 'rr@example.com');
+    const result = await request(app).post('/api/v1/conversations/direct')
+      .set('Authorization', `Bearer ${one.token}`).send({ recipientId: two.user.id });
+    const conversationId = result.body.data.conversation.id;
+    const send = () => request(app).post('/api/v1/messages').set('Authorization', `Bearer ${one.token}`)
+      .send({ conversationId, content: 'Put me in the thread once', idempotencyKey: 'single-send' });
+    const responses = await Promise.all([send(), send()]);
+    expect(responses.map((r) => r.status).sort()).toEqual([200, 201]);
+    expect(responses[0].body.data.message.id).toBe(responses[1].body.data.message.id);
+    expect(await prisma.message.count({ where: { conversationId } })).toBe(1);
+  });
+
   it('DELETE /api/v1/messages/:id should soft delete message', async () => {
     const user1 = await createTestUser('author_user', 'author@example.com');
     const user2 = await createTestUser('reader_user', 'reader@example.com');

@@ -14,14 +14,14 @@ export function ChatLayout() {
   const [searchParams] = useSearchParams();
   const jumpTo = searchParams.get('jumpTo');
   const [reportTarget, setReportTarget] = useState(null);
-  const [detailsOpen, setDetailsOpen] = useState(true);
+  const [detailsOpen, setDetailsOpen] = useState(false);
   
   const chat = useChat(id, jumpTo);
 
   return (
-    <div className="flex-1 flex h-full overflow-hidden bg-white dark:bg-zinc-900">
+    <div className="vx-chat-screen">
       {/* Center Chat Timeline Column */}
-      <div className="flex-1 flex flex-col min-w-0 h-full border-r border-slate-100 dark:border-zinc-800/80">
+      <div className="flex-1 flex flex-col min-w-0 h-full">
         <ChatHeader
           conversation={chat.conversation}
           recipient={chat.getRecipient()}
@@ -39,6 +39,7 @@ export function ChatLayout() {
           loadError={chat.loadError}
           pagination={chat.pagination}
           onLoadEarlier={chat.handleLoadEarlier}
+          onRetry={chat.retryCurrent}
           formatDateSeparator={chat.formatDateSeparator}
           formatTime={chat.formatTime}
           currentUser={chat.currentUser}
@@ -63,6 +64,7 @@ export function ChatLayout() {
           onInputChange={chat.handleInputChange}
           onSend={chat.handleSendMessage}
           sending={chat.sending}
+          disabled={!chat.conversation || chat.loading}
           failedMessages={chat.failedMessages}
           onRetryFailed={chat.handleRetryFailed}
           replyingTo={chat.replyingTo}

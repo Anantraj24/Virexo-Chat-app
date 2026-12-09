@@ -1,12 +1,12 @@
 import { PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
-import pg from 'pg';
 import { env } from './env.js';
 
-const connectionString = env.DATABASE_URL;
-
-const pool = new pg.Pool({ connectionString });
-const adapter = new PrismaPg(pool);
-const prisma = new PrismaClient({ adapter });
-
-export default prisma;
+const adapter = new PrismaPg({
+  connectionString: env.DATABASE_URL,
+  max: env.DB_POOL_MAX,
+  connectionTimeoutMillis: 5000,
+  idleTimeoutMillis: 30000,
+  statement_timeout: 15000,
+});
+export default new PrismaClient({ adapter });

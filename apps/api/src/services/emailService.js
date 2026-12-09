@@ -1,4 +1,4 @@
-import { env } from '../config/env.js';
+import { env, getAllowedOrigins } from '../config/env.js';
 import { logger } from '../utils/logger.js';
 import { verificationEmailTemplate, passwordResetEmailTemplate } from './email/templates.js';
 
@@ -14,8 +14,10 @@ async function getAdapter() {
 
   if (env.EMAIL_PROVIDER === 'brevo') {
     adapterModule = await import('./email/brevoAdapter.js');
-  } else {
+  } else if (!env.isProduction) {
     adapterModule = await import('./email/consoleAdapter.js');
+  } else {
+    throw new Error('Transactional email provider is not configured');
   }
 
   return adapterModule;
@@ -28,7 +30,7 @@ async function getAdapter() {
  * @param {string} token - Raw verification token (included in URL, not logged)
  */
 export async function sendVerificationEmail(to, username, token) {
-  const verifyUrl = `${env.CLIENT_URL}/verify-email?token=${token}`;
+  const verifyUrl = `${getAllowedOrigins()[0]}/verify-email#token=${token}`;
   const template = verificationEmailTemplate({ username, verifyUrl });
 
   try {
@@ -36,7 +38,6 @@ export async function sendVerificationEmail(to, username, token) {
     return await adapter.sendEmail({ to, ...template });
   } catch (error) {
     logger.error('[EmailService] Failed to send verification email', {
-      to,
       error: error.message,
     });
     // Don't throw — signup should succeed even if email fails
@@ -51,7 +52,7 @@ export async function sendVerificationEmail(to, username, token) {
  * @param {string} token - Raw reset token (included in URL, not logged)
  */
 export async function sendPasswordResetEmail(to, username, token) {
-  const resetUrl = `${env.CLIENT_URL}/reset-password?token=${token}`;
+  const resetUrl = `${getAllowedOrigins()[0]}/reset-password#token=${token}`;
   const template = passwordResetEmailTemplate({ username, resetUrl });
 
   try {
@@ -59,7 +60,6 @@ export async function sendPasswordResetEmail(to, username, token) {
     return await adapter.sendEmail({ to, ...template });
   } catch (error) {
     logger.error('[EmailService] Failed to send password reset email', {
-      to,
       error: error.message,
     });
     // Don't throw — forgot-password should always return success

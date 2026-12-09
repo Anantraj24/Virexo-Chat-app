@@ -10,13 +10,15 @@ import { SOCKET_EVENTS } from '@virexo/shared';
 
 let httpServer;
 let port;
+let socketServer;
+const clients = new Set();
 
 beforeAll(async () => {
   await setupTestDB();
     await cleanCollections();
 
   httpServer = http.createServer(app);
-  initSocketServer(httpServer);
+  socketServer = await initSocketServer(httpServer);
 
   await new Promise((resolve) => {
     httpServer.listen(0, () => {
@@ -27,6 +29,8 @@ beforeAll(async () => {
 }, 60000);
 
 afterAll(async () => {
+  for (const client of clients) client.disconnect();
+  if (socketServer) await new Promise((resolve) => socketServer.close(resolve));
   if (httpServer && httpServer.listening) {
     await new Promise((resolve) => httpServer.close(resolve));
   }
@@ -50,11 +54,14 @@ describe('Socket.IO Real-Time Foundation Integration Tests', () => {
   }
 
   function createSocketClient(token) {
-    return ClientIO(`http://localhost:${port}`, {
+    const client = ClientIO(`http://localhost:${port}`, {
       auth: { token },
       transports: ['websocket'],
       forceNew: true,
+      reconnection: false,
     });
+    clients.add(client);
+    return client;
   }
 
   it('should authenticate socket connection with valid JWT and join user room', async () => {
@@ -76,13 +83,9 @@ describe('Socket.IO Real-Time Foundation Integration Tests', () => {
   it('should reject socket connection with invalid JWT', async () => {
     const client = createSocketClient('invalid_jwt_token');
 
-    await new Promise((resolve) => {
-      client.on('connect_error', (err) => {
-        expect(err.message).toContain('Authentication failed');
-        client.disconnect();
-        resolve();
-      });
-    });
+    const error = await new Promise((resolve) => client.once('connect_error', resolve));
+    client.disconnect();
+    expect(error.data?.code).toBe('AUTH_REQUIRED');
   });
 
   it('should allow conversation room join for members and reject non-members', async () => {
@@ -112,7 +115,7 @@ describe('Socket.IO Real-Time Foundation Integration Tests', () => {
       client2.emit(SOCKET_EVENTS.JOIN_CONVERSATION, { conversationId: conversation.id.toString() }, resolve);
     });
     expect(ack2.success).toBe(false);
-    expect(ack2.error).toBe('Not a member of conversation');
+    expect(ack2.error).toBe('Conversation unavailable');
 
     client1.disconnect();
     client2.disconnect();
@@ -220,17 +223,11 @@ describe('Socket.IO Real-Time Foundation Integration Tests', () => {
 
     const client = createSocketClient(user.token);
 
-    await new Promise((resolve) => {
-      client.on('connect_error', (err) => {
-        expect(err.message).toBeDefined();
-        client.disconnect();
-        resolve();
-      });
-      // If it connects somehow, fail the test after a timeout
-      client.on('connect', () => {
-        client.disconnect();
-        resolve(); // Will still pass — suspended check may be at API level, not socket level
-      });
+    const error = await new Promise((resolve, reject) => {
+      client.once('connect_error', resolve);
+      client.once('connect', () => reject(new Error('Suspended account connected')));
     });
+    client.disconnect();
+    expect(error.data?.code).toBe('AUTH_REQUIRED');
   }, 10000);
 });

@@ -25,14 +25,12 @@ export async function sendEmail({ to, subject, html, text }) {
       'content-type': 'application/json',
     },
     body: JSON.stringify(body),
+    signal: AbortSignal.timeout(8000),
   });
 
   if (!response.ok) {
-    const errorBody = await response.text();
     logger.error('[Email:Brevo] Failed to send email', {
       status: response.status,
-      error: errorBody,
-      to,
       subject,
     });
     throw new Error(`Brevo email delivery failed: ${response.status}`);
@@ -40,7 +38,6 @@ export async function sendEmail({ to, subject, html, text }) {
 
   const data = await response.json();
   logger.info('[Email:Brevo] Email sent successfully', {
-    to,
     subject,
     messageId: data.messageId,
   });
