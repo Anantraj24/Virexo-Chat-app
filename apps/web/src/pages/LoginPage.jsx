@@ -45,7 +45,7 @@ export function LoginPage() {
   };
 
   return (
-    <AuthFrame title="Welcome back" description="Sign in to pick up your conversations." foot={<>New to Virexo? <Link to="/register">Create an account</Link></>}>
+    <AuthFrame title="Sign in" foot={<>No account? <Link to="/register">Create one</Link></>}>
       {serverError && <p className="va-error" role="alert">{serverError}</p>}
       <form onSubmit={handleSubmit} className="va-form">
         <Input label="Username or email" name="username" type="text" autoComplete="username" autoCapitalize="none" spellCheck={false}

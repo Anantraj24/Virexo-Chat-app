@@ -47,7 +47,7 @@ export function RegisterPage() {
   };
 
   return (
-    <AuthFrame title="Create your account" description="Choose a username so people can find you." foot={<>Already have an account? <Link to="/login">Sign in</Link></>}>
+    <AuthFrame title="Create account" foot={<>Already have an account? <Link to="/login">Sign in</Link></>}>
       {serverError && <p className="va-error" role="alert">{serverError}</p>}
       <form onSubmit={handleSubmit} className="va-form">
         <Input label="Username" name="username" autoComplete="username" autoCapitalize="none" spellCheck={false} value={username}

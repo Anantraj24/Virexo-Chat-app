@@ -30,7 +30,7 @@ export function ToastProvider({ children }) {
     <ToastContext.Provider value={contextValue}>
       {children}
       {/* Toast Render Container */}
-      <div className="fixed bottom-4 right-4 z-50 flex flex-col space-y-2 max-w-sm w-full pointer-events-none">
+      <div aria-live="polite" className="fixed inset-x-3 top-16 z-50 mx-auto flex max-w-sm flex-col gap-2 pointer-events-none">
         {toasts.map((toast) => (
           <ToastItem key={toast.id} toast={toast} onClose={() => removeToast(toast.id)} />
         ))}
@@ -65,7 +65,7 @@ function ToastItem({ toast, onClose }) {
   return (
     <div
       className={cn(
-        'pointer-events-auto flex items-center justify-between p-3.5 rounded-xl border shadow-xl backdrop-blur-md text-xs font-medium transition duration-200',
+        'flex items-center justify-between px-3 py-2 rounded-lg border shadow-md backdrop-blur-md text-sm',
         borderColors[toast.type] || borderColors.info
       )}
     >
@@ -74,8 +74,10 @@ function ToastItem({ toast, onClose }) {
         <span>{toast.message}</span>
       </div>
       <button
+        type="button"
+        aria-label="Dismiss notification"
         onClick={onClose}
-        className="ml-3 text-zinc-400 hover:text-white p-0.5 rounded transition cursor-pointer"
+        className="pointer-events-auto ml-3 grid size-9 shrink-0 place-items-center rounded text-zinc-200 hover:text-white cursor-pointer"
       >
         <X className="w-3.5 h-3.5" />
       </button>

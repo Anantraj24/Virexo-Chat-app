@@ -45,7 +45,7 @@ export function Avatar({
     <div className="relative inline-block shrink-0">
       <div
         className={cn(
-          'relative rounded-xl overflow-hidden flex items-center justify-center font-semibold select-none bg-indigo-600/20 text-indigo-300 border border-indigo-500/30 shadow-sm',
+          'vx-avatar-face relative rounded-xl overflow-hidden flex items-center justify-center font-semibold select-none bg-indigo-600/20 text-indigo-300 border border-indigo-500/30 shadow-sm',
           sizes[size] || sizes.md,
           className
         )}

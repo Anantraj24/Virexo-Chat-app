@@ -43,7 +43,7 @@ export function ConversationList({ conversations = [], currentUserId, loading, e
     <aside className="vx-inbox" aria-label="Chat list">
       <div className="vx-inbox-head">
         <div className="vx-inbox-title">
-          <div><span className="vx-overline">YOUR INBOX</span><h2>Chats</h2></div>
+          <h2>Chats</h2>
           <div className="vx-inbox-actions">
             <button type="button" className="vx-icon" onClick={onNewGroup} aria-label="Create a group"><UsersRound size={20} aria-hidden="true" /></button>
             <button type="button" className="vx-icon vx-icon-primary" onClick={onNewChat} aria-label="New message"><SquarePen size={19} aria-hidden="true" /></button>
@@ -63,7 +63,7 @@ export function ConversationList({ conversations = [], currentUserId, loading, e
           <div role="alert" className="vx-list-empty">{error}<button type="button" className="vx-secondary" onClick={onRetry}>Try again</button></div>
         ) : items.length === 0 ? (
           <div className="vx-list-empty"><MessagesSquare size={26} aria-hidden="true" />
-            <p>{query || filter !== 'all' ? 'No chats match this view.' : 'No conversations yet.'}</p>
+            <p>{query || filter !== 'all' ? 'No matching chats.' : 'No conversations yet.'}</p>
             {!query && filter === 'all' && <button type="button" className="vx-secondary" onClick={onNewChat}>Start a chat</button>}
           </div>
         ) : items.map(({ conversation, name, person, isDirect, date }) => {

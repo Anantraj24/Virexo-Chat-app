@@ -199,7 +199,7 @@ export function AppLayout() {
       <header className="vx-top">
         <Link to="/" className="vx-logo">
           <span className="vx-logo-icon"><MessagesSquare size={20} aria-hidden="true" /></span>
-          <span>virexo<span className="vx-logo-dot">.</span></span>
+          <span>Virexo</span>
         </Link>
         <button type="button" className="vx-global-search" onClick={() => setSearchOpen(true)} aria-label="Search messages">
           <Search size={17} aria-hidden="true" /><span>Search messages</span><kbd>Ctrl K</kbd>
@@ -232,8 +232,8 @@ export function AppLayout() {
           {showList ? (
             <div className="vx-welcome">
               <div className="vx-welcome-mark"><MessagesSquare size={36} aria-hidden="true" /></div>
-              <h1>Your conversations</h1>
-              <p>Open a chat to pick up where you left off, or start something new.</p>
+              <h1>Select a chat</h1>
+              <p>Choose one from the list or start a new message.</p>
               <button type="button" className="vx-primary" onClick={() => setDmOpen(true)}>New message</button>
               <button type="button" className="vx-secondary" onClick={() => setGroupOpen(true)}><UsersRound size={17} aria-hidden="true" /> Create a group</button>
             </div>

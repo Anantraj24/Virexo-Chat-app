@@ -46,7 +46,7 @@ export function PublicLayout() {
               to="/register"
               className="va-guest-cta text-xs font-semibold px-3.5 py-1.5"
             >
-              Get Started
+              Create account
             </Link>
           </div>
         </div>
@@ -59,7 +59,7 @@ export function PublicLayout() {
 
       {/* Public Footer */}
       <footer className="va-guest-footer text-xs py-6 text-center">
-        © 2026 {APP_NAME} Real-Time Messaging Platform • All rights reserved.
+        © 2026 {APP_NAME}
       </footer>
     </div>
   );
