@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { Link, matchPath, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { AlertTriangle, ArrowLeft, MessageSquare, Moon, Search, Settings, Sun } from 'lucide-react';
 import { usePreferencesStore } from '../store/usePreferencesStore';
 import { useAuthStore } from '../store/useAuthStore';
@@ -15,6 +15,7 @@ import SearchModal from '../components/SearchModal';
 import { ConversationList } from '../components/chat/ConversationList';
 import { NotificationBell } from '../components/notifications/NotificationBell';
 import { useGlobalSocket } from '../hooks/useGlobalSocket';
+import { useBackgroundTextOutbox } from '../hooks/useBackgroundTextOutbox';
 
 function useOnline() {
   const [online, setOnline] = useState(() => navigator.onLine);
@@ -39,6 +40,7 @@ export function AppLayout() {
   const { pathname } = useLocation();
   const online = useOnline();
   const inbox = pathname === '/' || pathname === '/conversations';
+  const activeRoom = (matchPath('/dms/:id', pathname) || matchPath('/channels/:id', pathname))?.params.id;
 
   useGlobalSocket();
 
@@ -61,6 +63,8 @@ export function AppLayout() {
       setLoading(false);
     }
   }, []);
+
+  useBackgroundTextOutbox({ accountId: user?.id, activeRoom, online, onFlushed: load });
 
   useEffect(() => {
     if (online) void load();

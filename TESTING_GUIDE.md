@@ -36,7 +36,7 @@ Use installed Playwright Chromium, or set `VIREXO_CHROMIUM` to a compatible loca
 
 In an already-open conversation, switch the browser offline and send text. The sender should show **Queued on this device**, and the receiver should not see the message yet. Bring the sender online with that room open to replay it. The reconnect suite also checks a lost response after the server accepted the message: the next request reuses the original send key and history contains one message. This does not make the full site launch offline or support offline attachments.
 
-The reconnect suite also closes a Chromium process using an isolated temporary browser profile and then opens that same profile again. With the browser back online, open the original room and confirm the stored text is delivered once. This proves persistence through an orderly browser restart, not crash recovery or accessing the app without its server.
+The reconnect suite also closes a Chromium process using an isolated temporary browser profile and then opens that same profile again. With the browser back online, keep the sender in the inbox and verify the receiver sees the queued text once, using the original send key. Open the original room afterward to check the synchronized timeline. This proves persistence through an orderly browser restart, not crash recovery or accessing the app without its server.
 
 ### Private local attachments
 

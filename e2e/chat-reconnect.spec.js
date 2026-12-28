@@ -212,11 +212,17 @@ test('recovers text, edits and deletions across three independent sessions and a
 
     senderContext = await chromium.launchPersistentContext(profile, options);
     const reopened = senderContext.pages()[0] ?? await senderContext.newPage();
+    const backgroundSend = reopened.waitForRequest((entry) =>
+      entry.method() === 'POST' && new URL(entry.url()).pathname === '/api/v1/messages'
+      && entry.postDataJSON()?.content === content
+    );
     await reopened.goto('/');
     await expect(reopened.getByRole('navigation', { name: 'Conversations' }).getByRole('link', { name: receiverLabel })).toBeVisible();
-    expect((await readQueue(reopened))[0].idempotencyKey).toBe(local.idempotencyKey);
-    await reopened.getByRole('navigation', { name: 'Conversations' }).getByRole('link', { name: receiverLabel }).click();
+    const replay = await backgroundSend;
+    expect(replay.postDataJSON()).toMatchObject({ idempotencyKey: local.idempotencyKey, conversationId: id });
     await expect(receiverPage.getByText(content, { exact: true })).toHaveCount(1);
+    await expect(reopened).toHaveURL(baseURL + '/');
+    await reopened.getByRole('navigation', { name: 'Conversations' }).getByRole('link', { name: receiverLabel }).click();
     await expect(reopened.getByText(content, { exact: true })).toHaveCount(1);
     await expect(mirrorPage.getByText(content, { exact: true })).toHaveCount(1);
     await expect(reopened.getByText('Message while the other device was away', { exact: true })).toHaveCount(1);

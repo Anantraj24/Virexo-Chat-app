@@ -206,3 +206,8 @@
 
 - Thirty-two targeted API tests passed; API lint and build passed. The expiry test checked that an abandoned cloud upload entered the deletion queue, while an active draft and a published attachment were preserved.
 - The local CLI dry run returned without deletion. A separate invocation with production mode and synthetic cloud settings refused to run even against a disposable loopback database. No live cleanup or provider call was performed.
+
+## Outbox replay from the inbox
+
+- All 86 web tests, targeted lint, and the production Vite build passed. The three new hook tests cover reconnect, account switching, and continued replay when another conversation is denied. Vite still warns about the main chunk exceeding 500 kB uncompressed.
+- Two live local Chromium scenarios passed with disposable PostgreSQL: a lost response retried with the same key, and a persistent browser profile delivered queued text from the reopened inbox before anyone opened the original chat. The latter verified exactly one server record, recipient delivery, and converged edit/deletion history across three sessions. No cold offline launch or live deployment was tested.
