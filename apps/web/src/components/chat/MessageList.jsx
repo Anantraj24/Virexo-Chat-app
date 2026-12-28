@@ -108,6 +108,7 @@ const MessageItem = memo(({
   onUnpin,
   onReaction,
   onForward,
+  onSave,
   onReport,
 }) => {
   const sender = message.sender || (typeof message.senderId === 'object' ? message.senderId : null) || { username: 'User', displayName: 'User' };
@@ -216,6 +217,7 @@ const MessageItem = memo(({
             onPin={() => onPin?.(message.id)}
             onUnpin={() => onUnpin?.(message.id)}
             onReaction={(emoji) => onReaction?.(message.id, emoji)}
+            onSave={onSave && (() => onSave(message.id))}
             onForward={() => onForward?.(message)}
             onReport={() => onReport?.(message)}
           />
@@ -249,6 +251,7 @@ export function MessageList({
   onUnpin,
   onReaction,
   onForward,
+  onSave,
   onReport,
 }) {
   const scrollContainerRef = useRef(null);
@@ -345,6 +348,7 @@ export function MessageList({
               onPin={onPin}
               onUnpin={onUnpin}
               onReaction={onReaction}
+              onSave={onSave}
               onForward={onForward}
               onReport={onReport}
             />

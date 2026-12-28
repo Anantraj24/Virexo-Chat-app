@@ -1,3 +1,5 @@
+import { SavedMessagesDialog } from './chat/SavedMessagesDialog';
+import { saveMessageRequest } from '../api/messageApi';
 import { useChat } from '../hooks/useChat';
 import { ChatHeader } from './chat/ChatHeader';
 import { MessageList } from './chat/MessageList';
@@ -19,6 +21,8 @@ export function ChatLayout() {
   const [reportTarget, setReportTarget] = useState(null);
   const [detailsOpen, setDetailsOpen] = useState(false);
   
+  const [savedAccount, setSavedAccount] = useState(null);
+  const [saveNotice, setSaveNotice] = useState(null);
   const chat = useChat(id, jumpTo, { online: online !== false });
   const [presence, setPresence] = useState(null);
   const direct = chat.conversation?.id === id && chat.conversation?.type === 'direct';
@@ -41,6 +45,17 @@ export function ChatLayout() {
     return () => { abort.abort(); clearTimeout(timer); };
   }, [id, direct, online]);
 
+  const accountId = chat.currentUser?.id;
+  const savedEnabled = Boolean(accountId) && online !== false && import.meta.env.VITE_SAVED_MESSAGES_ENABLED === 'true';
+  async function saveMessage(messageId) {
+    setSaveNotice(null);
+    try {
+      await saveMessageRequest(messageId);
+      setSaveNotice({ accountId, id, text: 'Message saved.' });
+    } catch {
+      setSaveNotice({ accountId, id, text: 'Could not save this message. Try again.' });
+    }
+  }
   const peer = chat.getRecipient();
   const snapshot = direct && presence?.id === id && online !== false ? presence : null;
   const recipient = peer && { ...peer, status: snapshot?.status, lastSeen: snapshot?.lastSeen };
@@ -57,6 +72,7 @@ export function ChatLayout() {
           onReportConversation={() => setReportTarget({ type: 'conversation', id: chat.conversation?.id, name: chat.conversation?.name })}
           onToggleDetails={() => setDetailsOpen((prev) => !prev)}
           detailsOpen={detailsOpen}
+          onOpenSaved={savedEnabled ? () => setSavedAccount(accountId) : undefined}
           onGroupSettings={showGroupSettings && (() => showGroupSettings(chat.conversation))}
         />
 
@@ -92,10 +108,12 @@ export function ChatLayout() {
           onPin={chat.handlePinMessage}
           onUnpin={chat.handleUnpinMessage}
           onReaction={chat.handleAddReaction}
+          onSave={savedEnabled ? saveMessage : undefined}
           onForward={(msg) => chat.setForwardingMessage(msg)}
           onReport={(msg) => setReportTarget({ type: 'message', id: msg.id, name: 'this message' })}
         />}
 
+        {saveNotice?.accountId === accountId && saveNotice?.id === id && <p role="status" className="px-3">{saveNotice.text}</p>}
         <TypingIndicator typingUsers={chat.typingUsers} />
 
         {import.meta.env.VITE_DRAFT_SYNC_ENABLED === 'true' && chat.currentUser?.id && chat.conversation?.id === id && !chat.editingMessage && (
@@ -133,6 +151,7 @@ export function ChatLayout() {
         messages={chat.messages}
       />
 
+      {savedEnabled && savedAccount === accountId && <SavedMessagesDialog key={accountId} onClose={() => setSavedAccount(null)} />}
       <ForwardMessageModal
         isOpen={!!chat.forwardingMessage}
         onClose={() => chat.setForwardingMessage(null)}

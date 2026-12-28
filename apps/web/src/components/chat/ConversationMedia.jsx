@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { getConversationMediaRequest } from '../../api/mediaApi.js';
 import { PrivateAttachmentDownload } from './PrivateAttachmentDownload.jsx';
 
@@ -31,12 +31,7 @@ function FilePages({ roomId, type }) {
   const [error, setError] = useState('');
   const request = useRef(null);
 
-  useEffect(() => {
-    void load();
-    return () => { request.current?.abort(); request.current = null; };
-  }, []);
-
-  async function load(page) {
+  const load = useCallback(async (page) => {
     if (request.current) return;
     const controller = new AbortController();
     request.current = controller;
@@ -62,7 +57,12 @@ function FilePages({ roomId, type }) {
       if (request.current === controller) request.current = null;
       if (!controller.signal.aborted) setLoading(false);
     }
-  }
+  }, [roomId, type]);
+
+  useEffect(() => {
+    void load();
+    return () => { request.current?.abort(); request.current = null; };
+  }, [load]);
 
   return (
     <>

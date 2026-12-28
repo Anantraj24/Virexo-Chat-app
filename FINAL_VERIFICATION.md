@@ -299,3 +299,6 @@ The opt-in reconnection test uses Chromium, a disposable PostgreSQL database and
 
 ### Phase 06: cross-history shared files
 Local API cases cover stable pagination, private-only results, drafts, lost membership, deleted messages and input validation. A 390px touch-enabled Chromium context verified category filters, preview, byte-identical download and Escape dismissal against real disposable PostgreSQL and a generated synthetic PNG. This is not physical-device or live-provider verification.
+
+### Phase 04: private bookmarks
+The API regression cases cover disabled flags, account isolation, duplicate saves, deleted messages, lost membership and tied page boundaries. The browser case covers save and remove from a real signed-in inbox, a second account with a separate list, a chat deep link and Escape focus restoration. Both surfaces are off by default.

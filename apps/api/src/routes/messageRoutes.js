@@ -1,4 +1,5 @@
 import express from 'express';
+import { getSavedMessages, removeSavedMessage, requireSavedMessages, saveMessage } from '../controllers/savedMessagesController.js';
 import {
   createMessage,
   getMessageHistory,
@@ -33,6 +34,9 @@ import { authLimiter } from '../middleware/rateLimiter.js';
 const router = express.Router();
 
 router.use(authenticate);
+router.get('/saved', requireSavedMessages, getSavedMessages);
+router.put('/:id/save', requireSavedMessages, saveMessage);
+router.delete('/:id/save', requireSavedMessages, removeSavedMessage);
 
 router.post('/', authLimiter, createMessageRules, createMessage);
 

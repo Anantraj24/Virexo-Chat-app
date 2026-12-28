@@ -88,3 +88,6 @@ Set `VITE_PRIVATE_TEXT_HISTORY=true` only for a pilot build on a secure browser 
 
 ### Shared private media gallery (Phase 06)
 With private media enabled, open Conversation details to browse photos, videos, audio or documents from conversation history, not only from loaded messages. The gallery returns private message attachments, not unfinished drafts or legacy public links. Preview and download both use the membership-checked private content endpoint. Run the shared-photos browser case in the disposable reconnect harness and `conversationMedia.test.js` in the API test workspace.
+
+### Private saved messages (Phase 04)
+Apply the additive saved-message migration in an isolated development database. Set `SAVED_MESSAGES_ENABLED=true` on the API and `VITE_SAVED_MESSAGES_ENABLED=true` on the web build. Use an existing message action menu to save and the conversation header bookmark button to view or remove entries. Saved items do not pin a message for anyone else. The list supports a stable cursor, and private access is checked again before returning every page.

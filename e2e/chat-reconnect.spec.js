@@ -542,3 +542,45 @@ test('browses and downloads private shared photos in the mobile details panel', 
     await Promise.all([sender.close(), reader.close()]);
   }
 });
+
+test('saves and removes a private bookmark from a real signed-in inbox', async ({ browser }) => {
+  test.skip(process.env.VITE_SAVED_MESSAGES_ENABLED !== 'true', 'Requires the optional saved messages API and web flags.');
+  const baseURL = 'http://127.0.0.1:4178';
+  const aContext = await browser.newContext({ baseURL });
+  const bContext = await browser.newContext({ baseURL });
+  try {
+    const a = await signUp(aContext, 'bookmark_a');
+    const b = await signUp(bContext, 'bookmark_b');
+    const direct = await aContext.request.post(`${api}/conversations/direct`, {
+      headers: a.headers, data: { recipientId: b.user.id },
+    });
+    expect(direct.status()).toBe(201);
+    const { data: { conversation: { id } } } = await direct.json();
+    const page = await aContext.newPage();
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    await page.goto(`/dms/${id}`);
+    await page.getByRole('textbox', { name: 'Message' }).fill('Keep this bookmarked');
+    await page.getByRole('textbox', { name: 'Message' }).press('Enter');
+    await page.getByText('Keep this bookmarked', { exact: true }).hover();
+    await page.locator('button[title="Message actions"], button[aria-label="Message actions"]').first().click();
+    await page.getByRole('button', { name: 'Save message', exact: true }).click();
+    await expect(page.getByText('Message saved.', { exact: true })).toBeVisible();
+    const launch = page.getByRole('button', { name: 'Saved messages', exact: true });
+    await launch.click();
+    const dialog = page.getByRole('dialog', { name: 'Saved messages' });
+    await expect(dialog.getByText('Keep this bookmarked')).toBeVisible();
+    await expect(dialog.getByRole('link', { name: 'Open in chat' })).toHaveAttribute('href', new RegExp(`^/dms/${id}\\?jumpTo=`));
+    const privateList = await bContext.request.get(`${api}/messages/saved`, { headers: b.headers });
+    expect((await privateList.json()).data.saved).toEqual([]);
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    await expect(launch).toBeFocused();
+    await launch.click();
+    await dialog.getByRole('button', { name: 'Remove bookmark' }).click();
+    await expect(dialog.getByText('No saved messages yet.')).toBeVisible();
+    expect(errors).toEqual([]);
+  } finally {
+    await Promise.all([aContext.close(), bContext.close()]);
+  }
+});

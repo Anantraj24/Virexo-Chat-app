@@ -8,3 +8,5 @@
 - Android, calling, push notifications, and communities are outside the currently verified checkpoints.
 
 - An already signed-in offline tab cannot learn about remote room revocation or edits until it reconnects. The optional text-only cache has a 12-hour limit; the app discards the room after a verified denial and clears the current account cache on explicit successful sign-out. It does not shield against origin compromise or device access.
+
+- Saved message lists are refreshed on open; while a list is open, a later server-side deletion can remove access before the view refreshes. A saved link never grants new permissions.

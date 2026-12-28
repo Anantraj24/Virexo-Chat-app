@@ -47,6 +47,7 @@ model User {
   emailLoginChallenge       EmailLoginChallenge?
   googleIdentityChallenges  GoogleIdentityChallenge[]
   googleIdentity            GoogleIdentity?
+  savedMessages             SavedMessage[]
   privateUploads PrivateUpload[]
 }
 
@@ -143,6 +144,7 @@ model Message {
   @@index([conversationId, createdAt(sort: Desc)])
   @@index([senderId, createdAt(sort: Desc)])
   @@index([isPinned, createdAt(sort: Desc)])
+  savedBy SavedMessage[]
 }
 
 model PrivateUpload {
@@ -322,4 +324,17 @@ model GoogleIdentity {
   createdAt DateTime @default(now())
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model SavedMessage {
+  userId    String
+  messageId String
+  createdAt DateTime @default(now())
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  message Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+
+  @@id([userId, messageId])
+  @@index([userId, createdAt(sort: Desc), messageId(sort: Desc)])
+  @@index([messageId])
 }

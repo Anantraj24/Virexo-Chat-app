@@ -47,3 +47,11 @@ export const removeReactionRequest = (messageId, { emoji }) =>
 
 export const forwardMessageRequest = (messageId, { targetConversationId }) =>
   apiClient.post(`${MSG_BASE}/${messageId}/forward`, { targetConversationId });
+export const saveMessageRequest = (messageId) =>
+  apiClient.put(`${MSG_BASE}/${encodeURIComponent(messageId)}/save`);
+
+export const removeSavedMessageRequest = (messageId) =>
+  apiClient.delete(`${MSG_BASE}/${encodeURIComponent(messageId)}/save`);
+
+export const getSavedMessagesRequest = (page, signal) =>
+  apiClient.get(`${MSG_BASE}/saved`, { params: page ?? undefined, signal });
