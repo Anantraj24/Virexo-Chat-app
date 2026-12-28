@@ -54,7 +54,7 @@ export async function createPrivateDraft(req, res, next) {
       if (!member) throw new ForbiddenError('This conversation is not available.', 'NOT_A_MEMBER');
 
       const now = new Date();
-      await tx.privateUpload.deleteMany({ where: { ownerId, claimedAt: null, expiresAt: { lte: now } } });
+      await tx.privateUpload.deleteMany({ where: { ownerId, cloudKey: null, claimedAt: null, expiresAt: { lte: now } } });
       if (await tx.privateUpload.count({ where: { ownerId, claimedAt: null } }) >= MAX_PENDING_DRAFTS) {
         throw new BadRequestError('Too many pending files. Remove one before uploading again.', 'PRIVATE_UPLOAD_LIMIT');
       }
@@ -78,6 +78,7 @@ export async function getPrivateDraft(req, res, next) {
     const draft = await prisma.privateUpload.findFirst({
       where: {
         id: req.params.draftId, ownerId, claimedAt: null, expiresAt: { gt: new Date() },
+        cloudKey: null,
         conversation: { members: { some: { userId: ownerId } } },
       },
       select: { filename: true, mimeType: true, size: true, data: true },
@@ -93,7 +94,7 @@ export async function getPrivateDraft(req, res, next) {
 export async function discardPrivateDraft(req, res, next) {
   try {
     const { count } = await prisma.privateUpload.deleteMany({
-      where: { id: req.params.draftId, ownerId: req.user.id, claimedAt: null },
+      where: { id: req.params.draftId, ownerId: req.user.id, claimedAt: null, cloudKey: null },
     });
     if (count !== 1) throw new NotFoundError('This upload is not available.', 'PRIVATE_UPLOAD_NOT_FOUND');
     res.status(204).end();
@@ -116,6 +117,7 @@ export async function getPrivateAttachment(req, res, next) {
     const link = await prisma.privateAttachmentLink.findFirst({
       where: {
         attachmentId: req.params.attachmentId,
+        draft: { cloudKey: null },
         attachment: {
           message: { isDeleted: false, conversation: { members: { some: { userId: req.user.id } } } },
         },

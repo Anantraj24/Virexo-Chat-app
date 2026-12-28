@@ -14,7 +14,10 @@ export async function claimPrivateDrafts(tx, { attachments, ownerId, conversatio
       || new Set(ids).size !== ids.length) {
     throw new BadRequestError('Provide up to three distinct private draft IDs.', 'INVALID_PRIVATE_DRAFTS');
   }
-  const available = { id: { in: ids }, ownerId, conversationId, claimedAt: null, expiresAt: { gt: now } };
+  const available = {
+    id: { in: ids }, ownerId, conversationId, claimedAt: null, expiresAt: { gt: now },
+    cloudKey: null,
+  };
   const updated = await tx.privateUpload.updateMany({ where: available, data: { claimedAt: now } });
   if (updated.count !== ids.length) {
     throw new BadRequestError('One or more upload drafts are unavailable for this conversation.', 'PRIVATE_DRAFT_UNAVAILABLE');

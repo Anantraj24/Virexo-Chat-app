@@ -97,3 +97,51 @@ describe('Publishing private attachments to a conversation', () => {
   });
 
 });
+
+describe('Cloud storage schema, without provider access', () => {
+  async function cloudFixture() {
+    const owner = await createTestUser();
+    const room = await createConversation([{ userId: owner.user.id }]);
+    const data = {
+      ownerId: owner.user.id, conversationId: room.id, filename: 'test.png', mimeType: 'image/png',
+      type: 'image', size: PNG.length, expiresAt: new Date(Date.now() + 30_000),
+      cloudKey: `virexo_private/${randomUUID()}`, cloudResourceType: 'image',
+    };
+    return { owner, room, data };
+  }
+
+  it('rejects malformed or mixed storage and prevents publishing or reading an unfinished reservation', async () => {
+    const { owner, room, data } = await cloudFixture();
+    await expect(prisma.privateUpload.create({ data: { ...data, cloudKey: 'caller-controlled' } })).rejects.toThrow();
+    await expect(prisma.privateUpload.create({ data: { ...data, data: PNG } })).rejects.toThrow();
+    await expect(prisma.privateUpload.create({ data: { ...data, claimedAt: new Date() } })).rejects.toThrow();
+    const draft = await prisma.privateUpload.create({ data });
+    await publish(owner, room, [draft.id]).expect(400);
+    await as(owner, 'get', `/api/v1/media/drafts/${draft.id}/content`).expect(404);
+    await as(owner, 'delete', `/api/v1/media/drafts/${draft.id}`).expect(404);
+    expect(await prisma.message.count()).toBe(0);
+    expect((await prisma.privateUpload.findUniqueOrThrow({ where: { id: draft.id } })).claimedAt).toBeNull();
+  });
+
+  it('records cloud deletion only on commit and defers cleanup for missing upload results', async () => {
+    const { data, room } = await cloudFixture();
+    const ready = await prisma.privateUpload.create({ data: { ...data, cloudFormat: 'png' } });
+    const pending = await prisma.privateUpload.create({
+      data: { ...data, cloudKey: `virexo_private/${randomUUID()}`, expiresAt: new Date(0) },
+    });
+    expect(await pruneLocalPrivateUploads(prisma, { apply: true })).toEqual({ eligible: 0, deleted: 0 });
+    await expect(prisma.$transaction(async (tx) => {
+      await tx.privateUpload.delete({ where: { id: ready.id } });
+      expect(await tx.privateCloudDeletion.findUnique({ where: { key: ready.cloudKey } })).not.toBeNull();
+      throw new Error('rollback check');
+    })).rejects.toThrow('rollback check');
+    expect(await prisma.privateCloudDeletion.findUnique({ where: { key: ready.cloudKey } })).toBeNull();
+
+    await prisma.conversation.delete({ where: { id: room.id } });
+    const readyJob = await prisma.privateCloudDeletion.findUniqueOrThrow({ where: { key: ready.cloudKey } });
+    const pendingJob = await prisma.privateCloudDeletion.findUniqueOrThrow({ where: { key: pending.cloudKey } });
+    expect(readyJob.resourceType).toBe('image');
+    expect(pendingJob.nextAttemptAt.getTime() - readyJob.nextAttemptAt.getTime()).toBe(120_000);
+    await prisma.privateCloudDeletion.deleteMany({ where: { key: { in: [ready.cloudKey, pending.cloudKey] } } });
+  });
+});

@@ -17,6 +17,7 @@ export async function deleteMessageAttachments(tx, messageId) {
 
 export async function pruneLocalPrivateUploads(prisma, { apply = false, now = new Date() } = {}) {
   const eligible = {
+    cloudKey: null,
     attachmentLink: null,
     OR: [{ expiresAt: { lte: now }, claimedAt: null }, { claimedAt: { not: null } }],
   };

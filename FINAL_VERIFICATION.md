@@ -184,3 +184,9 @@
 
 - Three isolated adapter tests passed, plus repository lint and the API build. Tests used SDK and fetch doubles to check authenticated upload, bounded server-side delivery, deletion, and failure handling.
 - The adapter is not wired into routes. No Cloudinary credentials, provider network calls, production migrations, or deployment verification were involved.
+
+## Private cloud storage migration
+
+- Fresh disposable PostgreSQL migration completed with no Prisma schema drift. A separate pre-migration fixture retained its original file bytes.
+- Seventeen tests passed across private attachment, private draft, media API and provider adapter suites. The new cases cover invalid storage shapes, unavailable pending uploads, rollback-safe deletion recording and a deletion delay for incomplete uploads. API lint and build passed.
+- Existing routes still use local bytes when enabled. No worker, live Cloudinary calls, production migration or deployment was verified.

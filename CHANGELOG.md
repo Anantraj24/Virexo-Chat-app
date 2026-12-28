@@ -34,3 +34,4 @@
 - Remove local private attachment bytes when messages are deleted and add a guarded cleanup command for expired drafts.
 - Add authenticated on-demand image and media previews for private attachments; preserve the download action.
 - Prepare an authenticated Cloudinary storage adapter for private attachments without changing the active storage provider.
+- Add private cloud storage reservations and a transactional deletion queue without enabling cloud uploads.

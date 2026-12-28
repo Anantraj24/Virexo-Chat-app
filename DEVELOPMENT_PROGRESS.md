@@ -76,6 +76,8 @@ Original `main`: `b0718d00850e33c9412ad7450c45e77bd5fa13d5`. This is an incremen
 
 - Phase 06 Cloudinary adapter: authenticated uploads, short-lived server-only retrieval, bounded reads and namespaced deletion. Not configured or wired into production routes.
 
+- Phase 06 cloud storage persistence: checked storage descriptors and a transactionally queued deletion notice, including on draft cascades. Local APIs still accept and deliver only database-backed drafts. The provider and deletion worker are not active.
+
 ## Resume
 
 1. Check `git status`, `git log` and `git ls-remote origin refs/heads/main`. Never force-push or start a new branch.

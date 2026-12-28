@@ -141,7 +141,10 @@ model PrivateUpload {
   mimeType       String
   type           String
   size           Int
-  data           Bytes
+  data           Bytes?
+  cloudKey       String?  @unique
+  cloudResourceType String?
+  cloudFormat    String?
   claimedAt      DateTime?
   expiresAt      DateTime
   createdAt      DateTime @default(now())
@@ -151,6 +154,15 @@ model PrivateUpload {
 
   @@index([ownerId, expiresAt])
   attachmentLink PrivateAttachmentLink?
+}
+
+model PrivateCloudDeletion {
+  key           String   @id
+  resourceType  String
+  attempts      Int      @default(0)
+  nextAttemptAt DateTime @default(now())
+
+  @@index([nextAttemptAt, key])
 }
 
 model Attachment {
