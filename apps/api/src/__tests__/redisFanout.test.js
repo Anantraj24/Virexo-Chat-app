@@ -1,0 +1,199 @@
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { createServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import process from 'node:process';
+import { setTimeout as wait } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
+import { io } from 'socket.io-client';
+import { SOCKET_EVENTS } from '@virexo/shared';
+import { afterAll, expect, it } from 'vitest';
+import { env } from '../config/env.js';
+import { assertDisposableDatabase } from './disposableDatabase.js';
+import { createConversation, createTestUser, prisma } from './testSetup.js';
+
+const binary = process.env.VIREXO_REDIS_TEST_BIN;
+const entry = fileURLToPath(new URL('../index.js', import.meta.url));
+
+afterAll(() => prisma.$disconnect());
+
+async function availablePort() {
+  const server = createServer();
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const { port } = server.address();
+  await new Promise((resolve) => server.close(resolve));
+  return port;
+}
+
+function child(command, args, options) {
+  const proc = spawn(command, args, { ...options, stdio: ['ignore', 'pipe', 'pipe'] });
+  let output = '';
+  const exited = once(proc, 'close');
+  exited.catch(() => {});
+  for (const stream of [proc.stdout, proc.stderr]) stream.on('data', (data) => { output += data; });
+  return {
+    async match(pattern) {
+      for (let i = 0; i < 80; i++) {
+        const match = output.match(pattern);
+        if (match) return match;
+        if (proc.exitCode !== null) break;
+        await wait(100);
+      }
+      throw new Error(`Expected ${pattern} from test process.\n${output}`);
+    },
+    async stop() {
+      if (proc.exitCode === null && proc.signalCode === null) proc.kill('SIGTERM');
+      const deadline = setTimeout(() => { proc.kill('SIGKILL'); }, 10000);
+      try {
+        return await exited;
+      } finally {
+        clearTimeout(deadline);
+      }
+    },
+  };
+}
+
+function endpoint(base, path, options) {
+  return fetch(`${base}${path}`, { ...options, signal: AbortSignal.timeout(3000) });
+}
+
+async function status(base, expected) {
+  for (let i = 0; i < 45; i++) {
+    const response = await endpoint(base, '/ready');
+    if (response.status === expected) return;
+    await wait(200);
+  }
+  throw new Error(`Readiness never reached ${expected}`);
+}
+
+it.skipIf(!binary)('fans out between live API instances and recovers after stopping Redis', async () => {
+  assertDisposableDatabase({ nodeEnv: env.NODE_ENV, databaseUrl: env.DATABASE_URL });
+  const root = await mkdtemp(join(tmpdir(), 'virexo-redis-test-'));
+  const port = await availablePort();
+  const users = [];
+  const sockets = [];
+  const processes = [];
+  let conversation;
+
+  async function startRedis() {
+    const resource = child(binary, ['--bind', '127.0.0.1', '--port', String(port), '--dir', root, '--save', '', '--appendonly', 'no']);
+    processes.push(resource);
+    await resource.match(/Ready to accept connections/);
+    return resource;
+  }
+
+  async function startApi() {
+    const resource = child(process.execPath, [entry], { env: {
+      ...process.env,
+      NODE_ENV: 'development',
+      PORT: '0',
+      DATABASE_URL: env.DATABASE_URL,
+      REDIS_URL: '',
+      SOCKET_REDIS_URL: `redis://127.0.0.1:${port}`,
+      JWT_ACCESS_SECRET: env.JWT_ACCESS_SECRET,
+      EMAIL_PROVIDER: 'console',
+    } });
+    processes.push(resource);
+    const [, number] = await resource.match(/Server running on port ([0-9]+)/);
+    return `http://127.0.0.1:${number}`;
+  }
+
+  async function connect(url, account) {
+    const socket = io(url, {
+      autoConnect: false, auth: { token: account.token },
+      transports: ['websocket'], reconnection: false, timeout: 3000,
+    });
+    sockets.push(socket);
+    const connected = new Promise((resolve, reject) => {
+      socket.once('connect', resolve);
+      socket.once('connect_error', reject);
+    });
+    socket.connect();
+    await connected;
+    return socket;
+  }
+
+  function send(base, sender, content) {
+    return endpoint(base, '/api/v1/messages', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${sender.token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ conversationId: conversation.id, content }),
+    });
+  }
+
+  try {
+    const alice = await createTestUser(); users.push(alice.user.id);
+    const bob = await createTestUser(); users.push(bob.user.id);
+    conversation = await createConversation([
+      { userId: alice.user.id, role: 'owner' },
+      { userId: bob.user.id, role: 'member' },
+    ]);
+
+    const [a, b] = await Promise.all([startApi(), startApi()]);
+    await Promise.all([status(a, 503), status(b, 503)]);
+    // Exercise initial Redis outages long enough to hit command timeouts.
+    await wait(1800);
+    let redis = await startRedis();
+    await Promise.all([status(a, 200), status(b, 200)]);
+
+    let receiver = await connect(b, bob);
+    expect(await receiver.timeout(2500).emitWithAck(SOCKET_EVENTS.JOIN_CONVERSATION, { conversationId: conversation.id }))
+      .toMatchObject({ success: true });
+    let next = once(receiver, SOCKET_EVENTS.MESSAGE_NEW, { signal: AbortSignal.timeout(3500) });
+    next.catch(() => {});
+    const first = await send(a, alice, 'Across servers');
+    expect(first.status).toBe(201);
+    expect((await next)[0].message.id).toBe((await first.json()).data.message.id);
+
+    const disconnected = once(receiver, 'disconnect', { signal: AbortSignal.timeout(5000) });
+    disconnected.catch(() => {});
+    await redis.stop();
+    await disconnected;
+    await Promise.all([status(a, 503), status(b, 503)]);
+    expect((await endpoint(a, '/health')).status).toBe(200);
+    const offline = await send(a, alice, 'Stored during Redis outage');
+    expect(offline.status).toBe(201);
+    const storedId = (await offline.json()).data.message.id;
+
+    redis = await startRedis();
+    await Promise.all([status(a, 200), status(b, 200)]);
+    receiver = await connect(b, bob);
+    expect(await receiver.timeout(2500).emitWithAck(SOCKET_EVENTS.JOIN_CONVERSATION, { conversationId: conversation.id }))
+      .toMatchObject({ success: true });
+    const history = await endpoint(b, `/api/v1/messages/conversation/${conversation.id}`, {
+      headers: { Authorization: `Bearer ${bob.token}` },
+    });
+    expect(history.status).toBe(200);
+    expect((await history.json()).data.messages.map((item) => item.id)).toContain(storedId);
+
+    next = once(receiver, SOCKET_EVENTS.MESSAGE_NEW, { signal: AbortSignal.timeout(3500) });
+    next.catch(() => {});
+    const after = await send(a, alice, 'Live again');
+    expect(after.status).toBe(201);
+    expect((await next)[0].message.id).toBe((await after.json()).data.message.id);
+
+    const removed = await endpoint(a, `/api/v1/conversations/${conversation.id}/members/${bob.user.id}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${alice.token}` },
+    });
+    expect(removed.status).toBe(200);
+    const receivedAfterRemoval = [];
+    receiver.on(SOCKET_EVENTS.MESSAGE_NEW, (event) => receivedAfterRemoval.push(event));
+    const rejectedJoin = await receiver.timeout(2500).emitWithAck(SOCKET_EVENTS.JOIN_CONVERSATION, {
+      conversationId: conversation.id,
+    });
+    expect(rejectedJoin.success).toBe(false);
+    expect((await send(a, alice, 'After membership removal')).status).toBe(201);
+    await wait(500);
+    expect(receivedAfterRemoval).toEqual([]);
+  } finally {
+    for (const socket of sockets) socket.close();
+    await Promise.allSettled(processes.map((proc) => proc.stop()));
+    if (conversation) await prisma.conversation.delete({ where: { id: conversation.id } });
+    if (users.length) await prisma.user.deleteMany({ where: { id: { in: users } } });
+    await rm(root, { recursive: true, force: true });
+  }
+}, 50000);

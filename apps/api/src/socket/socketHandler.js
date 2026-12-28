@@ -1,5 +1,6 @@
 import { SOCKET_EVENTS } from '@virexo/shared';
 import prisma from '../config/prisma.js';
+import { env } from '../config/env.js';
 import { presenceManager } from './presenceManager.js';
 import { markDelivered, markRead, syncReceiptsForUser } from '../services/receiptService.js';
 
@@ -11,7 +12,7 @@ export function setupSocketHandlers(io, socket) {
 
   socket.join(`user:${userId}`);
 
-  const { isFirstTab } = presenceManager.trackConnect(userId, socket.id);
+  const { isFirstTab } = env.SOCKET_REDIS_URL ? {} : presenceManager.trackConnect(userId, socket.id);
   if (isFirstTab) {
     presenceManager.updateUserStatusThrottled(userId, 'online');
     io.emit(SOCKET_EVENTS.USER_PRESENCE, {
@@ -123,6 +124,7 @@ export function setupSocketHandlers(io, socket) {
   });
 
   socket.on(SOCKET_EVENTS.DISCONNECT, () => {
+    if (env.SOCKET_REDIS_URL) return;
     const { isLastTab } = presenceManager.trackDisconnect(userId, socket.id);
     if (isLastTab) {
       const now = new Date();

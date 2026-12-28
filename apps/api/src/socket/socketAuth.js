@@ -31,12 +31,16 @@ export async function socketAuthMiddleware(socket, next) {
       return next(new Error('Authentication failed: User no longer exists'));
     }
 
+    if (user.accountStatus === 'suspended') {
+      return next(new Error('Authentication failed: Account suspended'));
+    }
+
     // Attach user session to socket
     socket.userId = payload.userId;
     socket.user = user;
 
     next();
-  } catch (err) {
-    next(new Error(`Authentication failed: ${err.message}`));
+  } catch {
+    next(new Error('Authentication failed'));
   }
 }

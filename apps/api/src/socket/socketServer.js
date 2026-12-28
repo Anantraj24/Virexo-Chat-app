@@ -1,21 +1,9 @@
-/**
- * Single Render Instance Socket.IO Architecture & Redis Adapter Boundary
- *
- * Current Architecture (Phase 10):
- * - Operates with default in-memory Socket.IO adapter suited for a single Render free-tier web service instance.
- * - State management (user connections, typing auto-expiry, presence throttling) uses in-memory Maps.
- *
- * Future Multi-Instance Horizontal Scaling Boundary (Redis Adapter):
- * - When scaling to multiple Render app instances, install `@socket.io/redis-adapter` and `ioredis`.
- * - Replace in-memory adapter with `io.adapter(createAdapter(pubClient, subClient))`.
- * - Replace in-memory `presenceManager` Maps with Redis hash keys (`HSET presence:users <userId> <count>`).
- */
-
 import { Server } from 'socket.io';
 import { env, getAllowedOrigins } from '../config/env.js';
 import { logger } from '../utils/logger.js';
 import { socketAuthMiddleware } from './socketAuth.js';
 import { setupSocketHandlers } from './socketHandler.js';
+import { configureSocketRedis, isSocketRedisReady } from './socketRedis.js';
 
 let io = null;
 
@@ -33,16 +21,22 @@ export function initSocketServer(httpServer) {
       },
       credentials: true,
     },
+    allowRequest(request, callback) {
+      const origin = request.headers.origin;
+      const originAllowed = !origin || env.isDevelopment || allowed.includes(origin);
+      callback(null, originAllowed && isSocketRedisReady());
+    },
     pingTimeout: 20000,
     pingInterval: 25000,
   });
+
+  configureSocketRedis(io);
 
   // Handshake JWT authentication middleware
   io.use(socketAuthMiddleware);
 
   // Connection handler
   io.on('connection', (socket) => {
-    logger.info(`[Socket.IO] User connected: ${socket.user.username} (socketId: ${socket.id})`);
     setupSocketHandlers(io, socket);
   });
 

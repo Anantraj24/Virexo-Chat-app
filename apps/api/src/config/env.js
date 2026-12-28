@@ -13,6 +13,7 @@ export const env = {
   CLIENT_URL: process.env.CLIENT_URL || 'http://localhost:5173',
   DATABASE_URL: process.env.DATABASE_URL,
   REDIS_URL: process.env.REDIS_URL || '',
+  SOCKET_REDIS_URL: process.env.SOCKET_REDIS_URL || '',
   MONGODB_URI: process.env.MONGODB_URI || 'mongodb://localhost:27017/virexo',
   JWT_ACCESS_SECRET: process.env.JWT_ACCESS_SECRET || 'development_access_token_secret_32chars_min',
   JWT_REFRESH_SECRET: process.env.JWT_REFRESH_SECRET || 'development_refresh_token_secret_32chars_min',
@@ -29,15 +30,16 @@ export const env = {
 };
 
 export function validateEnv() {
-  if (env.REDIS_URL) {
+  for (const key of ['REDIS_URL', 'SOCKET_REDIS_URL']) {
+    if (!env[key]) continue;
     let valid = false;
     try {
-      const redisUrl = new URL(env.REDIS_URL);
+      const redisUrl = new URL(env[key]);
       valid = ['redis:', 'rediss:'].includes(redisUrl.protocol) && Boolean(redisUrl.hostname);
     } catch {
       // Do not expose credentials in a malformed URL.
     }
-    if (!valid) throw new Error('[Env Check Failed] REDIS_URL must be a redis:// or rediss:// connection URL');
+    if (!valid) throw new Error(`[Env Check Failed] ${key} must be a redis:// or rediss:// connection URL`);
   }
   const requiredInProd = ['DATABASE_URL', 'JWT_ACCESS_SECRET', 'JWT_REFRESH_SECRET', 'CLIENT_URL'];
   if (env.isProduction) {

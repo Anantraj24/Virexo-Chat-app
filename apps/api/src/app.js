@@ -6,6 +6,7 @@ import { APP_NAME, APP_VERSION, createApiResponse } from '@virexo/shared';
 import { env, validateEnv, getAllowedOrigins } from './config/env.js';
 import { isDBConnected } from './config/db.js';
 import { isRateLimitReady } from './config/rateLimitRedis.js';
+import { isSocketRedisReady } from './socket/socketRedis.js';
 import { requestIdMiddleware } from './middleware/requestId.js';
 import { errorHandler } from './middleware/errorHandler.js';
 import { NotFoundError } from './utils/errors.js';
@@ -89,6 +90,15 @@ app.get('/ready', async (req, res) => {
       createApiResponse(false, null, {
         code: 'RATE_LIMIT_UNAVAILABLE',
         message: 'Rate-limit store is not connected',
+        database: 'connected',
+      })
+    );
+  }
+  if (dbStatus && !isSocketRedisReady()) {
+    return res.status(503).json(
+      createApiResponse(false, null, {
+        code: 'SOCKET_TRANSPORT_UNAVAILABLE',
+        message: 'Realtime transport is not connected',
         database: 'connected',
       })
     );

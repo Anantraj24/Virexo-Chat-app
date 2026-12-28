@@ -5,6 +5,7 @@ import { connectDB, disconnectDB } from './config/db.js';
 import { logger } from './utils/logger.js';
 import { closeRateLimitRedis, startRateLimitRedis } from './config/rateLimitRedis.js';
 import { initSocketServer } from './socket/socketServer.js';
+import { closeSocketRedis } from './socket/socketRedis.js';
 
 let httpServer;
 let socketServer;
@@ -50,6 +51,7 @@ async function gracefulShutdown(reason, exitCode = 0) {
         httpServer.close((error) => error ? reject(error) : resolve());
       });
     }
+    closeSocketRedis();
     closeRateLimitRedis();
     await disconnectDB();
     logger.info('[Shutdown] Transport and database closed.');

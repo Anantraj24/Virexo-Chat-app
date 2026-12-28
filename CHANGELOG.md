@@ -10,3 +10,4 @@
 - Make API readiness reflect the real PostgreSQL connection rather than reporting ready during a database outage. Keep the process liveness check independent.
 - Close upgraded Socket.IO connections during deployment shutdown before disconnecting PostgreSQL.
 - Support an optional shared Redis rate-limit store and fail closed when it is unavailable.
+- Add optional Socket.IO delivery between API instances with Redis, transport recovery, and suspended-account rejection at socket sign-in.

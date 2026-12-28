@@ -45,7 +45,7 @@ All API endpoints are prefixed with the current version namespace:
 | `/search/*` | 1 minute | 30 requests | HTTP 429 |
 | General API limiter | 5 minutes | 300 requests | HTTP 429 |
 
-The figures above are production defaults. With no REDIS_URL, HTTP counters remain process-local. With REDIS_URL configured, API instances connected to the same Redis database share the counters, and guarded routes return 503 rather than proceeding if the store is unavailable. This does not distribute Socket.IO delivery, typing or presence.
+The figures above are production defaults. With no REDIS_URL, HTTP counters remain process-local. With REDIS_URL configured, API instances connected to the same Redis database share the counters, and guarded routes return 503 rather than proceeding if the store is unavailable. Socket.IO delivery has a separate optional setting, `SOCKET_REDIS_URL`. Redis events are best effort: clients reconnect and reconcile message history over HTTP. Distributed presence is not implemented.
 
 ---
 

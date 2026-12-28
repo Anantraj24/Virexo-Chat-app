@@ -35,3 +35,11 @@
 - With real disposable PostgreSQL and Redis, two production-mode local API processes shared the same 10-request authentication quota: five requests to each exhausted it, then both returned 429.
 - Stopping Redis made both readiness endpoints and guarded login requests return 503 while liveness stayed 200. Restarting Redis restored both processes without restarting either API. The test Redis instance was nonpersistent; it did not test quota retention across Redis restarts.
 - Repository lint, Prisma Client generation, three rate-limit configuration tests and 14 API lifecycle/socket/health/readiness regression checks passed locally. No production settings changed. This does not add or verify cross-instance Socket.IO fanout or distributed presence.
+
+## Cross-instance Socket.IO checkpoint
+
+- A real test started two API processes on fresh disposable PostgreSQL with optional Redis transport. Both stayed live but unready with Redis initially absent. After Redis started, a message written on one API reached an authenticated WebSocket on the other.
+- Stopping Redis closed the socket and made readiness return 503. A message sent during the outage still persisted in PostgreSQL. After restarting Redis, a fresh connection could fetch that message in history and receive new live events without replacing either API process.
+- A member removed through one API could not rejoin from the other and received no subsequent conversation message in the test. Suspended accounts are now rejected during the Socket.IO handshake, and the prior regression no longer treats a successful connection as a pass.
+- Presence updates are disabled when using distributed fanout; tested real-time delivery is not durable, exactly-once, or a production capacity result. No hosting or production credentials changed.
+- Lint, Prisma generation and all 18 targeted tests passed in the final run, with real disposable PostgreSQL and Redis. The full web and API suites were last run at earlier checkpoints.

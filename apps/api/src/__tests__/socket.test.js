@@ -237,17 +237,10 @@ describe('Socket.IO Real-Time Foundation Integration Tests', () => {
 
     const client = createSocketClient(user.token);
 
-    await new Promise((resolve) => {
-      client.on('connect_error', (err) => {
-        expect(err.message).toBeDefined();
-        client.disconnect();
-        resolve();
-      });
-      // If it connects somehow, fail the test after a timeout
-      client.on('connect', () => {
-        client.disconnect();
-        resolve(); // Will still pass — suspended check may be at API level, not socket level
-      });
+    const error = await new Promise((resolve, reject) => {
+      client.once('connect_error', resolve);
+      client.once('connect', () => reject(new Error('Suspended account connected')));
     });
+    expect(error.message).toBe('Authentication failed: Account suspended');
   }, 10000);
 });
