@@ -43,4 +43,35 @@ describe('Message send retry contract', () => {
     const replay = await send(a, t2.id, 'Second thread', key).expect(200);
     expect(replay.body.data.message.id).toBe(m2.body.data.message.id);
   });
+  it('keeps independent rooms and retries isolated under parallel traffic', async () => {
+    const roomCount = 5;
+    const waves = 5;
+    const rooms = await Promise.all(Array.from({ length: roomCount }, async (_, index) => {
+      const [sender, recipient] = await Promise.all([createTestUser(), createTestUser()]);
+      const thread = await createConversation([{ userId: sender.user.id }, { userId: recipient.user.id }]);
+      return { sender, recipient, thread, index, expectedIds: [] };
+    }));
+
+    for (let wave = 0; wave < waves; wave += 1) {
+      await Promise.all(rooms.map(async ({ sender, thread, index, expectedIds }) => {
+        const retries = await Promise.all([
+          send(sender, thread.id, `Room ${index} wave ${wave}`, `shared-key-${wave}`),
+          send(sender, thread.id, `Room ${index} wave ${wave}`, `shared-key-${wave}`),
+        ]);
+        expect(retries.map(({ status }) => status).sort()).toEqual([200, 201]);
+        const id = retries[0].body.data.message.id;
+        expect(retries[1].body.data.message.id).toBe(id);
+        expectedIds.push(id);
+      }));
+    }
+
+    await Promise.all(rooms.map(async ({ thread, recipient, index, expectedIds }) => {
+      const path = `/api/v1/messages/conversation/${thread.id}`;
+      const response = await request(app).get(path).set('Authorization', `Bearer ${recipient.token}`).expect(200);
+      expect(response.body.data.messages.map(({ id }) => id)).toEqual(expectedIds);
+      await request(app).get(path).set('Authorization', `Bearer ${rooms[(index + 1) % roomCount].recipient.token}`).expect(403);
+    }));
+    expect(await prisma.message.count()).toBe(roomCount * waves);
+    expect(await prisma.messageAudit.count()).toBe(roomCount * waves);
+  });
 });

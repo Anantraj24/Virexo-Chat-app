@@ -110,6 +110,8 @@ Original `main`: `b0718d00850e33c9412ad7450c45e77bd5fa13d5`. This is an incremen
 
 - Phase 05 draft autosave: optional per chat, preserving the last known revision across a disconnect. A matching draft is cleared after an acknowledged send in the active chat, not after merely queuing it. On a conflict, autosave stops without altering locally typed text.
 
+- Phase 04 parallel retry smoke: 50 local synthetic attempts in five rooms committed exactly 25 messages and audits. Membership boundaries and room ordering held. No production load was applied.
+
 ## Resume
 
 1. Check `git status`, `git log` and `git ls-remote origin refs/heads/main`. Never force-push or start a new branch.

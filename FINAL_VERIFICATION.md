@@ -279,3 +279,8 @@
 
 - Four real Chromium checks passed against a local API and disposable PostgreSQL: registration and inbox, password login and Settings, invalid registration, and Settings sign-out with a protected-route redirect.
 - The default smoke config scopes itself to these onboarding cases. Workspace, reconnect, provider and offline cases keep their dedicated configurations. The local test API rejects non-disposable databases and clears provider configuration before initialization.
+
+## Parallel room retry smoke
+
+- Forty-two targeted API tests passed, including a concurrent smoke across five independent rooms and ten synthetic members. Fifty overlapping send attempts produced 25 messages and 25 audit records. Recipients retrieved the correct room’s messages in order, and a different room’s account could not read them.
+- This was a bounded functional check against disposable PostgreSQL. It is not a production capacity or throughput benchmark.
