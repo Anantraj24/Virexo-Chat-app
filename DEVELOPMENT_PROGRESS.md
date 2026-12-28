@@ -159,3 +159,5 @@ Original `main`: `b0718d00850e33c9412ad7450c45e77bd5fa13d5`. This is an incremen
 - Phase 08 browser push: the opt-in Chromium subscription registry stores opaque session-bound values and responds without exposing subscription keys or endpoints. Disposable API tests verify access, logout and concurrency. Browser settings and delivery remain unimplemented at this checkpoint.
 
 - Phase 08 browser push: a separately scoped website service worker and an explicit enable/revoke action now use the session registry. Generic, bounded direct-message wakes are dispatched only by a staging-configured operator command. No real browser provider/device receipt, native APK or production deployment has been verified.
+
+- Phase 10 web performance: the authenticated layout and search dialog load separately. Public sign-in no longer needs the workspace and search chunks. Protected route/session checks remain in place.

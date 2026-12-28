@@ -70,3 +70,19 @@ for (const [width, height] of [[360, 800], [390, 844], [768, 1024], [1440, 900]]
     });
   }
 }
+
+test('search opens after deferred loading and remains available by keyboard', async ({ page }) => {
+  await page.goto('/');
+  const trigger = page.getByRole('button', { name: 'Search Virexo' });
+  const query = page.getByPlaceholder('Search messages, users, or conversations...');
+  await expect(trigger).toBeVisible();
+  await expect(query).toHaveCount(0);
+  await trigger.click();
+  await expect(query).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(query).toHaveCount(0);
+  await page.keyboard.press('Control+k');
+  await expect(query).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(query).toHaveCount(0);
+});

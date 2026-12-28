@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { parseConversationId, SOCKET_EVENTS } from '@virexo/shared';
 import { socketClientManager } from '../lib/socketClient';
 import { revokePrivateTextHistory } from '../lib/privateHistoryCache';
@@ -16,13 +16,14 @@ import { CreateGroupModal } from '../components/CreateGroupModal';
 import { JoinGroupInviteModal } from '../components/JoinGroupInviteModal';
 import { CommunityDirectoryModal } from '../components/CommunityDirectoryModal';
 import { GroupSettingsModal } from '../components/GroupSettingsModal';
-import SearchModal from '../components/SearchModal';
 import { ConversationList } from '../components/chat/ConversationList';
 import { NotificationBell } from '../components/notifications/NotificationBell';
 import { CallPanel } from '../components/calls/CallPanel.jsx';
 import { useDirectCalls } from '../hooks/useDirectCalls.js';
 import { useGlobalSocket } from '../hooks/useGlobalSocket';
 import { useBackgroundTextOutbox } from '../hooks/useBackgroundTextOutbox';
+
+const SearchModal = lazy(() => import('../components/SearchModal'));
 
 function useOnline() {
   const [online, setOnline] = useState(() => navigator.onLine);
@@ -57,6 +58,11 @@ export function AppLayout() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
   const [modal, setModal] = useState(null);
+  const [searchUsed, setSearchUsed] = useState(false);
+  const openSearch = useCallback(() => {
+    setSearchUsed(true);
+    setModal('search');
+  }, []);
   const [groupSettings, setGroupSettings] = useState(null);
   const conversationLoad = useRef(0);
 
@@ -104,12 +110,12 @@ export function AppLayout() {
     const keydown = (event) => {
       if (event.key.toLowerCase() === 'k' && (event.metaKey || event.ctrlKey)) {
         event.preventDefault();
-        setModal('search');
+        openSearch();
       }
     };
     window.addEventListener('keydown', keydown);
     return () => window.removeEventListener('keydown', keydown);
-  }, []);
+  }, [openSearch]);
 
   function upsert(conversation) {
     setConversations((old) => [conversation, ...old.filter((item) => item.id !== conversation.id)]);
@@ -138,7 +144,7 @@ export function AppLayout() {
       <header className="vx-top">
         <Link to="/" className="vx-brand"><MessageSquare aria-hidden="true" size={19} /> Virexo</Link>
         <div className="vx-tools">
-          <button type="button" className="vx-tool" onClick={() => setModal('search')} aria-label="Search Virexo"><Search size={18} /></button>
+          <button type="button" className="vx-tool" onClick={openSearch} aria-label="Search Virexo"><Search size={18} /></button>
           <NotificationBell />
           <button type="button" className="vx-tool" aria-label={theme === 'light' ? 'Dark theme' : 'Light theme'} onClick={() => setTheme(theme === 'light' ? 'dark' : 'light')}>{theme === 'light' ? <Moon size={18} /> : <Sun size={18} />}</button>
           <Link className="vx-tool" to="/settings" aria-label="Settings"><Settings size={18} /></Link>
@@ -169,7 +175,11 @@ export function AppLayout() {
         </main>
       </div>
       {calls && <CallPanel controller={calls} />}
-      <SearchModal isOpen={modal === 'search'} onClose={() => setModal(null)} conversations={conversations} currentUserId={user?.id} />
+      {searchUsed && (
+        <Suspense fallback={modal === 'search' ? <div role="status" className="fixed bottom-5 right-5 z-40 rounded-lg border bg-zinc-950 p-3 text-white">Opening search…</div> : null}>
+          <SearchModal isOpen={modal === 'search'} onClose={() => setModal(null)} conversations={conversations} currentUserId={user?.id} />
+        </Suspense>
+      )}
       <NewDMModal isOpen={modal === 'dm'} onClose={() => setModal(null)} onCreated={openConversation} />
       <CreateGroupModal isOpen={modal === 'group'} onClose={() => setModal(null)} onGroupCreated={openConversation} />
       {modal === 'communities' && <CommunityDirectoryModal onClose={() => setModal(null)} onOpenChannel={(roomId) => {

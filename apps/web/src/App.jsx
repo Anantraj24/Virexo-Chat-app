@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import { BrowserRouter, Routes, Route } from 'react-router-dom';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { queryClient } from './api/queryClient';
@@ -8,8 +8,8 @@ import { usePreferencesStore, applyThemeToDocument } from './store/usePreference
 import { useAuthStore } from './store/useAuthStore';
 import { refreshRequest, getMeRequest } from './api/authApi';
 import { shouldWaitForAuthRecovery } from './lib/authRecovery';
-import { lazy, Suspense } from 'react';
 
+const AppLayout = lazy(() => import('./layouts/AppLayout').then(module => ({ default: module.AppLayout })));
 const AdminDashboard = lazy(() => import('./pages/admin/AdminDashboard'));
 const HomePage = lazy(() => import('./pages/HomePage').then(module => ({ default: module.HomePage })));
 const ChannelPage = lazy(() => import('./pages/ChannelPage').then(module => ({ default: module.ChannelPage })));
@@ -29,7 +29,6 @@ const NotFoundPage = lazy(() => import('./pages/NotFoundPage').then(module => ({
 import { ProtectedRoute } from './components/ProtectedRoute';
 import { GuestRoute } from './components/GuestRoute';
 
-import { AppLayout } from './layouts/AppLayout';
 import { PublicLayout } from './layouts/PublicLayout';
 import { Spinner } from './components/ui/Spinner';
 

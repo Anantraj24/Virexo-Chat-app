@@ -58,3 +58,5 @@
 - Add an off-by-default browser notification subscription registry that isolates each login and clears it on session revocation.
 
 - Add opt-in, session-scoped background notifications for supported Chromium browsers. The worker sends only a generic wake for an eligible unread direct message; provider delivery requires staging configuration.
+
+- Defer the authenticated workspace and command search bundles, lowering the initial cost of public routes while keeping keyboard search available in the chat workspace.
