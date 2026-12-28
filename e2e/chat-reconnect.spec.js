@@ -713,3 +713,44 @@ test('cancels an in-flight upload without attaching its late response', async ({
     await Promise.all([sender.close(), reader.close()]);
   }
 });
+
+test('an owner issues an invite and only the named account can use it', async ({ browser }) => {
+  test.skip(process.env.VITE_GROUP_INVITES_ENABLED !== 'true', 'Requires the group invitation feature.');
+  const baseURL = 'http://127.0.0.1:4178';
+  const owner = await browser.newContext({ baseURL });
+  const invited = await browser.newContext({ baseURL });
+  const other = await browser.newContext({ baseURL });
+  try {
+    const [a, b, c] = await Promise.all([signUp(owner, 'invite_owner'), signUp(invited, 'invite_target'), signUp(other, 'invite_other')]);
+    const group = await owner.request.post(`${api}/conversations/group`, {
+      headers: a.headers, data: { name: 'Private test group', memberIds: [c.user.id] },
+    });
+    expect(group.status()).toBe(201);
+    const { data: { conversation: { id } } } = await group.json();
+    const ownerPage = await owner.newPage();
+    await ownerPage.goto(`/channels/${id}`);
+    await ownerPage.getByRole('button', { name: 'Group settings' }).click();
+    await ownerPage.getByText('Invite by username', { exact: true }).click();
+    await ownerPage.getByLabel('Exact Virexo username').fill(b.user.username);
+    await ownerPage.getByRole('button', { name: 'Create invite', exact: true }).click();
+    const codeField = ownerPage.getByLabel(`Invite code for @${b.user.username}`);
+    await expect(codeField).toBeVisible();
+    const code = await codeField.inputValue();
+    expect(code).toMatch(/^[a-zA-Z0-9_-]{43}$/);
+    const rejected = await other.request.post(`${api}/conversations/invitations/accept`, {
+      headers: c.headers, data: { code },
+    });
+    expect(rejected.status()).toBe(404);
+
+    const invitedPage = await invited.newPage();
+    await invitedPage.goto('/');
+    await invitedPage.getByRole('button', { name: 'Join with an invite' }).click();
+    await invitedPage.getByLabel('Group invite code').fill(code);
+    await invitedPage.getByRole('button', { name: 'Join group', exact: true }).click();
+    await expect(invitedPage).toHaveURL(new RegExp(`/channels/${id}$`));
+    await expect(invitedPage.getByRole('heading', { name: 'Private test group' })).toBeVisible();
+    expect(invitedPage.url()).not.toContain(code);
+  } finally {
+    await Promise.all([owner.close(), invited.close(), other.close()]);
+  }
+});

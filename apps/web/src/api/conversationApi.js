@@ -44,3 +44,12 @@ export const getDraftRequest = (id, options) =>
 
 export const putDraftRequest = (id, data, options) =>
   apiClient.put(`${CONV_BASE}/${id}/draft`, data, options);
+
+export const issueGroupInviteRequest = (conversationId, recipientId) =>
+  apiClient.post(`${CONV_BASE}/${encodeURIComponent(conversationId)}/invitations`, { recipientId });
+
+export const revokeGroupInviteRequest = (conversationId, inviteId) =>
+  apiClient.delete(`${CONV_BASE}/${encodeURIComponent(conversationId)}/invitations/${encodeURIComponent(inviteId)}`);
+
+export const acceptGroupInviteRequest = (code) =>
+  apiClient.post(`${CONV_BASE}/invitations/accept`, { code });

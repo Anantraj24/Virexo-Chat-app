@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { GroupInvitePanel } from './GroupInvitePanel';
 import { Modal } from './ui/Modal';
 import { Input } from './ui/Input';
 import { Button } from './ui/Button';
@@ -133,6 +134,9 @@ export function GroupSettingsModal({ isOpen, onClose, conversation, onUpdated })
           </div>
         )}
 
+        {isAdmin && import.meta.env.VITE_GROUP_INVITES_ENABLED === 'true' && (
+          <GroupInvitePanel key={conversation.id} conversationId={conversation.id} />
+        )}
         {/* Member Management List */}
         <div className="space-y-2">
           <h4 className="text-xs font-bold uppercase tracking-wider text-zinc-400">

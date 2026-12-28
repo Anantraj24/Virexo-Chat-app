@@ -319,3 +319,6 @@ The private-draft API rejected a mismatched image MIME and a file larger than 10
 
 ### Phase 07: account-bound group invitation API
 The additive migration matches the Prisma schema and the existing private-upload upgrade fixture survived unchanged. Fourteen API tests passed on disposable PostgreSQL. These cover owner/admin issuance, non-manager denial, recipient binding, private group isolation, rotation, expiry, revocation, former admin denial and concurrent single-use acceptance. The recipient joins as a member and can see the same group history as a directly added member. The API flag is off by default; this is not a browser, real notification or production verification.
+
+### Phase 07: group invitation web journey
+Chromium and disposable PostgreSQL verified an owner inviting an exact username, a different account being refused, and the named account joining and opening the resulting group. The code stays out of the page URL. The web flag is off by default and must match the API flag. The web form does not send notifications or emails. Earlier codes can be invalidated by rotating them; a directory of outstanding invites is not implemented.

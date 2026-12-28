@@ -10,6 +10,7 @@ import { listConversationsRequest } from '../api/conversationApi';
 import { Avatar } from '../components/ui/Avatar';
 import { NewDMModal } from '../components/NewDMModal';
 import { CreateGroupModal } from '../components/CreateGroupModal';
+import { JoinGroupInviteModal } from '../components/JoinGroupInviteModal';
 import { GroupSettingsModal } from '../components/GroupSettingsModal';
 import SearchModal from '../components/SearchModal';
 import { ConversationList } from '../components/chat/ConversationList';
@@ -120,6 +121,10 @@ export function AppLayout() {
       {!online || !connected ? <div className="vx-connection" role="status">{online ? 'Connecting to chat…' : 'You’re offline. Text sent in this open chat will queue on this device.'}</div> : null}
       <div className="vx-workspace">
         <aside className="vx-inbox" aria-label="Inbox">
+          {import.meta.env.VITE_GROUP_INVITES_ENABLED === 'true' && (
+            <button type="button" disabled={!online} className="mx-4 min-h-11 text-sm underline"
+              onClick={() => setModal('invite')}>Join with an invite</button>
+          )}
           <ConversationList conversations={conversations} currentUserId={user?.id} loading={loading} error={error} onRetry={load} onNewChat={() => setModal('dm')} onNewGroup={() => setModal('group')} />
         </aside>
         <main className="vx-main">
@@ -133,7 +138,12 @@ export function AppLayout() {
       </div>
       <SearchModal isOpen={modal === 'search'} onClose={() => setModal(null)} conversations={conversations} currentUserId={user?.id} />
       <NewDMModal isOpen={modal === 'dm'} onClose={() => setModal(null)} onCreated={openConversation} />
-      <CreateGroupModal isOpen={modal === 'group'} onClose={() => setModal(null)} onCreated={openConversation} />
+      <CreateGroupModal isOpen={modal === 'group'} onClose={() => setModal(null)} onGroupCreated={openConversation} />
+      {modal === 'invite' && <JoinGroupInviteModal onClose={() => setModal(null)} onJoined={(roomId) => {
+        setModal(null);
+        navigate('/channels/' + encodeURIComponent(roomId));
+        void load();
+      }} />}
       {groupSettings && <GroupSettingsModal isOpen onClose={() => setGroupSettings(null)} conversation={groupSettings} currentUser={user} onUpdated={upsert} />}
     </div>
   );
