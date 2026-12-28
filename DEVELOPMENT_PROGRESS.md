@@ -106,6 +106,8 @@ Original `main`: `b0718d00850e33c9412ad7450c45e77bd5fa13d5`. This is an incremen
 
 - Phase 06 local video verification: Chromium recorded a silent canvas WebM, sent it through the private attachment flow, decoded and played it on a recipient session, then verified the downloaded bytes. No changes to provider configuration or media assets.
 
+- Phase 06 one-shot maintenance: dry-run-first bounded expiry and due cloud deletion processing, restricted to local disposable execution. Live provider retention schedules and operational staging are still outstanding.
+
 ## Resume
 
 1. Check `git status`, `git log` and `git ls-remote origin refs/heads/main`. Never force-push or start a new branch.

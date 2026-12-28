@@ -264,3 +264,8 @@
 
 - The existing local Chromium private-attachment scenario passed again with a generated silent canvas WebM. It used disposable PostgreSQL and two real browser sessions. The sender staged and published the clip; the recipient decoded its 96-pixel video track, played it, closed the preview and downloaded identical bytes. Image and synthetic voice-note checks passed in the same browser scenario.
 - This is a test-only change. No external media, release artifact, real Cloudinary account, physical Android device or live deployment was used.
+
+## Nonproduction private cloud maintenance entry point
+
+- Thirty-four targeted API tests in eight suites passed, with API lint and build. On disposable PostgreSQL, the maintenance service previewed both steps without touching storage, refused apply without a provider before changing any rows, and retired then drained a due synthetic deletion job using a storage double.
+- The CLI dry-run returned zero deletions. It refused apply without storage configuration and refused production mode even when aimed at a disposable database. No scheduled worker, live storage, or production data was touched.
