@@ -168,7 +168,11 @@ export function AppLayout() {
       <SearchModal isOpen={modal === 'search'} onClose={() => setModal(null)} conversations={conversations} currentUserId={user?.id} />
       <NewDMModal isOpen={modal === 'dm'} onClose={() => setModal(null)} onCreated={openConversation} />
       <CreateGroupModal isOpen={modal === 'group'} onClose={() => setModal(null)} onGroupCreated={openConversation} />
-      {modal === 'communities' && <CommunityDirectoryModal onClose={() => setModal(null)} />}
+      {modal === 'communities' && <CommunityDirectoryModal onClose={() => setModal(null)} onOpenChannel={(roomId) => {
+        setModal(null);
+        navigate('/channels/' + encodeURIComponent(roomId));
+        void load();
+      }} />}
       {modal === 'invite' && <JoinGroupInviteModal onClose={() => setModal(null)} onJoined={(roomId) => {
         setModal(null);
         navigate('/channels/' + encodeURIComponent(roomId));

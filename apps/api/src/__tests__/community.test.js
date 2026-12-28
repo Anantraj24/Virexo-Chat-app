@@ -54,3 +54,59 @@ it('paginates the actor-scoped list and is default-off', async () => {
   expect(a.body.data.communities[0].id).not.toBe(b.body.data.communities[0].id);
   expect(b.body.data.nextCursor).toBeNull();
 });
+
+it('keeps channel metadata and history member-scoped and reuses the existing room ACL', async () => {
+  const [owner, member, outsider] = await Promise.all([createTestUser(), createTestUser(), createTestUser()]);
+  const { id } = (await create(owner, { name: 'Public fixture', visibility: 'public' }).expect(201)).body.data.community;
+  const routes = `${root}/${id}/channels`;
+  const { channel } = (await as(owner, 'post', routes).send({ name: 'Release news', announcementOnly: true }).expect(201)).body.data;
+  const { id: privateId } = (await create(owner, { name: 'Other private space' }).expect(201)).body.data.community;
+  const path = `/api/v1/conversations/${channel.id}`;
+
+  await as(outsider, 'get', routes).expect(404);
+  await as(outsider, 'post', `${routes}/${channel.id}/join`).expect(404);
+  await as(outsider, 'get', path).expect(403);
+  await as(owner, 'post', `${path}/members`).send({ memberIds: [outsider.user.id] }).expect(403);
+  await as(owner, 'post', `${root}/${privateId}/channels/${channel.id}/join`).expect(404);
+  await as(member, 'post', `${root}/${id}/join`).expect(200);
+  const { channels } = (await as(member, 'get', routes).expect(200)).body.data;
+  expect(channels).toEqual([{ ...channel, joined: false }]);
+  await as(member, 'get', path).expect(403);
+  await as(member, 'post', routes).send({ name: 'Member channel' }).expect(403);
+  const join = (actor) => as(actor, 'post', `${routes}/${channel.id}/join`).expect(200);
+  await Promise.all([join(member), join(member)]);
+  await join(owner);
+  await as(member, 'get', path).expect(200);
+  expect(await prisma.conversationMember.findMany({
+    where: { conversationId: channel.id }, select: { role: true }, orderBy: { role: 'asc' },
+  })).toEqual([{ role: 'member' }, { role: 'owner' }]);
+  await as(owner, 'post', `${path}/leave`).expect(403);
+  await as(member, 'post', `${path}/leave`).expect(200);
+  await as(member, 'get', path).expect(403);
+  await as(owner, 'get', path).expect(200);
+});
+
+it('rejects legacy standalone group invitations for managed channels', async () => {
+  const [owner, viewer] = await Promise.all([createTestUser(), createTestUser()]);
+  const { id } = (await create(owner, { name: 'Private fixture' }).expect(201)).body.data.community;
+  const { channel } = (await as(owner, 'post', `${root}/${id}/channels`).send({ name: 'Private channel' }).expect(201)).body.data;
+  const flag = env.GROUP_INVITES_ENABLED;
+  env.GROUP_INVITES_ENABLED = true;
+  try {
+    await as(owner, 'post', `/api/v1/conversations/${channel.id}/invitations`).send({ recipientId: viewer.user.id }).expect(404);
+    expect(await prisma.groupInvite.count({ where: { conversationId: channel.id } })).toBe(0);
+  } finally { env.GROUP_INVITES_ENABLED = flag; }
+});
+
+it('enforces the per-community channel limit atomically', async () => {
+  const owner = await createTestUser();
+  const { id } = (await create(owner, { name: 'Bounded fixture' }).expect(201)).body.data.community;
+  await prisma.conversation.createMany({
+    data: Array.from({ length: 49 }, (_, index) => ({ communityId: id, type: 'group', name: `Fixture ${index}` })),
+  });
+  const add = () => as(owner, 'post', `${root}/${id}/channels`).send({ name: 'Last slot' });
+  const replies = await Promise.all([add(), add()]);
+  expect(replies.map((res) => res.status).sort()).toEqual([201, 409]);
+  const { channels } = (await as(owner, 'get', `${root}/${id}/channels`).expect(200)).body.data;
+  expect(channels).toHaveLength(50);
+});

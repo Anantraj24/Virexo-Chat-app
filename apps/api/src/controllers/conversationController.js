@@ -337,6 +337,10 @@ export async function addMembers(req, res, next) {
       throw new ForbiddenError('Only group owners and admins can add members', 'PERMISSION_DENIED');
     }
 
+    if (conversation.communityId) {
+      throw new ForbiddenError('Members join this channel from its community.', 'COMMUNITY_CHANNEL_MEMBERSHIP');
+    }
+
     const existingMemberIds = new Set(conversation.members.map((m) => m.userId));
     const newMemberIds = [...new Set(memberIds)].filter((mId) => !existingMemberIds.has(mId));
 
@@ -553,6 +557,10 @@ export async function leaveGroup(req, res, next) {
       throw new ForbiddenError('You are not a member of this conversation', 'NOT_A_MEMBER');
     }
 
+    if (conversation.communityId && leavingMember.role === 'owner') {
+      throw new ForbiddenError('Transfer channel ownership before leaving.', 'TRANSFER_CHANNEL_OWNERSHIP_FIRST');
+    }
+
     if (leavingMember.role === 'owner' && conversation.members.length > 1) {
       // Find earliest admin, or earliest member to promote to owner
       const otherMembers = conversation.members.filter(m => m.userId !== currentUserId);
@@ -576,7 +584,7 @@ export async function leaveGroup(req, res, next) {
 
     // Check if no members remain
     const remainingCount = await prisma.conversationMember.count({ where: { conversationId: id } });
-    if (remainingCount === 0) {
+    if (!conversation.communityId && remainingCount === 0) {
       await prisma.conversation.delete({ where: { id } });
       return res.status(200).json(
         createApiResponse(true, { message: 'Left group. Conversation deleted as no members remained.' })

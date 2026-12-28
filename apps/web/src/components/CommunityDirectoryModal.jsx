@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createCommunityRequest, joinCommunityRequest, listCommunitiesRequest } from '../api/communityApi.js';
 
-export function CommunityDirectoryModal({ onClose }) {
+import { CommunityChannels } from './CommunityChannels.jsx';
+
+export function CommunityDirectoryModal({ onClose, onOpenChannel }) {
+  const [expanded, setExpanded] = useState(null);
   const [items, setItems] = useState([]);
   const [cursor, setCursor] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -102,6 +105,10 @@ export function CommunityDirectoryModal({ onClose }) {
           <p className="font-semibold break-words">{item.name}</p>
           <p className="text-sm">{item.visibility === 'private' ? 'Private' : 'Public'}{item.viewerRole ? ` · ${item.viewerRole}` : ''}</p>
           {item.description && <p className="break-words text-sm">{item.description}</p>}
+          {item.viewerRole && <button type="button" className="mr-3 min-h-11 underline"
+            aria-expanded={item.id === expanded}
+            onClick={() => setExpanded((current) => current === item.id ? null : item.id)}>Channels in {item.name}</button>}
+          {item.viewerRole && item.id === expanded && <CommunityChannels key={item.id} community={item} onOpenChannel={onOpenChannel} />}
           {item.visibility === 'public' && !item.viewerRole && <button type="button" disabled={loading || saving}
             className="min-h-11 underline" onClick={() => void join(item.id)}>Join {item.name}</button>}
         </li>)}

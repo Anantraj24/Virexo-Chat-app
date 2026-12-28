@@ -348,3 +348,10 @@ A signed-in user can create a private or public space. Private entries are absen
 
 - Passed locally against disposable PostgreSQL: 238 API tests, 94 web tests, 14 Chromium cases (10 fixture-backed layouts and 4 real API onboarding/settings), and 2 verification environment guard tests. One optional Redis test was skipped. Prisma generation/migrations, lint and the Vite production build completed.
 - The default-mode gate does not replace opt-in feature checks. The community directory was separately tested with the API and web flags enabled. This is not proof of a live deployment, Android APK, push delivery, calls or external media.
+
+## Community channel checkpoint
+
+- The additive PostgreSQL migration matched the Prisma schema and preserved a synthetic pre-existing private attachment. Passed 16 focused PostgreSQL API tests and a real Chromium flow with three synthetic sign-ins: owner creates an announcement channel and posts, enrolled reader joins and receives one live message, and an outsider sees no private community or channel list. Repository lint and Vite build passed.
+- This does not implement private community admission, durable community bans or deletion, channel-specific invitations, replies as threads or polls. Removing a participant from an open channel does not prohibit them from rejoining if they still belong to the community. There is no community-membership revocation UI. Provider/production migration and device testing are separate.
+
+- GitHub Actions [run 52363169482](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52363169482) succeeded for the preceding CI commit f42e6cad20cb0fd562db3685212ec7c7212f38d1. That run does not establish a result for this later channel commit or its opt-in UI.

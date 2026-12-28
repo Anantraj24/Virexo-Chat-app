@@ -98,3 +98,7 @@ Apply the additive saved-message migration in an isolated development database. 
 ### GitHub verification
 
 The **Verify web and API** workflow runs on main pushes and manual dispatch. It provisions a temporary PostgreSQL 16 service and installs the locked Chromium test dependency. Check Actions for the run on the exact commit. The local equivalent is `npm run verify:local` with a disposable loopback `virexo_test` database; see the local setup above. Neither path configures production or tests native APKs, provider credentials or every opt-in feature.
+
+### Community channels (optional)
+
+Apply the additive migration locally, then use `COMMUNITIES_ENABLED=true` in the API and `VITE_COMMUNITIES_ENABLED=true` in the web process. In **Communities**, create a space, expand **Channels in …** and create a discussion or announcement channel. In a second test account, join a public community, then explicitly join its channel. The announcement composer is reserved for the channel owner and admins. Without community membership, the channel list is not available. Use the reconnect Playwright setup above and run `npx playwright test --config=playwright.reconnect.config.js e2e/community-channels.spec.js` with these flags and a disposable local backend.

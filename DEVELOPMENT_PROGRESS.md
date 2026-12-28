@@ -127,3 +127,5 @@ Original `main`: `b0718d00850e33c9412ad7450c45e77bd5fa13d5`. This is an incremen
 - Phase 06 upload race: local Chromium verified cancel after server receipt, late-response isolation, and normal publishing of the next upload.
 
 - Phase 10 web/API CI: adds an isolated PostgreSQL 16 verification workflow for main and manual runs. It uses the existing disposable-database guard, default-off provider flags, Chromium and the local gate. This workflow does not deploy; the Actions run must be verified independently after push. Android APK, live providers and calling are outside this gate.
+
+- Phase 07 community channels: the opt-in directory lists channels only for community members. Owners create discussion or announcement rooms; members explicitly join each channel before chat access. Existing private history and posting rules apply. Standalone group invitations and direct member adds do not enroll users into these channels. The rollout still requires the additive schema and is disabled by default; no existing standalone room is reclassified.

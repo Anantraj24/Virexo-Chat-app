@@ -145,7 +145,7 @@ export function GroupSettingsModal({ isOpen, onClose, conversation, onUpdated })
           </div>
         )}
 
-        {isAdmin && import.meta.env.VITE_GROUP_INVITES_ENABLED === 'true' && (
+        {isAdmin && !conversation.communityId && import.meta.env.VITE_GROUP_INVITES_ENABLED === 'true' && (
           <GroupInvitePanel key={conversation.id} conversationId={conversation.id} />
         )}
         {/* Member Management List */}
@@ -230,15 +230,12 @@ export function GroupSettingsModal({ isOpen, onClose, conversation, onUpdated })
 
         {/* Leave Group Button */}
         <div className="pt-2 border-t border-zinc-800 flex justify-between items-center">
-          <Button
-            variant="danger"
-            size="sm"
-            isLoading={actionLoading}
-            onClick={handleLeaveGroup}
-            leftIcon={<LogOut className="w-3.5 h-3.5" />}
-          >
-            Leave Group Channel
-          </Button>
+          {isOwner && conversation.communityId
+            ? <p className="text-xs text-zinc-300">Transfer ownership before leaving this channel.</p>
+            : <Button variant="danger" size="sm" isLoading={actionLoading} onClick={handleLeaveGroup}
+                leftIcon={<LogOut className="w-3.5 h-3.5" />}>
+                Leave Group Channel
+              </Button>}
 
           <Button variant="ghost" size="sm" onClick={onClose}>
             Close

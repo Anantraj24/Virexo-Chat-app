@@ -75,6 +75,7 @@ model CommunitySpace {
   visibility  String @default("private")
   createdAt   DateTime @default(now())
   members     CommunitySpaceMember[]
+  channels    Conversation[]
   @@index([visibility, id])
 }
 
@@ -99,6 +100,8 @@ model Conversation {
   isPrivate     Boolean  @default(true)
   avatarUrl     String   @default("")
   announcementOnly Boolean @default(false)
+  communityId   String?
+  community     CommunitySpace? @relation(fields: [communityId], references: [id], onDelete: Restrict)
   directKey     String?  @unique
   lastMessageId String?
   createdAt     DateTime @default(now())
@@ -109,6 +112,7 @@ model Conversation {
   reports  Report[]
 
   @@index([type, isPrivate])
+  @@index([communityId, id])
   privateUploads PrivateUpload[]
 }
 

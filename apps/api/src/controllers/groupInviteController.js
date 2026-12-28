@@ -15,13 +15,13 @@ export function requireGroupInvites(_req, res, next) {
 
 async function requireManager(db, conversationId, userId, concealRole = false) {
   const [member] = await db.$queryRaw`
-    SELECT m.role, c.type
+    SELECT m.role, c.type, c."communityId"
     FROM "ConversationMember" m
     JOIN "Conversation" c ON c.id = m."conversationId"
     WHERE m."userId" = ${userId} AND m."conversationId" = ${conversationId}
     FOR SHARE OF m
   `;
-  if (!member || member.type !== 'group') throw unavailable();
+  if (!member || member.type !== 'group' || member.communityId) throw unavailable();
   if (member.role !== 'owner' && member.role !== 'admin') {
     if (concealRole) throw unavailable();
     throw new ForbiddenError('Only the group owner or an admin can manage invitations.', 'INVITE_NOT_ALLOWED');
