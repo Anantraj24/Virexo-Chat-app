@@ -142,3 +142,8 @@
 
 - Passed one real Chromium restart test with a persistent synthetic sender profile and a separate authenticated recipient. The sender truly closed, retained the message and original key in IndexedDB, then replayed after opening the room. The recipient saw one bubble; the server history had one row and the successful acknowledgement removed the pending record.
 - This checkpoint only adds a regression test and docs; the previous web build is unchanged. It did not test a forced browser crash, mobile Safari, Android or production.
+
+## Three-session offline reconciliation
+
+- Passed one Chromium regression across three sessions: one offline sender process was closed and restarted, a second login for the same sender stayed online, and a second account sent, edited and deleted messages during the gap. The reopened sender loaded the edit and deletion marker, all three sessions displayed the queued text once, and API history contained one row for that send key.
+- Lint and diff checks passed. This checkpoint only changed the test and documentation. It does not cover offline cold launch, background replay across rooms, Android or live deployment.

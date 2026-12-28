@@ -141,16 +141,21 @@ test('queues text offline and replays the same send key after a lost response', 
   }
 });
 
-test('replays a saved text after closing and reopening the sender browser', async ({ browser }) => {
+test('recovers text, edits and deletions across three independent sessions and a sender restart', async ({ browser }) => {
   const baseURL = 'http://127.0.0.1:4178';
   const profile = await mkdtemp(join(tmpdir(), 'virexo-outbox-profile-'));
   const options = { baseURL, executablePath: process.env.VIREXO_CHROMIUM || undefined };
   const receiverContext = await browser.newContext({ baseURL });
+  const mirrorContext = await browser.newContext({ baseURL });
   let senderContext;
   try {
     senderContext = await chromium.launchPersistentContext(profile, options);
     const sender = await signUp(senderContext, 'restart_a');
     const receiver = await signUp(receiverContext, 'restart_b');
+    const mirrorLogin = await mirrorContext.request.post(`${api}/auth/login`, {
+      data: { identifier: sender.user.username, password: 'SyntheticPassword123!' },
+    });
+    expect(mirrorLogin.status()).toBe(200);
     const direct = await senderContext.request.post(`${api}/conversations/direct`, {
       headers: sender.headers, data: { recipientId: receiver.user.id },
     });
@@ -160,9 +165,12 @@ test('replays a saved text after closing and reopening the sender browser', asyn
     const receiverLabel = new RegExp(receiver.user.username);
     const senderPage = senderContext.pages()[0] ?? await senderContext.newPage();
     const receiverPage = await receiverContext.newPage();
-    await Promise.all([senderPage.goto('/'), receiverPage.goto('/')]);
+    const mirrorPage = await mirrorContext.newPage();
+    await Promise.all([senderPage.goto('/'), receiverPage.goto('/'), mirrorPage.goto('/')]);
     await senderPage.getByRole('navigation', { name: 'Conversations' }).getByRole('link', { name: receiverLabel }).click();
     await receiverPage.getByRole('navigation', { name: 'Conversations' }).getByRole('link', { name: senderLabel }).click();
+    await mirrorPage.getByRole('navigation', { name: 'Conversations' }).getByRole('link', { name: receiverLabel }).click();
+    await expect(mirrorPage.getByRole('textbox', { name: 'Message' })).toBeEnabled();
     await expect(senderPage.getByRole('textbox', { name: 'Message' })).toBeEnabled();
     await expect(receiverPage.getByRole('textbox', { name: 'Message' })).toBeVisible();
     await senderContext.setOffline(true);
@@ -180,6 +188,26 @@ test('replays a saved text after closing and reopening the sender browser', asyn
     await senderContext.close();
     senderContext = null;
     await expect(receiverPage.getByText(content, { exact: true })).toHaveCount(0);
+    const sendWhileAway = async (text) => {
+      const response = await receiverContext.request.post(`${api}/messages`, {
+        headers: receiver.headers, data: { conversationId: id, content: text, idempotencyKey: randomUUID() },
+      });
+      expect(response.status()).toBe(201);
+      return (await response.json()).data.message.id;
+    };
+    await sendWhileAway('Message while the other device was away');
+    const editId = await sendWhileAway('Before the edit');
+    const deleteId = await sendWhileAway('Before the deletion');
+    await expect(mirrorPage.getByText('Before the edit', { exact: true })).toHaveCount(1);
+    await expect(mirrorPage.getByText('Before the deletion', { exact: true })).toHaveCount(1);
+    const edit = await receiverContext.request.put(`${api}/messages/${editId}`, {
+      headers: receiver.headers, data: { content: 'Edited while away' },
+    });
+    const deletion = await receiverContext.request.delete(`${api}/messages/${deleteId}/everyone`, { headers: receiver.headers });
+    expect(edit.status()).toBe(200);
+    expect(deletion.status()).toBe(200);
+    await expect(mirrorPage.getByText('Edited while away', { exact: true })).toHaveCount(1);
+    await expect(mirrorPage.getByText('Before the deletion', { exact: true })).toHaveCount(0);
 
     senderContext = await chromium.launchPersistentContext(profile, options);
     const reopened = senderContext.pages()[0] ?? await senderContext.newPage();
@@ -189,13 +217,19 @@ test('replays a saved text after closing and reopening the sender browser', asyn
     await reopened.getByRole('navigation', { name: 'Conversations' }).getByRole('link', { name: receiverLabel }).click();
     await expect(receiverPage.getByText(content, { exact: true })).toHaveCount(1);
     await expect(reopened.getByText(content, { exact: true })).toHaveCount(1);
+    await expect(mirrorPage.getByText(content, { exact: true })).toHaveCount(1);
+    await expect(reopened.getByText('Message while the other device was away', { exact: true })).toHaveCount(1);
+    await expect(reopened.getByText('Edited while away', { exact: true })).toHaveCount(1);
+    await expect(reopened.getByText('[This message was deleted]', { exact: true })).toHaveCount(1);
+    await expect(reopened.getByText('Before the edit', { exact: true })).toHaveCount(0);
+    await expect(reopened.getByText('Before the deletion', { exact: true })).toHaveCount(0);
     await expect.poll(async () => (await readQueue(reopened)).length).toBe(0);
     const history = await senderContext.request.get(`${api}/messages/conversation/${id}`, { headers: sender.headers });
     expect(history.status()).toBe(200);
     const { data } = await history.json();
     expect(data.messages.filter(({ idempotencyKey }) => idempotencyKey === local.idempotencyKey)).toHaveLength(1);
   } finally {
-    await Promise.all([senderContext?.close(), receiverContext.close()]);
+    await Promise.all([senderContext?.close(), receiverContext.close(), mirrorContext.close()]);
     await rm(profile, { recursive: true, force: true });
   }
 });
