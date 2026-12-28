@@ -4,3 +4,6 @@
 - Replace simulated authenticated inbox and timeline with real account-scoped data, truthful empty states, and a single-pane mobile workspace.
 - Open conversation details and notification panel using keyboard-friendly controls. Remove feature affordances that were not wired.
 - Keep existing chat and account APIs; this web checkpoint does not deliver native Android, offline send or calling.
+
+- Add an initial PostgreSQL migration snapshot and restrict destructive test cleanup to an explicitly disposable loopback database.
+- Tighten test socket lifecycle to avoid missing already-fired connection events and releasing a test process with clients still connected.

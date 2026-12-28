@@ -1,0 +1,19 @@
+# Virexo local runbook
+
+Start with TESTING_GUIDE.md. Keep live databases and provider credentials out of the local environment. Ports: web 5173, API 5000. API liveness: GET /health; readiness: GET /ready. Check readiness before testing login or messages.
+
+## Database baseline
+
+The first migration is a snapshot of the Prisma schema already on main. It creates an empty schema; it is not a migration that should be replayed against an existing installation. New disposable databases can run `prisma migrate deploy`. Existing installations need a separately rehearsed backup, complete schema comparison and explicit operator decision before marking the baseline applied. Never resolve a migration based only on a similar model list.
+
+Review `prisma migrate status` and run `prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code` in the API workspace. Stop if there is drift or the connection is not the intended environment. Use new additive migrations for changes and prove existing rows, IDs and relationships survive. The Render build remains unchanged and does not apply the baseline.
+
+## Rollback
+
+See ROLLBACK_HISTORY.md. A Git revert does not undo a database migration. Keep database backups and a rehearsed restore procedure separate from app deployment; never drop columns as part of an automatic code rollback.
+
+## Hosting
+
+Firebase continues to use apps/web/dist with SPA rewrites. Do not run its manual deploy as part of this checkpoint. Render may build on main pushes; validate build and service readiness if dashboard access is available. No private beta, native APK or third-party provider work is implied.
+
+A loopback-only Compose template (`docker compose -f compose.local.yaml up -d --wait`) provides an **ephemeral** PostgreSQL test database and an optional Redis service. PostgreSQL is on 55432; Redis is on 56379. Compose resources are local-only; stopping/recreating the database container can erase its temporary data. Use the Docker config only for disposable tests, not development accounts you want to retain. Redis application integration and Docker runtime verification are pending.

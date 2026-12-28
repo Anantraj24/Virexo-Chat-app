@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from 'vitest';
 import http from 'http';
 import { io as ClientIO } from 'socket.io-client';
 import app from '../app.js';
@@ -10,13 +10,15 @@ import { SOCKET_EVENTS } from '@virexo/shared';
 
 let httpServer;
 let port;
+let io;
+const clients = new Set();
 
 beforeAll(async () => {
   await setupTestDB();
-    await cleanCollections();
+  await cleanCollections();
 
   httpServer = http.createServer(app);
-  initSocketServer(httpServer);
+  io = initSocketServer(httpServer);
 
   await new Promise((resolve) => {
     httpServer.listen(0, () => {
@@ -27,15 +29,28 @@ beforeAll(async () => {
 }, 60000);
 
 afterAll(async () => {
-  if (httpServer && httpServer.listening) {
-    await new Promise((resolve) => httpServer.close(resolve));
-  }
+  if (io) await io.close();
   await teardownTestDB();
 }, 30000);
 
 beforeEach(async () => {
   await cleanCollections();
 });
+
+afterEach(() => {
+  for (const client of clients) client.disconnect();
+  clients.clear();
+});
+
+function waitConnected(client) {
+  if (client.connected) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    const ready = () => { client.off('connect_error', failed); resolve(); };
+    const failed = (err) => { client.off('connect', ready); reject(err); };
+    client.once('connect', ready);
+    client.once('connect_error', failed);
+  });
+}
 
 describe('Socket.IO Real-Time Foundation Integration Tests', () => {
   async function createTestUser(username, email) {
@@ -50,11 +65,13 @@ describe('Socket.IO Real-Time Foundation Integration Tests', () => {
   }
 
   function createSocketClient(token) {
-    return ClientIO(`http://localhost:${port}`, {
+    const client = ClientIO(`http://localhost:${port}`, {
       auth: { token },
       transports: ['websocket'],
       forceNew: true,
     });
+    clients.add(client);
+    return client;
   }
 
   it('should authenticate socket connection with valid JWT and join user room', async () => {
@@ -96,10 +113,10 @@ describe('Socket.IO Real-Time Foundation Integration Tests', () => {
     } });
 
     const client1 = createSocketClient(user1.token);
-    await new Promise((resolve) => client1.on('connect', resolve));
+    await waitConnected(client1);
 
     const client2 = createSocketClient(user2.token);
-    await new Promise((resolve) => client2.on('connect', resolve));
+    await waitConnected(client2);
 
     // User1 (member) joins -> success
     const ack1 = await new Promise((resolve) => {
@@ -135,8 +152,8 @@ describe('Socket.IO Real-Time Foundation Integration Tests', () => {
     const client1 = createSocketClient(user1.token);
     const client2 = createSocketClient(user2.token);
 
-    await new Promise((resolve) => client1.on('connect', resolve));
-    await new Promise((resolve) => client2.on('connect', resolve));
+    await waitConnected(client1);
+    await waitConnected(client2);
 
     // Both join conversation room
     await new Promise((resolve) => client1.emit(SOCKET_EVENTS.JOIN_CONVERSATION, { conversationId: convId }, resolve));
@@ -179,8 +196,8 @@ describe('Socket.IO Real-Time Foundation Integration Tests', () => {
     const client1 = createSocketClient(user1.token);
     const client2 = createSocketClient(user2.token);
 
-    await new Promise((resolve) => client1.on('connect', resolve));
-    await new Promise((resolve) => client2.on('connect', resolve));
+    await waitConnected(client1);
+    await waitConnected(client2);
 
     await new Promise((resolve) => client1.emit(SOCKET_EVENTS.JOIN_CONVERSATION, { conversationId: convId }, resolve));
     await new Promise((resolve) => client2.emit(SOCKET_EVENTS.JOIN_CONVERSATION, { conversationId: convId }, resolve));

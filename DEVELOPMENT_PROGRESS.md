@@ -5,7 +5,7 @@ Original `main`: `b0718d00850e33c9412ad7450c45e77bd5fa13d5`. This is an incremen
 | Phase | Status | Evidence and next gate |
 | --- | --- | --- |
 | 01 Web UX | PARTIALLY COMPLETE | Removed stock conversations, sample messages, invented user details and disabled stand-in actions from authenticated chat. Rebuilt shell, inbox, header, conversation details, composer, notifications and account actions around existing API contracts. Workspace slice tested locally; finish dependent screens when their APIs are implemented. See FINAL_VERIFICATION.md. |
-| 02 Backend/database | NOT STARTED | Existing Prisma PostgreSQL schema has no tracked migration history. Inventory schema and establish a non-destructive migration baseline; map CORS, rate limiting, request errors and Redis degradation. |
+| 02 Backend/database | PARTIALLY COMPLETE | PostgreSQL baseline and safe disposable test target verified. Continue API/error/permissions contract mapping and Redis degradation tests. |
 | 03 Identity | NOT STARTED | Existing password sign-in and cookies are retained. Verify refresh lifecycles, then add supported Google/OTP and device-session flows. |
 | 04 Realtime chat | NOT STARTED | Existing API/socket features require integrated two-client test and stable idempotency/ordering evidence. |
 | 05 Offline and sync | NOT STARTED | Establish account-scoped storage and durable outbox before claiming offline send. |
@@ -14,6 +14,11 @@ Original `main`: `b0718d00850e33c9412ad7450c45e77bd5fa13d5`. This is an incremen
 | 08 Android and push | NOT STARTED | No native Android module found on original main. |
 | 09 Calls | NOT STARTED | Dead buttons removed; no working calls advertised. |
 | 10 Release | NOT STARTED | No CI workflows originally tracked. Require clean production build, regression gates and beta approval. |
+
+## Checkpoints on main
+
+- `67e88118d4d866bb0103b338cd4507f8edfa804e`: Phase 01 core web workspace, passed local UI and real two-browser smoke. Main ref independently verified. Live Render and Firebase deployment not verified.
+- Phase 02 PostgreSQL baseline and test safety: fresh migration applied with no drift; replay against a synthetic legacy copy used mark-applied only after zero drift and preserved the user/chat/member relationship. Six cleanup guards and five API health checks passed. Docker runtime and Redis integration are not yet verified.
 
 ## Resume
 

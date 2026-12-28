@@ -2,6 +2,8 @@ import request from 'supertest';
 import app from '../app.js';
 import prisma from '../config/prisma.js';
 import { generateAccessToken } from '../utils/token.js';
+import { env } from '../config/env.js';
+import { assertDisposableDatabase } from './disposableDatabase.js';
 
 /**
  * Setup hook for Prisma (if needed).
@@ -23,9 +25,7 @@ export async function teardownTestDB() {
  * VERY IMPORTANT: ONLY runs if NODE_ENV is 'test'
  */
 export async function cleanCollections() {
-  if (process.env.NODE_ENV !== 'test') {
-    throw new Error('cleanCollections can only be run in the test environment');
-  }
+  assertDisposableDatabase({ nodeEnv: env.NODE_ENV, databaseUrl: env.DATABASE_URL });
 
   // Delete all records in reverse dependency order
   await prisma.$executeRawUnsafe(`TRUNCATE TABLE "AdminAuditLog", "Report", "Notification", "MessageAudit", "ReadReceipt", "Reaction", "Attachment", "Message", "ConversationMember", "Conversation", "RefreshToken", "User" CASCADE;`);
