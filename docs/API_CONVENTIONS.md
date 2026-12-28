@@ -187,3 +187,7 @@ The active disconnect uses the existing Socket.IO adapter and is best effort dur
 - `POST /api/v1/auth/email-code/verify` takes `{ "email": "account@example.test", "code": "012345" }`. Use a six-character string to preserve leading zeros. On success it sets the HttpOnly refresh cookie and returns a session-bound access token. Invalid, expired, used, or locked codes return the same 401 `INVALID_EMAIL_CODE`.
 - A code expires in 10 minutes. A verified account gets at most one new code per minute, and each code permits five failed checks. Both routes also use the existing authentication rate limit. Codes are stored only as keyed digests. A newer challenge supersedes the previous one, and a changed password invalidates an outstanding code.
 - The feature is off by default. Without explicit enablement, a separate secret and capable email-provider configuration, both routes return 503 `EMAIL_LOGIN_UNAVAILABLE`. Password login stays available. Web renders the option only after a positive capability response.
+
+### Retrying a message send
+
+Keep the same `idempotencyKey` and original request body on a retry. With the scoped index installed, the identity is `(conversationId, senderId, idempotencyKey)`. The first committed write returns HTTP 201. A retry returns HTTP 200 with the same stored message ID and `isExisting: true`, without another receipt, audit row, or realtime publication. New requests that omit a key remain compatible but are not deduplicated. A persisted send does not imply recipient delivery.

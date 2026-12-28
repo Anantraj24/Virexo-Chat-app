@@ -99,7 +99,7 @@ model Message {
   conversationId  String
   senderId        String
   content         String    @default("")
-  idempotencyKey  String?   @unique
+  idempotencyKey  String?
   replyToId       String?
   forwardedFromId String?
   isEdited        Boolean   @default(false)
@@ -125,6 +125,7 @@ model Message {
   audit       MessageAudit?
   reports     Report[]
 
+  @@unique([conversationId, senderId, idempotencyKey], map: "message_send_key_unique")
   @@index([conversationId, createdAt(sort: Desc)])
   @@index([senderId, createdAt(sort: Desc)])
   @@index([isPinned, createdAt(sort: Desc)])

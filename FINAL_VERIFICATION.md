@@ -96,3 +96,9 @@
 - Capability is returned without configuration or cached responses; older or unreachable APIs leave the normal password form available. A rejected code retains the selected email and does not start session refresh. The resend countdown is UI feedback; the API still enforces its independent cooldown and attempt limit.
 - Passed: 27 PostgreSQL-backed authentication tests, including the 7 email-code tests, and 75 web tests, including password fallback, provider failure, and a corrected code with a leading zero.
 - Live provider delivery and browser-to-provider sign-in were not tested. Production settings and databases were untouched.
+
+## Message retry transaction checkpoint
+
+- Passed: 21 PostgreSQL-backed message tests. Three concurrent submissions of one stable key persisted exactly one message and audit; replay returned the original ID. The same key in different caller/room scopes produced separate messages.
+- Fresh and synthetic prior-schema migration checks had zero Prisma drift. The legacy message kept its original IDs, text and send key. No production database was accessed or migrated.
+- Repository lint, Prisma generation and whitespace checks passed. No frontend code changed. Browser retry, stable pagination and concurrent receipt ordering remain separate gates.

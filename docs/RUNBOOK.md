@@ -37,3 +37,7 @@ The web app polls only the active direct conversation’s presence snapshot, eve
 ## Email-code sign-in rollout (not enabled)
 
 Keep `EMAIL_OTP_ENABLED=false` until the additive email-login challenge migration has been rehearsed on a copy and an authorized operator has verified a configured Brevo sender. The feature needs a dedicated random `EMAIL_OTP_SECRET` (at least 32 characters; do not reuse a JWT signing secret), `EMAIL_PROVIDER=brevo`, a valid provider key and a verified from address. Store secrets only in the deployment secret settings. Do not send codes through the console adapter. Disabling the feature leaves existing password login and refresh untouched. Local automated tests use an isolated synthetic mailbox; they do not contact the provider.
+
+## Message send-key index rollout
+
+Migration `20261228110500_scoped_message_send_keys` creates the conversation/sender/key uniqueness index before removing the old global key index. It changes no message IDs or content. On a database with the previous index, ordinary sends and same-scope retries remain valid, but using the exact same key in multiple scopes is not available until the operator applies the migration. Rehearse on a copy and plan for index-build write contention. Do not roll back to the global constraint after cross-scope duplicate keys exist without a separate data-preserving database plan. Do not run this migration automatically on a live database.

@@ -51,7 +51,7 @@ async function verifyMessageAccess(messageId, currentUserId) {
 export async function createMessage(req, res, next) {
   try {
     const { conversationId, content = '', attachments = [], idempotencyKey, replyTo, forwardedFrom } = req.body;
-    const currentUserId = req.user.id || req.user.id;
+    const currentUserId = req.user.id;
 
     const conversation = await prisma.conversation.findUnique({
       where: { id: conversationId },
@@ -67,69 +67,65 @@ export async function createMessage(req, res, next) {
       throw new ForbiddenError('You are not a member of this conversation', 'NOT_A_MEMBER');
     }
 
-    if (idempotencyKey) {
-      const existingMessage = await prisma.message.findUnique({
-        where: { idempotencyKey },
-        include: messageInclude
-      });
+    const { message, isExisting } = await prisma.$transaction(async (tx) => {
+      // Serialize creates within a conversation, including the inbox pointer update.
+      const threads = await tx.$queryRaw`SELECT "id" FROM "Conversation" WHERE "id" = ${conversationId} FOR UPDATE`;
+      if (!threads.length) throw new NotFoundError('Conversation not found', 'CONVERSATION_NOT_FOUND');
 
-      if (existingMessage && existingMessage.senderId === currentUserId) {
-        return res.status(200).json(
-          createApiResponse(true, { message: existingMessage, isExisting: true })
-        );
+      const membership = { userId: currentUserId, conversationId };
+      const stillMember = await tx.conversationMember.findUnique({ where: { userId_conversationId: membership } });
+      if (!stillMember) throw new ForbiddenError('You are not a member of this conversation', 'NOT_A_MEMBER');
+
+      if (idempotencyKey) {
+        const existing = await tx.message.findUnique({
+          where: { conversationId_senderId_idempotencyKey: { conversationId, senderId: currentUserId, idempotencyKey } },
+          include: messageInclude,
+        });
+        if (existing) return { message: existing, isExisting: true };
       }
-    }
 
-    const now = new Date();
-    
-    // Create message and audit in transaction
-    const message = await prisma.message.create({
-      data: {
-        conversationId,
-        senderId: currentUserId,
-        content,
-        idempotencyKey: idempotencyKey || null,
-        replyToId: replyTo || null,
-        forwardedFromId: forwardedFrom || null,
-        attachments: {
-          create: attachments.map(a => ({
-            url: a.url,
-            publicId: a.publicId || "",
-            type: a.type,
-            filename: a.filename,
-            size: a.size,
-            duration: a.duration || null,
-            width: a.width || null,
-            height: a.height || null
-          }))
+      const now = new Date();
+      const saved = await tx.message.create({
+        data: {
+          conversationId,
+          senderId: currentUserId,
+          content,
+          createdAt: now,
+          idempotencyKey: idempotencyKey || null,
+          replyToId: replyTo || null,
+          forwardedFromId: forwardedFrom || null,
+          attachments: {
+            create: attachments.map((a) => ({
+              url: a.url,
+              publicId: a.publicId || '',
+              type: a.type,
+              filename: a.filename,
+              size: a.size,
+              duration: a.duration || null,
+              width: a.width || null,
+              height: a.height || null,
+            })),
+          },
+          readBy: { create: { userId: currentUserId, readAt: now } },
+          audit: { create: { createdById: currentUserId } },
         },
-        readBy: {
-          create: { userId: currentUserId, readAt: now }
-        },
-        audit: {
-          create: { createdById: currentUserId }
-        }
-      },
-      include: messageInclude
-    });
-
-    // Update conversation and member in transaction
-    await prisma.$transaction([
-      prisma.conversation.update({
+        include: messageInclude,
+      });
+      await tx.conversation.update({
         where: { id: conversationId },
+        data: { lastMessageId: saved.id, updatedAt: now },
+      });
+      await tx.conversationMember.update({
+        where: { userId_conversationId: membership },
         data: {
-          lastMessageId: message.id,
-          updatedAt: now
-        }
-      }),
-      prisma.conversationMember.update({
-        where: { userId_conversationId: { userId: currentUserId, conversationId } },
-        data: {
-          lastReadAt: now,
-          lastDeliveredAt: now
-        }
-      })
-    ]);
+          lastReadAt: stillMember.lastReadAt > now ? stillMember.lastReadAt : now,
+          lastDeliveredAt: stillMember.lastDeliveredAt > now ? stillMember.lastDeliveredAt : now,
+        },
+      });
+      return { message: saved, isExisting: false };
+    }, { isolationLevel: 'ReadCommitted' });
+
+    if (isExisting) return res.status(200).json(createApiResponse(true, { message, isExisting }));
 
     try {
       const io = getIO();
