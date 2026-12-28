@@ -1,3 +1,5 @@
+import { isPrivateAttachmentPath } from '../../api/mediaApi.js';
+import { PrivateAttachmentDownload } from './PrivateAttachmentDownload.jsx';
 import { useRef, useEffect, useCallback, useMemo, memo, useState } from 'react';
 import { ArrowUp } from 'lucide-react';
 import { Skeleton } from '../ui/Skeleton';
@@ -31,6 +33,8 @@ function formatReplyPreview(message, allMessages) {
 
 const MessageAttachment = memo(({ attachment }) => {
   if (!attachment) return null;
+  if (attachment.draftId && !attachment.url) return <span className="text-xs">{attachment.filename || "Attachment"}</span>;
+  if (isPrivateAttachmentPath(attachment.url)) return <PrivateAttachmentDownload attachment={attachment} />;
 
   if (attachment.type === 'image') {
     return (

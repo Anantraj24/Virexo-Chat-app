@@ -164,3 +164,8 @@
 - Passed 28 API tests with disposable PostgreSQL, with zero schema drift. Verified all-or-nothing claims, one attachment ID on a concurrent retry, authorized bytes for a participant, and denial after membership removal or message deletion.
 - With both private media migrations omitted and private media disabled, ten legacy message and media API tests also passed. Lint and Prisma generation passed.
 - This uses the local development/test provider only. Published attachment browser integration, storage cleanup, and production Cloudinary delivery are separate gates.
+
+## Private attachment web flow (opt-in local mode)
+
+- Passed all 83 web tests, lint, production web build, and one browser integration using two authenticated Chromium sessions and disposable PostgreSQL. The sender picked a synthetic PNG, published its private draft, and the recipient downloaded the same bytes and filename from the authenticated API.
+- The legacy upload path remains the default. Cloudinary/private production storage, private inline playback, permanent storage cleanup and mobile device testing were not verified.

@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -231,5 +232,50 @@ test('recovers text, edits and deletions across three independent sessions and a
   } finally {
     await Promise.all([senderContext?.close(), receiverContext.close(), mirrorContext.close()]);
     await rm(profile, { recursive: true, force: true });
+  }
+});
+
+test('sends and downloads a private attachment with the local provider', async ({ browser }) => {
+  test.skip(process.env.VITE_PRIVATE_MEDIA_LOCAL !== 'true', 'Requires the opt-in local private-media API and web flags.');
+  const image = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64');
+  const first = await browser.newContext({ baseURL: 'http://127.0.0.1:4178' });
+  const second = await browser.newContext({ baseURL: 'http://127.0.0.1:4178' });
+  try {
+    const sender = await signUp(first, 'file_a');
+    const recipient = await signUp(second, 'file_b');
+    const direct = await first.request.post(`${api}/conversations/direct`, {
+      headers: sender.headers, data: { recipientId: recipient.user.id },
+    });
+    expect(direct.status()).toBe(201);
+    const { data: { conversation: { id } } } = await direct.json();
+    const senderPage = await first.newPage();
+    const recipientPage = await second.newPage();
+    const errors = [];
+    senderPage.on('pageerror', (error) => errors.push(error.message));
+    recipientPage.on('pageerror', (error) => errors.push(error.message));
+    await Promise.all([senderPage.goto('/'), recipientPage.goto('/')]);
+    await senderPage.getByRole('navigation', { name: 'Conversations' }).getByRole('link', { name: new RegExp(recipient.user.username) }).click();
+    await recipientPage.getByRole('navigation', { name: 'Conversations' }).getByRole('link', { name: new RegExp(sender.user.username) }).click();
+    await expect(senderPage.getByRole('textbox', { name: 'Message' })).toBeEnabled();
+    await expect(recipientPage.getByRole('textbox', { name: 'Message' })).toBeVisible();
+
+    const stage = senderPage.waitForResponse((response) => new URL(response.url()).pathname.endsWith(`/${id}/drafts`)
+      && response.request().method() === 'POST');
+    await senderPage.locator('input[type=file]').setInputFiles({ name: 'tiny.png', mimeType: 'image/png', buffer: image });
+    const draftResponse = await stage;
+    expect(draftResponse.status()).toBe(201);
+    expect((await draftResponse.json()).data.draft).not.toHaveProperty('url');
+    await senderPage.getByRole('button', { name: 'Send message' }).click();
+
+    const button = recipientPage.getByRole('button', { name: 'Download tiny.png' });
+    await expect(button).toBeVisible();
+    const downloadPromise = recipientPage.waitForEvent('download');
+    await button.click();
+    const download = await downloadPromise;
+    expect(download.suggestedFilename()).toBe('tiny.png');
+    expect(await readFile(await download.path())).toEqual(image);
+    expect(errors).toEqual([]);
+  } finally {
+    await Promise.all([first.close(), second.close()]);
   }
 });

@@ -19,7 +19,7 @@ import {
   removeReactionRequest,
   getMessagesAroundRequest,
 } from '../api/messageApi';
-import { uploadMediaRequest } from '../api/mediaApi';
+import { discardPrivateDraftRequest, uploadMediaRequest } from '../api/mediaApi';
 import { getConversationRequest } from '../api/conversationApi';
 
 const PAGE_SIZE = 50;
@@ -91,6 +91,7 @@ export function useChat(conversationId, jumpToMessageId = null, { online = true 
   const [pendingAttachments, setPendingAttachments] = useState([]);
 
   const activeSendRef = useRef(null);
+  const uploadTasks = useRef(new Map());
   const accountIdRef = useRef(currentUser?.id);
   accountIdRef.current = currentUser?.id;
 
@@ -399,18 +400,35 @@ export function useChat(conversationId, jumpToMessageId = null, { online = true 
     }
   }, [pagination.nextCursor, pagination.nextCursorId, loadingMore, addToast]);
 
+  useEffect(() => {
+    const tasks = uploadTasks.current;
+    setPendingAttachments([]);
+    return () => {
+      for (const task of tasks.values()) task.abort();
+      tasks.clear();
+    };
+  }, [conversationId, currentUser?.id]);
+
   const removePendingAttachment = useCallback((clientId) => {
+    uploadTasks.current.get(clientId)?.abort();
+    const draftId = pendingAttachments.find((item) => item.clientId === clientId)?.attachment?.draftId;
+    if (draftId) void discardPrivateDraftRequest(draftId).catch(() => {});
     setPendingAttachments((prev) => prev.filter((a) => a.clientId !== clientId));
-  }, []);
+  }, [pendingAttachments]);
 
   const uploadAttachment = useCallback(async (file) => {
     if (!online) {
       addToast({ message: 'Reconnect before attaching a file.', type: 'error' });
       return;
     }
+    const room = conversationIdRef.current;
+    if (!room) return;
     const clientId = `upload_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
+    const controller = new AbortController();
+    uploadTasks.current.set(clientId, controller);
     const newPending = {
       clientId,
+      conversationId: room,
       file,
       progress: 0,
       uploading: true,
@@ -426,8 +444,9 @@ export function useChat(conversationId, jumpToMessageId = null, { online = true 
         setPendingAttachments((prev) =>
           prev.map((a) => (a.clientId === clientId ? { ...a, progress: percentCompleted } : a))
         );
-      });
+      }, { conversationId: room, signal: controller.signal });
 
+      if (controller.signal.aborted) return;
       setPendingAttachments((prev) =>
         prev.map((a) =>
           a.clientId === clientId
@@ -436,14 +455,17 @@ export function useChat(conversationId, jumpToMessageId = null, { online = true 
         )
       );
     } catch (err) {
+      if (controller.signal.aborted) return;
       setPendingAttachments((prev) =>
         prev.map((a) =>
           a.clientId === clientId
-            ? { ...a, uploading: false, error: err.response?.data?.error?.message || 'Upload failed' }
+            ? { ...a, uploading: false, error: err.message || 'Upload failed' }
             : a
         )
       );
       addToast({ message: 'Attachment upload failed', type: 'error' });
+    } finally {
+      uploadTasks.current.delete(clientId);
     }
   }, [addToast, online]);
 
@@ -504,7 +526,7 @@ export function useChat(conversationId, jumpToMessageId = null, { online = true 
     if (!cid || !currentUser?.id || activeSendRef.current) return;
 
     const content = inputText.trim();
-    const ready = pendingAttachments.filter((item) => !item.uploading && item.attachment && !item.error);
+    const ready = pendingAttachments.filter((item) => item.conversationId === cid && !item.uploading && item.attachment && !item.error);
     if (!content && !ready.length) return;
     const idempotencyKey = globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`;
     const payload = { conversationId: cid, content, idempotencyKey, replyTo: replyingTo?.id || null, attachments: ready.map((item) => item.attachment) };

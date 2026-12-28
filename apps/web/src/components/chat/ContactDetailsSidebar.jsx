@@ -1,3 +1,5 @@
+import { isPrivateAttachmentPath } from '../../api/mediaApi.js';
+import { PrivateAttachmentDownload } from './PrivateAttachmentDownload.jsx';
 import { useEffect, useRef } from 'react';
 import { FileText, X } from 'lucide-react';
 import { Avatar } from '../ui/Avatar';
@@ -25,7 +27,7 @@ export function ContactDetailsSidebar({ recipient, conversation, onClose, messag
           {recipient?.bio && <p>{recipient.bio}</p>}
         </div>
         <h3>Shared files</h3>
-        {attachments.length ? <ul>{attachments.map((file, i) => <li key={file.id || `${file.url}:${i}`}><a href={file.url} target="_blank" rel="noreferrer"><FileText size={16} aria-hidden="true" /> {file.filename || 'Attachment'}</a></li>)}</ul> : <p className="vx-list-state">No shared files in the loaded messages.</p>}
+        {attachments.length ? <ul>{attachments.map((file, i) => <li key={file.id || `${file.url}:${i}`}>{isPrivateAttachmentPath(file.url) ? <PrivateAttachmentDownload attachment={file} /> : <a href={file.url} target="_blank" rel="noreferrer"><FileText size={16} aria-hidden="true" /> {file.filename || 'Attachment'}</a>}</li>)}</ul> : <p className="vx-list-state">No shared files in the loaded messages.</p>}
       </div>
     </dialog>
   );

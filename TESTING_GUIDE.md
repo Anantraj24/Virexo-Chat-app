@@ -37,3 +37,7 @@ Use installed Playwright Chromium, or set `VIREXO_CHROMIUM` to a compatible loca
 In an already-open conversation, switch the browser offline and send text. The sender should show **Queued on this device**, and the receiver should not see the message yet. Bring the sender online with that room open to replay it. The reconnect suite also checks a lost response after the server accepted the message: the next request reuses the original send key and history contains one message. This does not make the full site launch offline or support offline attachments.
 
 The reconnect suite also closes a Chromium process using an isolated temporary browser profile and then opens that same profile again. With the browser back online, open the original room and confirm the stored text is delivered once. This proves persistence through an orderly browser restart, not crash recovery or accessing the app without its server.
+
+### Private local attachments
+
+For a disposable PostgreSQL test setup, enable `PRIVATE_MEDIA_LOCAL_ENABLED=true` on the API and `VITE_PRIVATE_MEDIA_LOCAL=true` for the web development server. Run the private attachment case in `playwright.reconnect.config.js`. The sender selects a synthetic file, the recipient uses the in-chat download button, and Playwright checks the returned bytes and filename. The frontend does not fall back to public upload when private mode is selected. Leave both opt-ins off in production.
