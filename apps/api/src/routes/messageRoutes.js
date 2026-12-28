@@ -1,4 +1,5 @@
 import express from 'express';
+import { getCommunityThread } from '../controllers/threadController.js';
 import { getSavedMessages, removeSavedMessage, requireSavedMessages, saveMessage } from '../controllers/savedMessagesController.js';
 import {
   createMessage,
@@ -41,6 +42,7 @@ router.delete('/:id/save', requireSavedMessages, removeSavedMessage);
 router.post('/', authLimiter, createMessageRules, createMessage);
 
 router.get('/conversation/:conversationId', getMessageHistoryRules, getMessageHistory);
+router.get('/conversation/:conversationId/threads/:messageId', getCommunityThread);
 router.get('/conversation/:conversationId/around/:messageId', getMessagesAroundRules, getMessagesAround);
 router.post('/conversation/:conversationId/read', markReadRules, markConversationRead);
 

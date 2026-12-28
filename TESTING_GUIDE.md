@@ -131,3 +131,5 @@ For private communities, expand **Invitations for [community]** as the owner and
 To verify community moderation with the optional community flags enabled, open **Members of [community]** as owner. Confirm a ban for a synthetic member currently reading a channel. Their browser should leave the channel immediately; their other chats should remain. The owner can open **Banned accounts** and lift a ban, but the user must still rejoin the community and the channel. The focused Chromium test is `e2e/community-moderation.spec.js` in the reconnect config.
 
 For Firebase hosting, use the [public hosting checklist](docs/hosting-release.md). Export the confirmed public API origin and run `npm run build:hosting` to preflight and build without publishing. Local tests and local builds can continue to use a loopback API.
+
+For channel threads, use a disposable local database, enable the community flags, join a channel, and select **View thread** from a message's action menu. **Reply in chat** sets the original message as the reply target. The thread only includes direct replies: there is no automatic nesting. Run `e2e/community-threads.spec.js` with the reconnect config.

@@ -411,3 +411,11 @@ A signed-in user can create a private or public space. Private entries are absen
 
 - Read-only public observations: Firebase homepage returned HTTP 200 and its published client bundled the localhost URL for both REST and Socket.IO. The documented Render API returned HTTP 404 for liveness and readiness. No public sign-in, deployment, provider activation or migration was attempted.
 - Local gate tests reject missing, loopback, unauthenticated origin-policy, missing or unready service configurations. The Firebase hook only checks and builds before any deliberate hosting deploy. See docs/hosting-release.md for staging confirmation.
+
+## Channel thread view
+
+- Passed 18 focused PostgreSQL API tests, including same-channel membership, pagination through identical timestamps, direct-vs-nested replies, and redaction of deleted content. Prisma reported no schema drift and pre-existing synthetic attachment bytes were unchanged.
+- A real Chromium browser opened a channel thread, showed the direct reply but not another root or nested reply, sent a new reply through the normal composer, reopened the thread and found the stored result. The first browser run rejected an invalid test username during fixture creation; the username was corrected and the full flow was rerun without dropping assertions.
+- Lint and the community-enabled Vite build passed. The thread view uses explicit refresh, not a separate realtime subscription. No production migration or release was performed.
+
+- On the exact hosting-guard base, integrated local regression passed 261 API tests (one optional Redis skip), 94 web tests, 14 default Chromium cases, lint and Vite build. The previous hosting guard commit 5113049c601702a4f61e05fd1f52169c2bd6a6d9 passed [hosted CI](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52376429968).

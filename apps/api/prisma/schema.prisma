@@ -220,6 +220,7 @@ model Message {
   reports     Report[]
 
   @@unique([conversationId, senderId, idempotencyKey], map: "message_send_key_unique")
+  @@index([conversationId, replyToId, createdAt, id])
   @@index([conversationId, createdAt(sort: Desc)])
   @@index([senderId, createdAt(sort: Desc)])
   @@index([isPinned, createdAt(sort: Desc)])

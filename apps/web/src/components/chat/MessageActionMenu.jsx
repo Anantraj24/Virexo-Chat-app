@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect } from 'react';
 import { Bookmark, Edit2, Trash2, Reply, Forward, Pin, PinOff, Smile, XCircle, MoreVertical } from 'lucide-react';
 
-export function MessageActionMenu({ message, currentUser, onEdit, onDelete, onDeleteForEveryone, onReply, onPin, onUnpin, onReaction, onForward, onReport, onSave }) {
+export function MessageActionMenu({ message, currentUser, onEdit, onDelete, onDeleteForEveryone, onReply, onPin, onUnpin, onReaction, onForward, onReport, onSave, onThread }) {
   const [isOpen, setIsOpen] = useState(false);
   const [showReactions, setShowReactions] = useState(false);
   const menuRef = useRef(null);
@@ -68,6 +68,9 @@ export function MessageActionMenu({ message, currentUser, onEdit, onDelete, onDe
               <span>Reply</span>
             </button>
           )}
+
+          {onThread && <button type="button" className="w-full px-3.5 py-2 text-left text-xs text-zinc-300 hover:bg-zinc-800 hover:text-white"
+            onClick={() => { onThread(); setIsOpen(false); }}>View thread</button>}
 
           {onSave && !message.isDeleted && (
             <button type="button" className="flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-slate-100 dark:hover:bg-slate-700"

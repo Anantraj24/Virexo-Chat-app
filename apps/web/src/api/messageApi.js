@@ -55,3 +55,7 @@ export const removeSavedMessageRequest = (messageId) =>
 
 export const getSavedMessagesRequest = (page, signal) =>
   apiClient.get(`${MSG_BASE}/saved`, { params: page ?? undefined, signal });
+
+export const getCommunityThreadRequest = (conversationId, messageId, cursor, signal) =>
+  apiClient.get(`${MSG_BASE}/conversation/${encodeURIComponent(conversationId)}/threads/${encodeURIComponent(messageId)}`,
+    { params: cursor ?? {}, signal });

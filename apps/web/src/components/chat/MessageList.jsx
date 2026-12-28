@@ -104,6 +104,7 @@ const MessageItem = memo(({
   onDelete,
   onDeleteForEveryone,
   onReply,
+  onThread,
   onPin,
   onUnpin,
   onReaction,
@@ -214,6 +215,7 @@ const MessageItem = memo(({
             onDelete={() => onDelete?.(message.id)}
             onDeleteForEveryone={() => onDeleteForEveryone?.(message.id)}
             onReply={() => onReply?.(message)}
+            onThread={onThread && (() => onThread(message))}
             onPin={() => onPin?.(message.id)}
             onUnpin={() => onUnpin?.(message.id)}
             onReaction={(emoji) => onReaction?.(message.id, emoji)}
@@ -247,6 +249,7 @@ export function MessageList({
   onDelete,
   onDeleteForEveryone,
   onReply,
+  onThread,
   onPin,
   onUnpin,
   onReaction,
@@ -345,6 +348,7 @@ export function MessageList({
               onDelete={onDelete}
               onDeleteForEveryone={onDeleteForEveryone}
               onReply={onReply}
+              onThread={onThread}
               onPin={onPin}
               onUnpin={onUnpin}
               onReaction={onReaction}

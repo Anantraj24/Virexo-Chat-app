@@ -1,4 +1,5 @@
 import { canPostInConversation } from '@virexo/shared';
+import { ThreadDialog } from './chat/ThreadDialog.jsx';
 import { SavedMessagesDialog } from './chat/SavedMessagesDialog';
 import { saveMessageRequest } from '../api/messageApi';
 import { useChat } from '../hooks/useChat';
@@ -20,6 +21,7 @@ export function ChatLayout() {
   const [searchParams] = useSearchParams();
   const jumpTo = searchParams.get('jumpTo');
   const [reportTarget, setReportTarget] = useState(null);
+  const [threadRoot, setThreadRoot] = useState(null);
   const [detailsOpen, setDetailsOpen] = useState(false);
   
   const [savedAccount, setSavedAccount] = useState(null);
@@ -62,10 +64,14 @@ export function ChatLayout() {
   const memberRole = chat.conversation?.members?.find((member) =>
     (member.user?.id ?? member.userId?.id ?? member.userId) === chat.currentUser?.id)?.role;
   const restricted = chat.conversation?.announcementOnly === true && !canPostInConversation(chat.conversation, memberRole);
+  const threads = import.meta.env.VITE_COMMUNITIES_ENABLED === 'true' && Boolean(chat.conversation?.communityId) && online !== false;
   const recipient = peer && { ...peer, status: snapshot?.status, lastSeen: snapshot?.lastSeen };
 
   return (
     <div className="vx-chat">
+      {threads && threadRoot && <ThreadDialog key={threadRoot} conversationId={id} messageId={threadRoot}
+        onClose={() => setThreadRoot(null)}
+        onReply={restricted ? undefined : (message) => { chat.setReplyingTo(message); setThreadRoot(null); }} />}
       {/* Center Chat Timeline Column */}
       <div className="vx-chat-flow">
         <ChatHeader
@@ -111,6 +117,7 @@ export function ChatLayout() {
           onDelete={chat.handleDeleteMessage}
           onDeleteForEveryone={chat.handleDeleteForEveryone}
           onReply={(msg) => chat.setReplyingTo(msg)}
+          onThread={threads ? (msg) => setThreadRoot(msg.id) : undefined}
           onPin={chat.handlePinMessage}
           onUnpin={chat.handleUnpinMessage}
           onReaction={chat.handleAddReaction}
