@@ -133,3 +133,5 @@ To verify community moderation with the optional community flags enabled, open *
 For Firebase hosting, use the [public hosting checklist](docs/hosting-release.md). Export the confirmed public API origin and run `npm run build:hosting` to preflight and build without publishing. Local tests and local builds can continue to use a loopback API.
 
 For channel threads, use a disposable local database, enable the community flags, join a channel, and select **View thread** from a message's action menu. **Reply in chat** sets the original message as the reply target. The thread only includes direct replies: there is no automatic nesting. Run `e2e/community-threads.spec.js` with the reconnect config.
+
+The [push staging notes](docs/push-staging.md) explain the optional Android installation registry. `npm run verify:android-transport` tests it against the disposable API with a generated test key, without live Firebase credentials, an SDK or a device.

@@ -1,0 +1,44 @@
+const installationPattern = /^[A-Za-z0-9_-]{20,128}$/;
+export const validInstallationId = (id) => typeof id === 'string' && installationPattern.test(id);
+
+export function createFcmTransport({
+  projectId, getAccessToken, fetcher = globalThis.fetch, timeout = (ms) => globalThis.AbortSignal.timeout(ms),
+}) {
+  if (typeof projectId !== 'string' || !/^[a-z][a-z0-9-]{4,28}[a-z0-9]$/.test(projectId) || typeof getAccessToken !== 'function') {
+    throw new Error('FCM requires a configured project and credential provider.');
+  }
+  const endpoint = `https://fcm.googleapis.com/v1/projects/${projectId}/messages:send`;
+  return {
+    async sendWake(installationId) {
+      if (!validInstallationId(installationId)) return { status: 'invalid_installation' };
+      try {
+        const bearer = await getAccessToken();
+        if (typeof bearer !== 'string' || !bearer || /[\r\n]/.test(bearer)) return { status: 'credentials_unavailable' };
+        const response = await fetcher(endpoint, {
+          method: 'POST',
+          redirect: 'error',
+          headers: { Authorization: `Bearer ${bearer}`, 'Content-Type': 'application/json' },
+          signal: timeout(8_000),
+          body: JSON.stringify({
+            message: {
+              fid: installationId,
+              data: { kind: 'sync_messages' },
+              notification: { title: 'Virexo', body: 'You have a chat update.' },
+              android: { ttl: '60s', collapse_key: 'chat_updates' },
+            },
+          }),
+        });
+        let body;
+        try { body = await response.json(); } catch { body = null; }
+        if (response.ok) return { status: typeof body?.name === 'string' && body.name ? 'accepted' : 'retryable' };
+        if (response.status === 404 && Array.isArray(body?.error?.details) &&
+            body.error.details.some((entry) => entry?.['@type'] === 'type.googleapis.com/google.firebase.fcm.v1.FcmError' && entry?.errorCode === 'UNREGISTERED')) {
+          return { status: 'unregistered' };
+        }
+        if (response.status === 401 || response.status === 403) return { status: 'credentials_unavailable' };
+        if (response.status === 408 || response.status === 429 || response.status >= 500) return { status: 'retryable' };
+        return { status: 'rejected' };
+      } catch { return { status: 'retryable' }; }
+    },
+  };
+}

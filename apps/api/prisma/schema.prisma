@@ -8,6 +8,7 @@ datasource db {
 
 model User {
   communitySpaces CommunitySpaceMember[]
+  pushDevices PushDevice[]
   communityBans CommunityBan[]
   communityInvitesIssued CommunityInvite[] @relation("CommunityInviteIssuer")
   communityInvitesReceived CommunityInvite[] @relation("CommunityInviteRecipient")
@@ -469,4 +470,17 @@ model CommunityBan {
 
   @@id([communityId, userId])
   @@index([userId])
+}
+
+model PushDevice {
+  id String @id @default(cuid())
+  userId String
+  familyId String
+  identifierHash String @unique
+  sealedIdentifier Bytes
+  updatedAt DateTime @updatedAt
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, familyId])
+  @@index([updatedAt])
 }

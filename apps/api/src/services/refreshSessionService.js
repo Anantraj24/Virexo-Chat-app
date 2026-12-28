@@ -1,4 +1,5 @@
 import prisma from '../config/prisma.js';
+import { env } from '../config/env.js';
 import { generateRefreshTokenUntil, hashToken } from '../utils/token.js';
 
 export async function withAccountSessionLock(userId, operation) {
@@ -48,19 +49,19 @@ export async function rotateRefreshSession({ userId, familyId, exp }, rawToken) 
     const family = { userId, familyId };
 
     if (user.accountStatus === 'suspended') {
-      await tx.refreshToken.deleteMany({ where: family });
+      await clearRevokedSessions(tx, family);
       return { error: 'ACCOUNT_SUSPENDED' };
     }
 
     const existing = await tx.refreshToken.findFirst({ where: { ...family, hash } });
     if (!existing) {
-      await tx.refreshToken.deleteMany({ where: family });
+      await clearRevokedSessions(tx, family);
       return { error: 'TOKEN_REUSE_DETECTED' };
     }
 
     const expirySeconds = Math.min(exp, Math.floor(existing.expiresAt.getTime() / 1000));
     if (expirySeconds <= Math.floor(Date.now() / 1000)) {
-      await tx.refreshToken.deleteMany({ where: family });
+      await clearRevokedSessions(tx, family);
       return { error: 'INVALID_REFRESH_TOKEN' };
     }
 
@@ -75,9 +76,15 @@ export async function rotateRefreshSession({ userId, familyId, exp }, rawToken) 
   });
 }
 
+async function clearRevokedSessions(tx, where) {
+  const result = await tx.refreshToken.deleteMany({ where });
+  if (env.PUSH_DEVICE_REGISTRATION_ENABLED) await tx.pushDevice.deleteMany({ where });
+  return result;
+}
+
 export function revokeRefreshSessions(userId, familyId) {
   return withAccountSessionLock(userId, (tx) =>
-    tx.refreshToken.deleteMany({ where: { userId, ...(familyId ? { familyId } : {}) } })
+    clearRevokedSessions(tx, { userId, ...(familyId ? { familyId } : {}) })
   );
 }
 
@@ -88,7 +95,7 @@ export function updatePasswordAndRevokeSessions({ userId, resetHash, passwordHas
       data: { passwordHash, passwordResetToken: null, passwordResetExpires: null },
     });
     if (updated.count !== 1) return false;
-    await tx.refreshToken.deleteMany({ where: { userId } });
+    await clearRevokedSessions(tx, { userId });
     return true;
   });
 }

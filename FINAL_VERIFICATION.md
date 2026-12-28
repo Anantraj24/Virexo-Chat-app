@@ -419,3 +419,10 @@ A signed-in user can create a private or public space. Private entries are absen
 - Lint and the community-enabled Vite build passed. The thread view uses explicit refresh, not a separate realtime subscription. No production migration or release was performed.
 
 - On the exact hosting-guard base, integrated local regression passed 261 API tests (one optional Redis skip), 94 web tests, 14 default Chromium cases, lint and Vite build. The previous hosting guard commit 5113049c601702a4f61e05fd1f52169c2bd6a6d9 passed [hosted CI](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52376429968).
+
+## Push installation registration
+
+- Passed 45 PostgreSQL API and transport-contract tests, including concurrent registration, isolation across accounts and logins, encryption scope, leaf-session logout, malformed/disabled config and the synthetic FCM contract. Migration diff matched and old synthetic private attachment bytes were preserved.
+- The Kotlin verification passed with a real local API: upload a synthetic installation identifier, read just the registration state, explicitly revoke it and confirm absence. Unit checks exercise the FCM request shape without reaching Google or producing notifications.
+- The initial API run exposed misconfigured push/relay returning generic 500s; explicit safe 503 contracts were added and the suites passed without weakening assertions. Default-off flags stay off outside the guarded test runner.
+- No live Firebase project, credentials, delivery worker, installable APK, Android permission or real notification was verified. See docs/push-staging.md.

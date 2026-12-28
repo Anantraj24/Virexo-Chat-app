@@ -152,3 +152,16 @@ it('bounds relay configuration reads per account without throttling the other pa
     await as(callee, 'get', `/${call.id}/ice`).expect(200);
   } finally { env.isTest = testing; }
 });
+
+it('reports a misconfigured relay as a safe unavailable result', async () => {
+  const { caller, callee, room } = await pair();
+  const { call } = (await start(caller, room).expect(201)).body.data;
+  await act(callee, call.id, 'accept').expect(200);
+  const saved = [env.CALL_TURN_URLS, env.CALL_TURN_SECRET];
+  env.CALL_TURN_URLS = 'turns:fixture-relay.example.test';
+  env.CALL_TURN_SECRET = '';
+  try {
+    const response = await as(caller, 'get', `/${call.id}/ice`).expect(503);
+    expect(response.body.error.code).toBe('CALL_RELAY_UNAVAILABLE');
+  } finally { [env.CALL_TURN_URLS, env.CALL_TURN_SECRET] = saved; }
+});

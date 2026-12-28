@@ -31,6 +31,13 @@ class LocalBackendTest {
         assertEquals(replayed, api.sendQueuedText(queued))
         assertEquals(1, api.recentMessages(roomId).count { it.content == queued.text && it.id == replayed })
         assertTrue(api.recentMessages(roomId).none { it.content == wrong.text })
+        if (System.getenv("VIREXO_ANDROID_TEST_PUSH") == "true") {
+            assertEquals(false, api.androidInstallationRegistered())
+            assertTrue(api.registerAndroidInstallation("SyntheticVirexoFid${java.util.UUID.randomUUID().toString().replace("-", "")}"))
+            assertTrue(api.androidInstallationRegistered())
+            api.revokeAndroidInstallation()
+            assertEquals(false, api.androidInstallationRegistered())
+        }
         api.logout()
     }
 }

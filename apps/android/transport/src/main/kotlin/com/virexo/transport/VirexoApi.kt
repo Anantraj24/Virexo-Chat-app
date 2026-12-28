@@ -67,6 +67,23 @@ class VirexoApi(baseUrl: String, allowLocalHttp: Boolean = false) {
             }
         }
 
+    /** Call only after the user opts in; FCM permission and installation discovery belong to the app. */
+    fun registerAndroidInstallation(installationId: String): Boolean {
+        require(installationId.matches(Regex("[a-zA-Z0-9_-]{20,128}")))
+        return readRegistration(authenticated("PUT", "/push/devices/current", buildJsonObject {
+            put("installationId", installationId)
+        }))
+    }
+
+    fun androidInstallationRegistered(): Boolean = readRegistration(authenticated("GET", "/push/devices/current"))
+
+    fun revokeAndroidInstallation() {
+        authenticated("DELETE", "/push/devices/current")
+    }
+
+    private fun readRegistration(data: JsonObject): Boolean =
+        (data["registered"] as? JsonPrimitive)?.booleanOrNull ?: throw ApiFailure(0, "INVALID_RESPONSE")
+
     /** Generate the send key once per draft; pass the same key explicitly when retrying it. */
     fun sendText(chatId: String, text: String, sendKey: String): String =
         postText(chatId, text, sendKey, null)
@@ -153,7 +170,8 @@ class VirexoApi(baseUrl: String, allowLocalHttp: Boolean = false) {
             }.orEmpty()
             val body = runCatching { Json.parseToJsonElement(content).jsonObject }.getOrNull()
             if (!success) throw ApiFailure(status, (body?.get("error") as? JsonObject)?.string("code") ?: "REQUEST_FAILED")
-            val data = body?.get("data") as? JsonObject ?: throw ApiFailure(status, "INVALID_RESPONSE")
+            val data = if (status == 204) JsonObject(emptyMap()) else
+                (body?.get("data") as? JsonObject ?: throw ApiFailure(status, "INVALID_RESPONSE"))
             val cookie = conn.headerFields.entries.firstOrNull { it.key.equals("Set-Cookie", ignoreCase = true) }
                 ?.value?.map { it.substringBefore(';') }?.firstOrNull { it.startsWith("refreshToken=") && it.length > 13 }
             return Result(data, cookie)

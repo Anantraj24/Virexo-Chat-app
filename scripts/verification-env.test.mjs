@@ -22,6 +22,7 @@ test('uses only local providers without mutating the caller environment', () => 
     GOOGLE_SIGN_IN_ENABLED: 'true', GOOGLE_CLIENT_ID: 'synthetic-placeholder',
     DIRECT_CALLS_ENABLED: 'true', VITE_DIRECT_CALLS_ENABLED: 'true',
     CALL_TURN_URLS: 'turns:relay.example.test:5349', CALL_TURN_SECRET: 'synthetic-placeholder',
+    PUSH_DEVICE_REGISTRATION_ENABLED: 'true', PUSH_REGISTRY_KEY: 'synthetic-placeholder',
     PRIVATE_MEDIA_CLOUD_ENABLED: 'true', CLOUDINARY_URL: 'synthetic-placeholder',
     CLOUDINARY_CLOUD_NAME: 'synthetic-placeholder', CLOUDINARY_API_SECRET: 'synthetic-placeholder',
     REDIS_URL: 'rediss://redis.example.test', SOCKET_REDIS_URL: 'rediss://redis.example.test',
@@ -36,8 +37,9 @@ test('uses only local providers without mutating the caller environment', () => 
   assert.equal(env.PRIVATE_MEDIA_CLOUD_ENABLED, 'false');
   assert.equal(env.DIRECT_CALLS_ENABLED, 'false');
   assert.equal(env.VITE_DIRECT_CALLS_ENABLED, 'false');
+  assert.equal(env.PUSH_DEVICE_REGISTRATION_ENABLED, 'false');
   for (const key of [
-    'CALL_TURN_URLS', 'CALL_TURN_SECRET', 'BREVO_API_KEY', 'GOOGLE_CLIENT_ID', 'CLOUDINARY_URL', 'CLOUDINARY_CLOUD_NAME',
+    'CALL_TURN_URLS', 'CALL_TURN_SECRET', 'PUSH_REGISTRY_KEY', 'BREVO_API_KEY', 'GOOGLE_CLIENT_ID', 'CLOUDINARY_URL', 'CLOUDINARY_CLOUD_NAME',
     'CLOUDINARY_API_SECRET', 'REDIS_URL', 'SOCKET_REDIS_URL', 'JWT_ACCESS_SECRET', 'JWT_REFRESH_SECRET',
   ]) assert.equal(env[key], '');
   assert.equal(new URL(env.VITE_API_URL).hostname, '127.0.0.1');

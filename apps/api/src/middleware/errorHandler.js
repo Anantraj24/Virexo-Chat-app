@@ -25,6 +25,12 @@ function classify(err) {
   if (err instanceof AppError && err.code === 'PRIVATE_STORAGE_UNAVAILABLE') {
     return { status: 503, code: err.code, message: 'Private storage is temporarily unavailable.' };
   }
+  if (err instanceof AppError && err.code === 'PUSH_CONFIG_REQUIRED') {
+    return { status: 503, code: err.code, message: 'Device registration is temporarily unavailable.' };
+  }
+  if (err instanceof AppError && err.code === 'CALL_RELAY_UNAVAILABLE') {
+    return { status: 503, code: err.code, message: 'Call relay is temporarily unavailable.' };
+  }
   const bodyError = bodyErrors.get(err?.type);
   if (bodyError) return bodyError;
 
