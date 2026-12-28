@@ -18,6 +18,8 @@ export const env = {
   JWT_ACCESS_SECRET: process.env.JWT_ACCESS_SECRET || 'development_access_token_secret_32chars_min',
   JWT_REFRESH_SECRET: process.env.JWT_REFRESH_SECRET || 'development_refresh_token_secret_32chars_min',
   EMAIL_PROVIDER: process.env.EMAIL_PROVIDER || 'console',
+  EMAIL_OTP_ENABLED: process.env.EMAIL_OTP_ENABLED === 'true',
+  EMAIL_OTP_SECRET: process.env.EMAIL_OTP_SECRET || '',
   BREVO_API_KEY: process.env.BREVO_API_KEY || '',
   EMAIL_FROM_NAME: process.env.EMAIL_FROM_NAME || 'Virexo',
   EMAIL_FROM_ADDRESS: process.env.EMAIL_FROM_ADDRESS || 'noreply@virexo.app',

@@ -82,3 +82,12 @@ export const resetPasswordRules = [
   handleValidationErrors,
 ];
 
+
+const emailLoginField = () => body('email').isString().bail().trim().isEmail().bail().toLowerCase();
+
+export const requestEmailLoginRules = [emailLoginField(), handleValidationErrors];
+export const completeEmailLoginRules = [
+  emailLoginField(),
+  body('code').isString().bail().isLength({ min: 6, max: 6 }).matches(/^[0-9]{6}$/),
+  handleValidationErrors,
+];

@@ -17,3 +17,4 @@
 - Keep refresh sessions within their original lifetime and serialize sign-in, revocation, and password-reset session writes for each account.
 - Add a private login-session list and individual refresh revocation under web Privacy & Security.
 - Bind new access credentials to their refresh family and disconnect the selected login’s active sockets on explicit revocation.
+- Add an opt-in email-code login API for existing verified accounts, with protected short-lived codes and single-use checks.

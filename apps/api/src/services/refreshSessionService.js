@@ -1,13 +1,27 @@
 import prisma from '../config/prisma.js';
 import { generateRefreshTokenUntil, hashToken } from '../utils/token.js';
 
-async function withAccountSessionLock(userId, operation) {
+export async function withAccountSessionLock(userId, operation) {
   return prisma.$transaction(async (tx) => {
     // All rotation and logout operations for one account serialize on its existing user row.
     const users = await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${userId} FOR UPDATE`;
     if (users.length === 0) return null;
     return operation(tx);
   }, { isolationLevel: 'ReadCommitted' });
+}
+
+export async function storeRefreshSession(tx, userId, { token, familyId, expiresAt }) {
+  await tx.refreshToken.deleteMany({ where: { userId, expiresAt: { lte: new Date() } } });
+  const overflow = await tx.refreshToken.findMany({
+    where: { userId },
+    select: { id: true },
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    skip: 9,
+  });
+  if (overflow.length) {
+    await tx.refreshToken.deleteMany({ where: { userId, id: { in: overflow.map(({ id }) => id) } } });
+  }
+  await tx.refreshToken.create({ data: { userId, familyId, hash: hashToken(token), expiresAt } });
 }
 
 export function createAuthenticatedRefreshSession(userId, expectedPasswordHash, { token, familyId, expiresAt }) {
@@ -19,17 +33,7 @@ export function createAuthenticatedRefreshSession(userId, expectedPasswordHash, 
     // Password verification happened before the lock; a reset may have changed the account.
     if (user.accountStatus === 'suspended' || user.passwordHash !== expectedPasswordHash) return false;
 
-    await tx.refreshToken.deleteMany({ where: { userId, expiresAt: { lte: new Date() } } });
-    const overflow = await tx.refreshToken.findMany({
-      where: { userId },
-      select: { id: true },
-      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-      skip: 9,
-    });
-    if (overflow.length) {
-      await tx.refreshToken.deleteMany({ where: { userId, id: { in: overflow.map(({ id }) => id) } } });
-    }
-    await tx.refreshToken.create({ data: { userId, familyId, hash: hashToken(token), expiresAt } });
+    await storeRefreshSession(tx, userId, { token, familyId, expiresAt });
     return true;
   });
 }

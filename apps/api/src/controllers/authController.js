@@ -9,8 +9,10 @@ import {
   verifyRefreshToken,
 } from '../utils/token.js';
 import { BadRequestError, NotFoundError, UnauthorizedError } from '../utils/errors.js';
-import { createApiResponse } from '@virexo/shared';
+import { createApiErrorResponse, createApiResponse } from '@virexo/shared';
 import { env } from '../config/env.js';
+import { logger } from '../utils/logger.js';
+import { deliverEmailLoginCode, emailLoginAvailable, issueEmailLoginCode, verifyEmailLoginCode } from '../services/emailLoginService.js';
 import { disconnectRevokedSession } from '../socket/socketServer.js';
 import { sendVerificationEmail, sendPasswordResetEmail } from '../services/emailService.js';
 import { createAuthenticatedRefreshSession, listRefreshSessions, rotateRefreshSession, revokeRefreshSessions, updatePasswordAndRevokeSessions } from '../services/refreshSessionService.js';
@@ -171,6 +173,47 @@ export async function login(req, res, next) {
         accessToken,
       })
     );
+  } catch (error) {
+    next(error);
+  }
+}
+
+export function requireEmailLogin(req, res, next) {
+  res.setHeader('Cache-Control', 'no-store');
+  if (emailLoginAvailable()) return next();
+  return res.status(503).json(createApiErrorResponse({
+    code: 'EMAIL_LOGIN_UNAVAILABLE',
+    message: 'Email-code sign-in is unavailable. You can still sign in with your password.',
+    requestId: req.id,
+  }));
+}
+
+export async function requestEmailLoginCode(req, res, next) {
+  try {
+    const delivery = await issueEmailLoginCode(req.body.email);
+    res.status(202).json(createApiResponse(true, {
+      message: 'If this account supports email-code sign-in, a code will be sent.',
+    }));
+    if (delivery) {
+      void deliverEmailLoginCode(delivery).catch(() => {
+        logger.warn('Email login code delivery failed');
+      });
+    }
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function completeEmailLogin(req, res, next) {
+  try {
+    const session = await verifyEmailLoginCode(req.body.email, req.body.code);
+    if (!session) throw new UnauthorizedError('Sign-in code is invalid or expired', 'INVALID_EMAIL_CODE');
+    setRefreshTokenCookie(res, session.token, Math.max(0, session.expiresAt.getTime() - Date.now()));
+    const { id, username, email, avatarUrl, displayName, role } = session.user;
+    res.status(200).json(createApiResponse(true, {
+      user: { id, username, email, avatarUrl, displayName, role },
+      accessToken: generateAccessToken(session.user, session.familyId),
+    }));
   } catch (error) {
     next(error);
   }

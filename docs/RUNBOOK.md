@@ -33,3 +33,7 @@ When the optional transport is unavailable, socket handshakes are refused and ex
 To run the isolated fanout test, prepare the disposable loopback `virexo_test` PostgreSQL database with the tracked migrations, set `NODE_ENV=test` and `VIREXO_REDIS_TEST_BIN` to a local Redis server executable, then run `npm run test -w apps/api -- src/__tests__/redisFanout.test.js`. The test starts and stops its own Redis process. On hosts with no test executable configured, Vitest explicitly skips the scenario.
 
 The web app polls only the active direct conversation’s presence snapshot, every 15 seconds, without reloading messages. Unauthorized conversations cannot read the snapshot. A hidden or unavailable online status is returned as null and displayed without an Online label. Distributed last-seen timestamps and group presence are not provided by this flow. No production settings were changed.
+
+## Email-code sign-in rollout (not enabled)
+
+Keep `EMAIL_OTP_ENABLED=false` until the additive email-login challenge migration has been rehearsed on a copy and an authorized operator has verified a configured Brevo sender. The feature needs a dedicated random `EMAIL_OTP_SECRET` (at least 32 characters; do not reuse a JWT signing secret), `EMAIL_PROVIDER=brevo`, a valid provider key and a verified from address. Store secrets only in the deployment secret settings. Do not send codes through the console adapter. Disabling the feature leaves existing password login and refresh untouched. Local automated tests use an isolated synthetic mailbox; they do not contact the provider.

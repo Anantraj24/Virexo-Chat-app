@@ -84,3 +84,9 @@
 - In a two-process Redis Socket.IO test, revocation sent on one API disconnected the selected socket on the other. The other login stayed connected and could still call the API. Revoked credentials could not initiate a new socket connection.
 - Cross-server socket disconnection remains best effort when the transport is unavailable; HTTP and socket authentication still verify the stored family. Existing unbound credentials retain their original expiry and previously connected unbound sockets are not targeted. No production configuration, schema or third-party login providers changed.
 - Repository lint, Prisma Client generation, and all 50 targeted API and Socket.IO tests passed, including the real disposable Redis/PostgreSQL cross-node test. There were no frontend code changes or physical-device tests in this checkpoint.
+
+## Email-code sign-in checkpoint
+
+- Applied the additive migration to a fresh disposable PostgreSQL database and to a disposable copy of the previous schema. Both matched the current Prisma schema without drift. The previous-schema run preserved its existing synthetic user record.
+- Six synthetic mailbox tests verified disabled-provider behavior, a generic response for existing and unknown addresses, cooldown, expiration, the five-attempt limit, only one successful concurrent redemption, and invalidation after a password change. A successful redemption created a working access and refresh session.
+- Repository lint, Prisma generation and all 49 targeted API tests passed, including the existing password and reset regressions. No live sender was activated or used, no production migration was run, and the feature is still disabled by default. Email-code UI and live delivery remain unverified.

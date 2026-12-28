@@ -44,6 +44,7 @@ model User {
   createdReports          Report[]             @relation("Reporter")
   receivedReports         Report[]             @relation("ReportedUser")
   adminLogs               AdminAuditLog[]
+  emailLoginChallenge       EmailLoginChallenge?
 }
 
 model RefreshToken {
@@ -231,4 +232,16 @@ model AdminAuditLog {
   createdAt  DateTime @default(now())
 
   admin User @relation(fields: [adminId], references: [id], onDelete: Cascade)
+}
+
+
+model EmailLoginChallenge {
+  userId     String    @id
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  nonce      String
+  codeDigest String
+  issuedAt   DateTime
+  expiresAt  DateTime
+  attempts   Int       @default(0)
+  consumedAt DateTime?
 }

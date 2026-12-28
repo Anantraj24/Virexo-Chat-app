@@ -2,6 +2,9 @@ import express from 'express';
 import {
   signup,
   login,
+  requireEmailLogin,
+  requestEmailLoginCode,
+  completeEmailLogin,
   refresh,
   logout,
   logoutAll,
@@ -16,6 +19,8 @@ import {
 import {
   signupRules,
   loginRules,
+  requestEmailLoginRules,
+  completeEmailLoginRules,
   verifyEmailRules,
   forgotPasswordRules,
   resetPasswordRules,
@@ -27,6 +32,8 @@ const router = express.Router();
 
 router.post('/signup', authLimiter, signupRules, signup);
 router.post('/login', authLimiter, loginRules, login);
+router.post('/email-code/request', requireEmailLogin, authLimiter, requestEmailLoginRules, requestEmailLoginCode);
+router.post('/email-code/verify', requireEmailLogin, authLimiter, completeEmailLoginRules, completeEmailLogin);
 router.post('/refresh', authLimiter, refresh);
 router.post('/logout', logout);
 router.post('/logout-all', authenticate, logoutAll);
