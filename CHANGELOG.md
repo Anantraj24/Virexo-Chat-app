@@ -18,3 +18,4 @@
 - Add a private login-session list and individual refresh revocation under web Privacy & Security.
 - Bind new access credentials to their refresh family and disconnect the selected login’s active sockets on explicit revocation.
 - Add an opt-in email-code login API for existing verified accounts, with protected short-lived codes and single-use checks.
+- Offer email-code sign-in on web only when the API enables it; keep password sign-in available.

@@ -90,3 +90,9 @@
 - Applied the additive migration to a fresh disposable PostgreSQL database and to a disposable copy of the previous schema. Both matched the current Prisma schema without drift. The previous-schema run preserved its existing synthetic user record.
 - Six synthetic mailbox tests verified disabled-provider behavior, a generic response for existing and unknown addresses, cooldown, expiration, the five-attempt limit, only one successful concurrent redemption, and invalidation after a password change. A successful redemption created a working access and refresh session.
 - Repository lint, Prisma generation and all 49 targeted API tests passed, including the existing password and reset regressions. No live sender was activated or used, no production migration was run, and the feature is still disabled by default. Email-code UI and live delivery remain unverified.
+
+## Web email-code sign-in checkpoint
+
+- Capability is returned without configuration or cached responses; older or unreachable APIs leave the normal password form available. A rejected code retains the selected email and does not start session refresh. The resend countdown is UI feedback; the API still enforces its independent cooldown and attempt limit.
+- Passed: 27 PostgreSQL-backed authentication tests, including the 7 email-code tests, and 75 web tests, including password fallback, provider failure, and a corrected code with a leading zero.
+- Live provider delivery and browser-to-provider sign-in were not tested. Production settings and databases were untouched.

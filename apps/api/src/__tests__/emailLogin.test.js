@@ -47,6 +47,14 @@ async function issuedCode(email) {
 }
 
 describe('Email-code sign-in with an isolated mailbox', () => {
+  it('reports provider capability without exposing configuration or caching the response', async () => {
+    const methods = () => request(app).get('/api/v1/auth/methods').expect(200).expect('Cache-Control', 'no-store');
+    expect((await methods()).body.data).toEqual({ emailCode: true });
+    env.EMAIL_OTP_ENABLED = false;
+    expect((await methods()).body.data).toEqual({ emailCode: false });
+    expect(sendEmail).not.toHaveBeenCalled();
+  });
+
   it('does not activate with the existing console email adapter', async () => {
     env.EMAIL_PROVIDER = 'console';
     const user = await testAccount();

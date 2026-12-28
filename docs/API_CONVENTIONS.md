@@ -182,7 +182,8 @@ The active disconnect uses the existing Socket.IO adapter and is best effort dur
 
 ### Optional email-code sign-in
 
+- `GET /api/v1/auth/methods` returns `{ "emailCode": false }` in the normal data envelope unless the provider is configured and enabled. The response is not cached and exposes no provider details.
 - `POST /api/v1/auth/email-code/request` takes `{ "email": "account@example.test" }` and returns the same 202 acknowledgement whether the address is eligible, unknown, unverified, or in the resend cooldown. That response does not guarantee delivery. Codes are sent only for existing active, verified accounts.
 - `POST /api/v1/auth/email-code/verify` takes `{ "email": "account@example.test", "code": "012345" }`. Use a six-character string to preserve leading zeros. On success it sets the HttpOnly refresh cookie and returns a session-bound access token. Invalid, expired, used, or locked codes return the same 401 `INVALID_EMAIL_CODE`.
 - A code expires in 10 minutes. A verified account gets at most one new code per minute, and each code permits five failed checks. Both routes also use the existing authentication rate limit. Codes are stored only as keyed digests. A newer challenge supersedes the previous one, and a changed password invalidates an outstanding code.
-- The feature is off by default. Without explicit enablement, a separate secret and capable email-provider configuration, both routes return 503 `EMAIL_LOGIN_UNAVAILABLE`. Password login stays available. The web UI for email-code login is not included.
+- The feature is off by default. Without explicit enablement, a separate secret and capable email-provider configuration, both routes return 503 `EMAIL_LOGIN_UNAVAILABLE`. Password login stays available. Web renders the option only after a positive capability response.

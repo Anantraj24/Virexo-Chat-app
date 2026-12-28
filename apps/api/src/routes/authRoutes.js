@@ -2,6 +2,7 @@ import express from 'express';
 import {
   signup,
   login,
+  getAuthMethods,
   requireEmailLogin,
   requestEmailLoginCode,
   completeEmailLogin,
@@ -30,6 +31,7 @@ import { authenticate } from '../middleware/auth.js';
 
 const router = express.Router();
 
+router.get('/methods', apiLimiter, getAuthMethods);
 router.post('/signup', authLimiter, signupRules, signup);
 router.post('/login', authLimiter, loginRules, login);
 router.post('/email-code/request', requireEmailLogin, authLimiter, requestEmailLoginRules, requestEmailLoginCode);

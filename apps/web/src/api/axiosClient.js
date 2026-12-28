@@ -62,7 +62,7 @@ apiClient.interceptors.response.use(
     const is401 = error.response?.status === 401;
     const isRefreshEndpoint = originalRequest?.url?.includes('/auth/refresh');
 
-    if (is401 && !isRefreshEndpoint && !originalRequest._retry) {
+    if (is401 && originalRequest && !isRefreshEndpoint && !originalRequest.skipAuthRefresh && !originalRequest._retry) {
       if (isRefreshing) {
         // Another refresh is in flight — queue this request
         return new Promise((resolve, reject) => {

@@ -178,6 +178,11 @@ export async function login(req, res, next) {
   }
 }
 
+export function getAuthMethods(_req, res) {
+  res.setHeader('Cache-Control', 'no-store');
+  return res.json(createApiResponse(true, { emailCode: emailLoginAvailable() }));
+}
+
 export function requireEmailLogin(req, res, next) {
   res.setHeader('Cache-Control', 'no-store');
   if (emailLoginAvailable()) return next();

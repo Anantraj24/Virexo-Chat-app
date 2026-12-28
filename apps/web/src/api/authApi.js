@@ -8,6 +8,15 @@ export const signupRequest = ({ username, email, password }) =>
 export const loginRequest = ({ identifier, password, rememberMe = true }) =>
   apiClient.post(`${AUTH_BASE}/login`, { identifier, password, rememberMe });
 
+export const listAuthMethodsRequest = (signal) =>
+  apiClient.get(`${AUTH_BASE}/methods`, { signal });
+
+export const requestEmailCode = (email) =>
+  apiClient.post(`${AUTH_BASE}/email-code/request`, { email }, { skipAuthRefresh: true });
+
+export const verifyEmailCode = (email, code) =>
+  apiClient.post(`${AUTH_BASE}/email-code/verify`, { email, code }, { skipAuthRefresh: true });
+
 export const refreshRequest = () =>
   apiClient.post(`${AUTH_BASE}/refresh`);
 

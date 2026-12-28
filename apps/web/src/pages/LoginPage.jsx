@@ -1,12 +1,14 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { Input } from '../components/ui/Input';
 import { Button } from '../components/ui/Button';
 import { User, Lock, LogIn } from 'lucide-react';
 import { useToast } from '../components/ui/Toast';
-import { loginRequest } from '../api/authApi';
+import { listAuthMethodsRequest, loginRequest } from '../api/authApi';
 import { useAuthStore } from '../store/useAuthStore';
 import { validateIdentifier } from '../lib/validation';
+
+import { EmailCodeSignIn } from '../components/auth/EmailCodeSignIn';
 
 export function LoginPage() {
   const [identifier, setIdentifier] = useState('');
@@ -16,12 +18,29 @@ export function LoginPage() {
   const [serverError, setServerError] = useState('');
   const [loading, setLoading] = useState(false);
 
+  const [emailCodeAvailable, setEmailCodeAvailable] = useState(false);
+  const [useEmailCode, setUseEmailCode] = useState(false);
+
+  useEffect(() => {
+    const request = new AbortController();
+    listAuthMethodsRequest(request.signal).then(({ data }) => {
+      if (!request.signal.aborted) setEmailCodeAvailable(data?.emailCode === true);
+    }).catch(() => { /* Password sign-in remains available. */ });
+    return () => request.abort();
+  }, []);
+
   const navigate = useNavigate();
   const location = useLocation();
   const { addToast } = useToast();
   const setAuth = useAuthStore((state) => state.setAuth);
 
   const from = location.state?.from?.pathname || '/';
+
+  const finishSignIn = ({ data: { user, accessToken } }) => {
+    setAuth(user, accessToken);
+    addToast({ message: `Welcome back, ${user.displayName || user.username}!`, type: 'success' });
+    navigate(from, { replace: true });
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -42,12 +61,7 @@ export function LoginPage() {
     setLoading(true);
 
     try {
-      const response = await loginRequest({ identifier, password, rememberMe });
-      const { user, accessToken } = response.data;
-
-      setAuth(user, accessToken);
-      addToast({ message: `Welcome back, ${user.displayName || user.username}!`, type: 'success' });
-      navigate(from, { replace: true });
+      finishSignIn(await loginRequest({ identifier, password, rememberMe }));
     } catch (err) {
       setServerError(err.message || 'Invalid username or password');
     } finally {
@@ -61,16 +75,18 @@ export function LoginPage() {
 
         <div className="text-center space-y-1">
           <h2 className="text-2xl font-semibold tracking-tight" style={{ color: '#e9edef' }}>Virexo</h2>
-          <p className="text-xs" style={{ color: '#8696a0' }}>Sign in with your username or email</p>
+          <p className="text-xs" style={{ color: '#8696a0' }}>{useEmailCode ? 'Sign in with an email code' : 'Sign in with your username or email'}</p>
         </div>
 
-        {serverError && (
+        {!useEmailCode && serverError && (
           <div className="p-3.5 rounded-xl text-xs font-medium" style={{ border: '1px solid #4a2020', backgroundColor: '#2d1515', color: '#f5a5a5' }}>
             {serverError}
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="space-y-4">
+        {useEmailCode ? (
+          <EmailCodeSignIn initialEmail={identifier.includes('@') ? identifier : ''} onSignedIn={finishSignIn} onPassword={() => setUseEmailCode(false)} />
+        ) : (<form onSubmit={handleSubmit} className="space-y-4">
           <Input
             label="Username or Email"
             type="text"
@@ -120,17 +136,26 @@ export function LoginPage() {
             <Button
               type="submit"
               variant="primary"
-              fullWidth
               size="lg"
               isLoading={loading}
               leftIcon={<LogIn className="w-4 h-4" />}
-              className="font-semibold text-sm py-3 rounded-lg"
+              className="w-full font-semibold text-sm py-3 rounded-lg"
               style={{ backgroundColor: '#00a884', color: '#111b21', border: 'none' }}
             >
               Sign In
             </Button>
           </div>
-        </form>
+        {emailCodeAvailable && (
+            <button type="button" disabled={loading} className="w-full min-h-11 text-sm text-teal-300 hover:underline" onClick={() => {
+              setPassword('');
+              setErrors({});
+              setServerError('');
+              setUseEmailCode(true);
+            }}>
+              Use an email code instead
+            </button>
+          )}
+        </form>)}
 
         <div className="text-center text-xs pt-2" style={{ color: '#8696a0' }}>
           Don&apos;t have an account?{' '}
