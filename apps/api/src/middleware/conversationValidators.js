@@ -1,3 +1,4 @@
+import { GROUP_ASSIGNABLE_ROLES } from '@virexo/shared';
 import { body, param, query } from 'express-validator';
 import { handleValidationErrors } from './validators.js';
 
@@ -87,8 +88,8 @@ export const updateMemberRoleRules = [
     .isString()
     .withMessage('Invalid member ID'),
   body('role')
-    .isIn(['admin', 'member'])
-    .withMessage('Role must be either admin or member'),
+    .isIn(GROUP_ASSIGNABLE_ROLES)
+    .withMessage('Role must be admin, moderator, or member'),
   handleValidationErrors,
 ];
 

@@ -798,3 +798,40 @@ test('removing a group member closes the live conversation and revokes history',
     await Promise.all([owner.close(), peer.close()]);
   }
 });
+
+test('an owner assigns a moderator who can remove a regular member but cannot assign roles', async ({ browser }) => {
+  const baseURL = 'http://127.0.0.1:4178';
+  const owner = await browser.newContext({ baseURL });
+  const moderator = await browser.newContext({ baseURL });
+  const target = await browser.newContext({ baseURL });
+  try {
+    const [a, b, c] = await Promise.all([signUp(owner, 'role_owner'), signUp(moderator, 'role_mod'), signUp(target, 'role_member')]);
+    const group = await owner.request.post(`${api}/conversations/group`, {
+      headers: a.headers, data: { name: 'Role test group', memberIds: [b.user.id, c.user.id] },
+    });
+    expect(group.status()).toBe(201);
+    const { data: { conversation: { id } } } = await group.json();
+    const ownerPage = await owner.newPage();
+    await ownerPage.goto(`/channels/${id}`);
+    await ownerPage.getByRole('button', { name: 'Group settings' }).click();
+    const select = ownerPage.getByLabel(`Role for @${b.user.username}`);
+    await select.selectOption('moderator');
+    await expect(ownerPage.getByText('Role updated to moderator', { exact: true })).toBeVisible();
+    await expect(select).toHaveValue('moderator');
+
+    const modPage = await moderator.newPage();
+    await modPage.goto(`/channels/${id}`);
+    await modPage.getByRole('button', { name: 'Group settings' }).click();
+    await expect(modPage.getByRole('combobox')).toHaveCount(0);
+    await expect(modPage.getByRole('button', { name: 'Save Details' })).toHaveCount(0);
+    const remove = modPage.getByRole('button', { name: 'Remove member' });
+    await expect(remove).toHaveCount(1);
+    modPage.on('dialog', (dialog) => dialog.accept());
+    await remove.click();
+    await expect(modPage.getByText('Member removed', { exact: true })).toBeVisible();
+    await expect(remove).toHaveCount(0);
+    expect((await target.request.get(`${api}/conversations/${id}`, { headers: c.headers })).status()).toBe(403);
+  } finally {
+    await Promise.all([owner.close(), moderator.close(), target.close()]);
+  }
+});

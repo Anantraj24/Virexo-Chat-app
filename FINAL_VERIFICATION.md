@@ -325,3 +325,6 @@ Chromium and disposable PostgreSQL verified an owner inviting an exact username,
 
 ### Phase 07: active-group revocation
 Two local Chromium journeys passed against disposable PostgreSQL. The new removal journey proved that a connected, removed member left the active group view, lost that sidebar entry and could no longer read history. The owner could still send, and the removed socket did not receive that later message. This did not exercise a multi-node Redis relay or a browser that was offline when removed.
+
+### Phase 07: explicit group moderator role
+A group owner can assign moderator, admin or member. Moderators can remove ordinary members only; they cannot edit group details, remove managers or peers, issue invites or assign roles. Removal and assignment recheck locked membership records in PostgreSQL. Fifteen affected API cases, two Chromium journeys, lint and the production Vite build passed. Persistent moderation audit, bans, and broader policy are not implemented by this checkpoint.

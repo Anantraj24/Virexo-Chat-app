@@ -168,7 +168,11 @@ export function AppLayout() {
         navigate('/channels/' + encodeURIComponent(roomId));
         void load();
       }} />}
-      {groupSettings && <GroupSettingsModal isOpen onClose={() => setGroupSettings(null)} conversation={groupSettings} currentUser={user} onUpdated={upsert} />}
+      {groupSettings && <GroupSettingsModal isOpen onClose={() => setGroupSettings(null)} conversation={groupSettings} currentUser={user} onUpdated={(updated) => {
+        if (!updated) { void load(); return; }
+        upsert(updated);
+        setGroupSettings((previous) => previous?.id === updated.id ? updated : previous);
+      }} />}
     </div>
   );
 }

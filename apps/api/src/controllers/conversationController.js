@@ -1,6 +1,6 @@
 import prisma from '../config/prisma.js';
 import { BadRequestError, NotFoundError, ForbiddenError } from '../utils/errors.js';
-import { createApiResponse, SOCKET_EVENTS } from '@virexo/shared';
+import { createApiResponse, mayRemoveGroupMember, SOCKET_EVENTS } from '@virexo/shared';
 import { triggerNotification } from './notificationController.js';
 import { getIO } from '../socket/socketServer.js';
 import { env } from '../config/env.js';
@@ -405,31 +405,23 @@ export async function removeMember(req, res, next) {
 
     const isSelf = userId === currentUserId;
 
-    // Authorization checks
-    if (!isSelf) {
-      if (currentMember.role === 'member') {
-        throw new ForbiddenError('Only owners and admins can remove members', 'PERMISSION_DENIED');
+    await prisma.$transaction(async (db) => {
+      const locked = await db.$queryRaw`
+        SELECT "userId", role FROM "ConversationMember"
+        WHERE "conversationId" = ${id} AND "userId" IN (${currentUserId}, ${userId})
+        ORDER BY "userId" FOR UPDATE
+      `;
+      const actor = locked.find((member) => member.userId === currentUserId);
+      const target = locked.find((member) => member.userId === userId);
+      if (!actor) throw new ForbiddenError('You are not a member of this conversation', 'NOT_A_MEMBER');
+      if (!target) throw new NotFoundError('Target user is not a member of this conversation', 'TARGET_NOT_MEMBER');
+      if (!isSelf && !mayRemoveGroupMember(actor.role, target.role)) {
+        throw new ForbiddenError('Your group role cannot remove this member', 'PERMISSION_DENIED');
       }
-      if (currentMember.role === 'admin' && (targetMember.role === 'owner' || targetMember.role === 'admin')) {
-        throw new ForbiddenError('Admins cannot remove the owner or other admins', 'PERMISSION_DENIED');
+      if (isSelf && target.role === 'owner' && await db.conversationMember.count({ where: { conversationId: id } }) > 1) {
+        throw new BadRequestError('Group owner must transfer ownership before leaving', 'OWNER_MUST_TRANSFER');
       }
-    }
-
-    // Owner cannot remove self without transferring ownership first
-    if (isSelf && targetMember.role === 'owner' && conversation.members.length > 1) {
-      throw new BadRequestError(
-        'Group owner must transfer ownership before leaving',
-        'OWNER_MUST_TRANSFER'
-      );
-    }
-
-    await prisma.conversationMember.delete({
-      where: {
-        userId_conversationId: {
-          userId,
-          conversationId: id
-        }
-      }
+      await db.conversationMember.delete({ where: { userId_conversationId: { userId, conversationId: id } } });
     });
 
     revokeGroupSubscription(userId, id);
@@ -472,14 +464,22 @@ export async function updateMemberRole(req, res, next) {
       throw new BadRequestError('Owner role cannot be changed via role update. Use transfer ownership.', 'INVALID_OPERATION');
     }
 
-    await prisma.conversationMember.update({
-      where: {
-        userId_conversationId: {
-          userId,
-          conversationId: id
-        }
-      },
-      data: { role }
+    await prisma.$transaction(async (db) => {
+      const locked = await db.$queryRaw`
+        SELECT "userId", role FROM "ConversationMember"
+        WHERE "conversationId" = ${id} AND "userId" IN (${currentUserId}, ${userId})
+        ORDER BY "userId" FOR UPDATE
+      `;
+      if (locked.find((member) => member.userId === currentUserId)?.role !== 'owner') {
+        throw new ForbiddenError('Only the group owner can assign roles', 'PERMISSION_DENIED');
+      }
+      const target = locked.find((member) => member.userId === userId);
+      if (!target) throw new NotFoundError('Target user is not a member of this conversation', 'TARGET_NOT_MEMBER');
+      if (target.role === 'owner') throw new BadRequestError('Use transfer ownership to change the owner', 'INVALID_OPERATION');
+      await db.conversationMember.update({
+        where: { userId_conversationId: { userId, conversationId: id } },
+        data: { role },
+      });
     });
 
     const updatedConversation = await prisma.conversation.findUnique({

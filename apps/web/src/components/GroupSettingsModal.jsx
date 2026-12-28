@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { GROUP_ASSIGNABLE_ROLES, mayRemoveGroupMember } from '@virexo/shared';
 import { GroupInvitePanel } from './GroupInvitePanel';
 import { Modal } from './ui/Modal';
 import { Input } from './ui/Input';
@@ -8,12 +9,13 @@ import { useAuthStore } from '../store/useAuthStore';
 import { useToast } from './ui/Toast';
 import {
   updateGroupRequest,
+  getConversationRequest,
   removeMemberRequest,
   updateMemberRoleRequest,
   leaveGroupRequest,
   transferOwnershipRequest,
 } from '../api/conversationApi';
-import { Shield, ShieldAlert, UserMinus, LogOut, ArrowRightLeft } from 'lucide-react';
+import { UserMinus, LogOut, ArrowRightLeft } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 
 export function GroupSettingsModal({ isOpen, onClose, conversation, onUpdated }) {
@@ -54,7 +56,12 @@ export function GroupSettingsModal({ isOpen, onClose, conversation, onUpdated })
     try {
       await removeMemberRequest(conversation.id, targetUserId);
       addToast({ message: 'Member removed', type: 'info' });
-      if (onUpdated) onUpdated();
+      const refreshed = await getConversationRequest(conversation.id).catch(() => null);
+      if (refreshed) onUpdated?.(refreshed.data.conversation);
+      else {
+        onUpdated?.();
+        onClose();
+      }
     } catch (err) {
       addToast({ message: err.message || 'Failed to remove member', type: 'error' });
     } finally {
@@ -62,13 +69,12 @@ export function GroupSettingsModal({ isOpen, onClose, conversation, onUpdated })
     }
   };
 
-  const handleToggleAdminRole = async (targetUserId, currentRole) => {
+  const handleAssignRole = async (targetUserId, newRole) => {
     setActionLoading(true);
-    const newRole = currentRole === 'admin' ? 'member' : 'admin';
     try {
-      await updateMemberRoleRequest(conversation.id, targetUserId, { role: newRole });
+      const result = await updateMemberRoleRequest(conversation.id, targetUserId, { role: newRole });
       addToast({ message: `Role updated to ${newRole}`, type: 'success' });
-      if (onUpdated) onUpdated();
+      onUpdated?.(result.data.conversation);
     } catch (err) {
       addToast({ message: err.message || 'Failed to update role', type: 'error' });
     } finally {
@@ -79,9 +85,9 @@ export function GroupSettingsModal({ isOpen, onClose, conversation, onUpdated })
   const handleTransferOwnership = async (newOwnerId) => {
     setActionLoading(true);
     try {
-      await transferOwnershipRequest(conversation.id, { newOwnerId });
+      const result = await transferOwnershipRequest(conversation.id, { newOwnerId });
       addToast({ message: 'Ownership transferred!', type: 'success' });
-      if (onUpdated) onUpdated();
+      onUpdated?.(result.data.conversation);
     } catch (err) {
       addToast({ message: err.message || 'Failed to transfer ownership', type: 'error' });
     } finally {
@@ -164,6 +170,7 @@ export function GroupSettingsModal({ isOpen, onClose, conversation, onUpdated })
                             Owner
                           </span>
                         )}
+                        {m.role === 'moderator' && <span className="rounded px-1 text-teal-300">Moderator</span>}
                         {m.role === 'admin' && (
                           <span className="text-[10px] bg-indigo-500/20 text-indigo-300 px-1 rounded font-bold border border-indigo-500/30">
                             Admin
@@ -179,15 +186,11 @@ export function GroupSettingsModal({ isOpen, onClose, conversation, onUpdated })
                     <div className="flex items-center space-x-1">
                       {isOwner && m.role !== 'owner' && (
                         <>
-                          <button
-                            type="button"
-                            onClick={() => handleToggleAdminRole(uId, m.role)}
-                            disabled={actionLoading}
-                            className="p-1 rounded text-zinc-400 hover:text-white hover:bg-zinc-800 transition cursor-pointer"
-                            title={m.role === 'admin' ? 'Demote to member' : 'Promote to admin'}
-                          >
-                            {m.role === 'admin' ? <ShieldAlert className="w-3.5 h-3.5" /> : <Shield className="w-3.5 h-3.5 text-indigo-400" />}
-                          </button>
+                          <select aria-label={`Role for @${u.username}`}
+                            value={m.role} disabled={actionLoading} onChange={(event) => handleAssignRole(uId, event.target.value)}
+                            className="min-h-9 rounded border border-zinc-700 bg-zinc-950 px-1 text-zinc-100">
+                            {GROUP_ASSIGNABLE_ROLES.map((role) => <option key={role} value={role}>{role}</option>)}
+                          </select>
 
                           <button
                             type="button"
@@ -201,7 +204,7 @@ export function GroupSettingsModal({ isOpen, onClose, conversation, onUpdated })
                         </>
                       )}
 
-                      {isAdmin && (isOwner || m.role === 'member') && (
+                      {mayRemoveGroupMember(currentMemberInfo?.role, m.role) && (
                         <button
                           type="button"
                           onClick={() => handleRemoveMember(uId)}

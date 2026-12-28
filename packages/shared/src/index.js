@@ -65,3 +65,5 @@ export function createApiErrorResponse({ code, message, details, requestId }) {
   if (requestId) payload.requestId = requestId;
   return payload;
 }
+
+export { GROUP_ASSIGNABLE_ROLES, mayRemoveGroupMember } from './groupRoles.js';
