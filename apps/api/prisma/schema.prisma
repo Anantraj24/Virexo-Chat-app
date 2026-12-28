@@ -46,6 +46,7 @@ model User {
   adminLogs               AdminAuditLog[]
   emailLoginChallenge       EmailLoginChallenge?
   googleIdentityChallenges  GoogleIdentityChallenge[]
+  googleIdentity            GoogleIdentity?
   privateUploads PrivateUpload[]
 }
 
@@ -313,4 +314,12 @@ model GoogleIdentityChallenge {
 
   @@index([expiresAt])
   @@index([userId])
+}
+
+model GoogleIdentity {
+  subject   String   @id @db.VarChar(255)
+  userId    String   @unique
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 }

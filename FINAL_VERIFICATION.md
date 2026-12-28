@@ -233,3 +233,8 @@
 
 - Seventy-five targeted API tests passed in 14 suites, plus API lint, build and disposable PostgreSQL migration without schema drift. Four challenge tests covered concurrent consumption, binding to origin/purpose/account/proof, expiry before and during verification, and bounded expiry cleanup.
 - Only synthetic inputs were used. No Google request, browser cookie, sign-in endpoint, production migration or deployment was exercised.
+
+## Opt-in Google API flow
+
+- Eighty-one targeted API tests in 16 suites passed, along with targeted lint, API build and a fresh disposable migration without schema drift. Six new tests checked account link authorization, separate browser login using an HttpOnly proof, one-time use, missing proofs, independent account ownership, suspension, and not linking or creating accounts based on email.
+- The official SDK adapter was exercised with a signed synthetic fixture; the route tests supplied a provider double and made no live Google request. The flag is off by default, and no live credentials, production migrations, or deployment were used.

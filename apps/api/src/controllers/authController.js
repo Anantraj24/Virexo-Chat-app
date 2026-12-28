@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import prisma from '../config/prisma.js';
+import { googleSignInAvailable } from './googleController.js';
 import {
   hashPassword,
   comparePassword,
@@ -180,7 +181,7 @@ export async function login(req, res, next) {
 
 export function getAuthMethods(_req, res) {
   res.setHeader('Cache-Control', 'no-store');
-  return res.json(createApiResponse(true, { emailCode: emailLoginAvailable() }));
+  return res.json(createApiResponse(true, { emailCode: emailLoginAvailable(), ...(googleSignInAvailable() && { google: true }) }));
 }
 
 export function requireEmailLogin(req, res, next) {
