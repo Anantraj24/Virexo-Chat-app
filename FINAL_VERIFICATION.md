@@ -386,3 +386,9 @@ A signed-in user can create a private or public space. Private entries are absen
 - The guarded workflow, its new scripts and the verification environment fixtures passed static validation. Hosted execution must be checked on this exact commit before reporting the new workflow as green.
 
 - Hosted run [52369887662](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52369887662) stopped before the new browser and Kotlin stages because lint flagged undeclared Node globals in the Kotlin harness. The follow-up uses explicit Node imports and global references. The original lint failure was not an APK or transport failure; the follow-up hosted result remains to be checked.
+
+## Private community admission
+
+- Passed 12 focused PostgreSQL API tests including hidden private spaces, an outsider with a valid code, expiry, rotation, revocation, atomic concurrent acceptance and channel enrollment. The migration had no Prisma drift and preserved pre-existing synthetic attachment bytes.
+- Passed a three-profile Chromium journey with owner, intended recipient and outsider. The outsider could not join or see the private community; the intended account redeemed the same code and saw the community. Lint and the community-enabled web build passed locally. The raw code is returned once on creation and is not stored in the database or put in the URL.
+- No private-community admission is enabled by default. Users share their own code; automatic notices, private join requests, community-level member removal and bans, and production qualification are not part of this checkpoint.

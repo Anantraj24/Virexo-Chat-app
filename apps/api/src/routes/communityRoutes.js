@@ -1,6 +1,7 @@
 import express from 'express';
 import { createCommunity, getCommunity, joinPublicCommunity, listCommunities, requireCommunities } from '../controllers/communityController.js';
 import { createChannel, joinChannel, listChannels } from '../controllers/communityChannelController.js';
+import { acceptCommunityInvite, issueCommunityInvite, listCommunityInvites, revokeCommunityInvite } from '../controllers/communityInviteController.js';
 import { authenticate } from '../middleware/auth.js';
 import { authLimiter } from '../middleware/rateLimiter.js';
 
@@ -8,7 +9,11 @@ const router = express.Router();
 router.use(authenticate, requireCommunities);
 router.get('/', listCommunities);
 router.post('/', authLimiter, createCommunity);
+router.post('/invitations/accept', authLimiter, acceptCommunityInvite);
 router.get('/:id', getCommunity);
+router.get('/:id/invitations', listCommunityInvites);
+router.post('/:id/invitations', authLimiter, issueCommunityInvite);
+router.delete('/:id/invitations/:inviteId', authLimiter, revokeCommunityInvite);
 router.post('/:id/join', authLimiter, joinPublicCommunity);
 router.get('/:id/channels', listChannels);
 router.post('/:id/channels', authLimiter, createChannel);

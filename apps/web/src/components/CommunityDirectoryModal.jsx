@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { createCommunityRequest, joinCommunityRequest, listCommunitiesRequest } from '../api/communityApi.js';
+import { acceptCommunityInviteRequest, createCommunityRequest, joinCommunityRequest, listCommunitiesRequest } from '../api/communityApi.js';
 
 import { CommunityChannels } from './CommunityChannels.jsx';
+import { CommunityInvites } from './CommunityInvites.jsx';
 
 export function CommunityDirectoryModal({ onClose, onOpenChannel }) {
   const [expanded, setExpanded] = useState(null);
+  const [inviteOwner, setInviteOwner] = useState(null);
+  const [code, setCode] = useState('');
   const [items, setItems] = useState([]);
   const [cursor, setCursor] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -88,6 +91,21 @@ export function CommunityDirectoryModal({ onClose, onOpenChannel }) {
     }
   }
 
+  async function accept(event) {
+    event.preventDefault();
+    if (saving || loading || !code.trim()) return;
+    setSaving(true);
+    setError('');
+    try {
+      const { data } = await acceptCommunityInviteRequest(code.trim());
+      setItems((current) => [data.community, ...current.filter((item) => item.id !== data.community.id)]);
+      setExpanded(data.community.id);
+      setCode('');
+    } catch {
+      setError('This invitation is not available. Check the code and the signed-in account.');
+    } finally { setSaving(false); }
+  }
+
   return <dialog ref={dialog} aria-labelledby="community-directory-title"
     onCancel={(event) => { event.preventDefault(); onClose(); }}
     className="m-auto max-h-[85dvh] w-[min(92vw,38rem)] rounded-xl border border-zinc-700 bg-zinc-900 p-4 text-zinc-100 backdrop:bg-black/65">
@@ -109,11 +127,26 @@ export function CommunityDirectoryModal({ onClose, onOpenChannel }) {
             aria-expanded={item.id === expanded}
             onClick={() => setExpanded((current) => current === item.id ? null : item.id)}>Channels in {item.name}</button>}
           {item.viewerRole && item.id === expanded && <CommunityChannels key={item.id} community={item} onOpenChannel={onOpenChannel} />}
+          {item.visibility === 'private' && item.viewerRole === 'owner' && <>
+            <button type="button" className="min-h-11 underline" aria-expanded={inviteOwner === item.id}
+              onClick={() => setInviteOwner((current) => current === item.id ? null : item.id)}>Invitations for {item.name}</button>
+            {inviteOwner === item.id && <CommunityInvites key={item.id} id={item.id} />}
+          </>}
           {item.visibility === 'public' && !item.viewerRole && <button type="button" disabled={loading || saving}
             className="min-h-11 underline" onClick={() => void join(item.id)}>Join {item.name}</button>}
         </li>)}
       </ul>
       {cursor && <button type="button" className="min-h-11 underline" disabled={loading || saving} onClick={() => void load(cursor)}>Load more communities</button>}
+      <details className="space-y-3">
+        <summary className="cursor-pointer">Join a private community</summary>
+        <form onSubmit={accept} className="grid gap-2">
+          <label className="grid gap-1">Invitation code
+            <input className="min-h-11 rounded border border-zinc-600 bg-transparent px-2" required maxLength={43}
+              autoComplete="off" value={code} onChange={(event) => setCode(event.target.value)} />
+          </label>
+          <button type="submit" className="min-h-11 underline" disabled={loading || saving || !code.trim()}>Accept community invitation</button>
+        </form>
+      </details>
       <details className="space-y-3">
         <summary className="cursor-pointer">Create a community</summary>
         <form onSubmit={create} className="grid gap-2">

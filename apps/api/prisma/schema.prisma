@@ -8,6 +8,8 @@ datasource db {
 
 model User {
   communitySpaces CommunitySpaceMember[]
+  communityInvitesIssued CommunityInvite[] @relation("CommunityInviteIssuer")
+  communityInvitesReceived CommunityInvite[] @relation("CommunityInviteRecipient")
   callsMade DirectCall[] @relation("CallCaller")
   callsReceived DirectCall[] @relation("CallCallee")
   groupAuditActions GroupModerationEvent[] @relation("GroupAuditActor")
@@ -78,6 +80,7 @@ model CommunitySpace {
   createdAt   DateTime @default(now())
   members     CommunitySpaceMember[]
   channels    Conversation[]
+  invites     CommunityInvite[]
   @@index([visibility, id])
 }
 
@@ -434,4 +437,22 @@ model DirectCall {
   @@index([callerId, state])
   @@index([calleeId, state])
   @@index([conversationId])
+}
+
+model CommunityInvite {
+  id String @id @default(cuid())
+  communityId String
+  issuerId String
+  recipientId String
+  codeHash String @unique
+  expiresAt DateTime
+  acceptedAt DateTime?
+  revokedAt DateTime?
+  community CommunitySpace @relation(fields: [communityId], references: [id], onDelete: Cascade)
+  issuer User @relation("CommunityInviteIssuer", fields: [issuerId], references: [id], onDelete: Cascade)
+  recipient User @relation("CommunityInviteRecipient", fields: [recipientId], references: [id], onDelete: Cascade)
+
+  @@unique([communityId, recipientId])
+  @@index([recipientId])
+  @@index([issuerId])
 }

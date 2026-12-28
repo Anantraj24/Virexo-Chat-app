@@ -139,3 +139,5 @@ Original `main`: `b0718d00850e33c9412ad7450c45e77bd5fa13d5`. This is an incremen
 - Phase 09 optional TURN: a selected session can fetch time-limited relay credentials only while its direct call is active. The shared secret remains server-side, relay-only selection is enforced when configured, and the default flags remain off. The staging guide lists live network authorization and tests still needed.
 
 - Phase 10 verification: the isolated GitHub check also runs the opt-in Chromium call journey and Kotlin/JVM transport against a real disposable API. This does not enable production calls, build an APK or require an Android SDK on the CI worker.
+
+- Phase 07 private community admission: owners can issue, rotate and revoke a 24-hour invitation for an exact Virexo username. Only that account can redeem it, once. Private spaces stay unlisted until admission, and channel membership is still separate. Both community flags remain off by default. Request-based admission and durable community bans are distinct remaining work.
