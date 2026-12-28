@@ -7,7 +7,7 @@ const env = localVerificationEnv(process.env);
 const npmEntry = process.env.npm_execpath;
 if (!npmEntry) throw new Error('Run this verifier using npm run verify:local.');
 
-const guard = spawnSync(process.execPath, ['--test', 'scripts/verification-env.test.mjs'], { env, stdio: 'inherit' });
+const guard = spawnSync(process.execPath, ['--test', 'scripts/verification-env.test.mjs', 'scripts/hosting-preflight.test.mjs'], { env, stdio: 'inherit' });
 if (guard.error) throw guard.error;
 if (guard.status !== 0) process.exit(guard.status ?? 1);
 

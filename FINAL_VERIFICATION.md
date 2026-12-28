@@ -406,3 +406,8 @@ A signed-in user can create a private or public space. Private entries are absen
 - This checkpoint does not verify distributed revocation across multiple API nodes, device notification, production migration or release.
 
 - Integrated local regression at this checkpoint: 259 API tests passed (one optional Redis test skipped), 94 web tests, 14 default Chromium cases, lint and Vite build. The preceding Kotlin outbox commit 07f543a6381fcf7b945e899aed10a7cc8fd054e1 passed [hosted CI](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52373839029).
+
+## Public hosting preflight
+
+- Read-only public observations: Firebase homepage returned HTTP 200 and its published client bundled the localhost URL for both REST and Socket.IO. The documented Render API returned HTTP 404 for liveness and readiness. No public sign-in, deployment, provider activation or migration was attempted.
+- Local gate tests reject missing, loopback, unauthenticated origin-policy, missing or unready service configurations. The Firebase hook only checks and builds before any deliberate hosting deploy. See docs/hosting-release.md for staging confirmation.

@@ -145,3 +145,5 @@ Original `main`: `b0718d00850e33c9412ad7450c45e77bd5fa13d5`. This is an incremen
 - Phase 08 account-scoped outbox core: Kotlin drains pending text by account, uses the same key after lost acknowledgement, pauses on sign-in loss, and distinguishes temporary retries from items that need review. This SDK-independent policy has no Room database or WorkManager binding in this checkpoint.
 
 - Phase 07 community moderation: an owner can voluntarily ban a community member with confirmation. Membership and channel access are revoked atomically, pending invitations are invalidated, and rejoin is denied until the ban is lifted. Other conversations are untouched. A channel owner must transfer their channel first. The community feature flags remain off by default.
+
+- Phase 10 hosting: added a Firebase predeploy gate that refuses missing, loopback or unhealthy API origins and checks credentialed web-origin access before creating the hosting bundle. This code does not change Firebase or Render configuration by itself. The currently public bundle and documented API fail the release check.
