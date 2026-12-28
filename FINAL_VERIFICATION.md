@@ -305,3 +305,6 @@ The API regression cases cover disabled flags, account isolation, duplicate save
 
 ### Phase 05: late history responses
 Chromium used a disposable database and a real authenticated chat to pause an old history response while receiving a newer edit and deletion over Socket.IO. Releasing the original response did not restore either old text. The existing private-cache recovery case also passed. Explicit same-room reloads now use a generation guard; out-of-order legacy delivery events cannot downgrade a read marker.
+
+### Phase 06: upload cancellation after server receipt
+A real local Chromium uploader removed a photo after the API created its private draft but before the browser got the response. The late response did not reattach it. The recipient could not fetch the unpublished draft; a subsequent photo sent normally and was the only attachment in persisted chat history. The cancelled, unclaimed server draft remains subject to the tested expiry cleanup.

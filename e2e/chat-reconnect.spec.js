@@ -655,3 +655,61 @@ test('preserves a live edit and deletion over a late explicit history response',
     await Promise.all([sender.close(), reader.close()]);
   }
 });
+
+test('cancels an in-flight upload without attaching its late response', async ({ browser }) => {
+  test.skip(process.env.VITE_PRIVATE_MEDIA_LOCAL !== 'true', 'Requires the optional local private-media API.');
+  const baseURL = 'http://127.0.0.1:4178';
+  const sender = await browser.newContext({ baseURL });
+  const reader = await browser.newContext({ baseURL });
+  let release;
+  const resume = new Promise((resolve) => { release = resolve; });
+  try {
+    const [a, b] = await Promise.all([signUp(sender, 'cancel_a'), signUp(reader, 'cancel_b')]);
+    const direct = await sender.request.post(`${api}/conversations/direct`, {
+      headers: a.headers, data: { recipientId: b.user.id },
+    });
+    expect(direct.status()).toBe(201);
+    const { data: { conversation: { id } } } = await direct.json();
+    const page = await sender.newPage();
+    const errors = [];
+    const file = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64');
+    page.on('pageerror', (error) => errors.push(error.message));
+    let draft = null;
+    const endpoint = `**/media/conversations/${id}/drafts`;
+    const delay = async (route) => {
+      const response = await route.fetch();
+      expect(response.status()).toBe(201);
+      draft = (await response.json()).data.draft;
+      await resume;
+      // The caller has already aborted its XHR; Chromium may reject a late fulfill.
+      await route.fulfill({ response }).catch(() => {});
+    };
+    await page.route(endpoint, delay, { times: 1 });
+    await page.goto(`/dms/${id}`);
+    await expect(page.getByRole('textbox', { name: 'Message' })).toBeEnabled();
+    await page.locator('input[type=file]').setInputFiles({ name: 'cancelled.png', mimeType: 'image/png', buffer: file });
+    const remove = page.getByRole('button', { name: 'Remove attachment cancelled.png' });
+    await expect(remove).toBeVisible();
+    await expect.poll(() => Boolean(draft)).toBe(true);
+    await remove.click();
+    await expect(remove).toHaveCount(0);
+    release();
+    const privateDraft = await reader.request.get(`${api}/media/drafts/${draft.id}/content`, { headers: b.headers });
+    expect(privateDraft.status()).toBe(404);
+
+    await page.locator('input[type=file]').setInputFiles({ name: 'kept.png', mimeType: 'image/png', buffer: file });
+    const send = page.getByRole('button', { name: 'Send message', exact: true });
+    await expect(send).toBeEnabled();
+    await send.click();
+    await expect(page.getByRole('button', { name: 'Download kept.png' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Download cancelled.png' })).toHaveCount(0);
+    const history = await reader.request.get(`${api}/messages/conversation/${id}`, { headers: b.headers });
+    expect(history.status()).toBe(200);
+    const attachments = (await history.json()).data.messages.flatMap((message) => message.attachments);
+    expect(attachments.map(({ filename }) => filename)).toEqual(['kept.png']);
+    expect(errors).toEqual([]);
+  } finally {
+    release();
+    await Promise.all([sender.close(), reader.close()]);
+  }
+});
