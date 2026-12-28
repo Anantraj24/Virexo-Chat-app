@@ -107,3 +107,8 @@
 
 - Passed: eight PostgreSQL-backed message tests, including five equal-timestamp rows paged with a deleted boundary and compatibility for timestamp-only clients. Five focused web tests passed, including preservation of both continuation fields. No schema change was needed for this checkpoint.
 - The web continuation merges already-loaded IDs and ignores a successful response after switching to a different conversation. Browser multi-session reconnect, scoped outbox, and receipt ordering are still open.
+
+## Web retry payload checkpoint
+
+- Seven focused web tests passed, including reusing the original reply ID, attachment and send key, preserving a newer draft, and rejecting a retry in another room.
+- Failure retries are still in memory. Browser restart and reconnect must be verified with the future persistent outbox. No backend, production setting or database schema changed in this checkpoint.

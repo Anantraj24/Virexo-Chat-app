@@ -21,3 +21,4 @@
 - Offer email-code sign-in on web only when the API enables it; keep password sign-in available.
 - Commit message creation, inbox update, sender receipt and audit together; scope retry keys to each sender and conversation.
 - Continue loading chat history with a timestamp and message-ID tie-breaker so messages created at the same time are not skipped.
+- Retry failed web sends with their original reply, attachments and client key without replacing a newer draft.

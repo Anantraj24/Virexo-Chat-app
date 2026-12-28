@@ -193,9 +193,11 @@ export function MessageComposer({
               className="flex items-center space-x-2 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800/60 rounded-lg px-3 py-1.5 text-xs"
             >
               <span className="text-rose-600 dark:text-rose-300 truncate max-w-[200px]">
-                {msg.content}
+                {msg.content || "Attachment message"}
               </span>
               <button
+                type="button"
+                aria-label="Retry message"
                 onClick={() => handleRetry(msg.idempotencyKey)}
                 className="text-rose-500 hover:text-rose-700 dark:hover:text-rose-200 p-0.5 transition cursor-pointer"
                 title="Retry message"

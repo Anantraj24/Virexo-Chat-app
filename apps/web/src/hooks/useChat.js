@@ -53,6 +53,10 @@ export function useChat(conversationId, jumpToMessageId = null) {
 
   const [pendingAttachments, setPendingAttachments] = useState([]);
 
+  const activeSendRef = useRef(null);
+  const accountIdRef = useRef(currentUser?.id);
+  accountIdRef.current = currentUser?.id;
+
   const messagesEndRef = useRef(null);
   const containerRef = useRef(null);
   const typingTimeoutRef = useRef(null);
@@ -351,127 +355,76 @@ export function useChat(conversationId, jumpToMessageId = null) {
     }
   }, [addToast]);
 
-  const handleSendMessage = useCallback(async (e) => {
-    e?.preventDefault();
-    
-    const content = inputText.trim();
-    const readyAttachments = pendingAttachments
-      .filter((a) => !a.uploading && a.attachment && !a.error)
-      .map((a) => a.attachment);
-
-    if (!content && readyAttachments.length === 0) return;
-    if (sending) return;
-
-    const cid = conversationId;
-    if (!cid) return;
-    const idempotencyKey =
-      typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : Math.random().toString();
-    const tempId = `temp-${Date.now()}`;
-
-    setInputText('');
+  const transmitMessage = useCallback(async ({ payload, accountId }, isRetry) => {
+    if (activeSendRef.current || accountIdRef.current !== accountId || conversationIdRef.current !== payload.conversationId) return;
+    const { content, conversationId: cid, idempotencyKey, replyTo, attachments } = payload;
+    const tempId = `temp-${idempotencyKey}`;
+    activeSendRef.current = tempId;
     setSending(true);
-    setReplyingTo(null);
-
-    const socket = socketClientManager.getSocket();
-    if (socket) {
-      socket.emit(SOCKET_EVENTS.TYPING_STOP, { conversationId: cid });
-    }
-
-    const optimisticMsg = {
+    const isCurrent = () => conversationIdRef.current === cid && accountIdRef.current === accountId;
+    const optimistic = {
       id: tempId,
       content,
-      senderId: currentUser?.id,
-      sender: { id: currentUser?.id, username: currentUser?.username, displayName: currentUser?.displayName, avatarUrl: currentUser?.avatarUrl },
+      senderId: accountId,
+      sender: { id: accountId, username: currentUser?.username, displayName: currentUser?.displayName, avatarUrl: currentUser?.avatarUrl },
       conversationId: cid,
       status: 'sending',
       createdAt: new Date().toISOString(),
-      isDeleted: false,
       idempotencyKey,
-      replyTo: replyingTo?.id || null,
+      replyTo,
+      attachments,
       reactions: [],
       isEdited: false,
       isPinned: false,
-      attachments: readyAttachments,
-    };
-
-    setOptimisticMessages((prev) => [...prev, optimisticMsg]);
-    setMessages((prev) => [...prev, optimisticMsg]);
-    scrollToBottom('auto');
-
-    try {
-      const res = await sendMessageRequest({
-        conversationId: cid,
-        content,
-        idempotencyKey,
-        replyTo: replyingTo?.id || null,
-        attachments: readyAttachments,
-      });
-
-      setPendingAttachments([]);
-
-      const newMsg = res.data.message;
-      setMessages((prev) => prev.some((m) => m.id === newMsg.id) ? prev.filter((m) => m.id !== tempId) : prev.map((m) => m.id === tempId ? newMsg : m));
-      setOptimisticMessages((prev) => prev.filter((m) => m.id !== tempId));
-      setTimeout(scrollToBottom, 50);
-    } catch (err) {
-      setMessages((prev) => prev.filter((m) => m.id !== tempId));
-      setOptimisticMessages((prev) => prev.filter((m) => m.id !== tempId));
-      setFailedMessages((prev) => [...prev, { content, idempotencyKey, error: err.message || 'Failed to send' }]);
-      addToast({ message: 'Message failed to send. Tap to retry.', type: 'error' });
-      setInputText(content);
-    } finally {
-      setSending(false);
-    }
-  }, [inputText, sending, currentUser, scrollToBottom, addToast, replyingTo, pendingAttachments, conversationId]);
-
-  const handleRetryMessage = useCallback(async (failedMsg) => {
-    const cid = conversationIdRef.current;
-    if (!cid) return;
-
-    setFailedMessages((prev) => prev.filter((m) => m.idempotencyKey !== failedMsg.idempotencyKey));
-    setSending(true);
-
-    const tempId = `temp-${Date.now()}`;
-    const optimisticMsg = {
-      id: tempId,
-      content: failedMsg.content,
-      senderId: currentUser?.id,
-      sender: { id: currentUser?.id, username: currentUser?.username, displayName: currentUser?.displayName, avatarUrl: currentUser?.avatarUrl },
-      conversationId: cid,
-      status: 'sending',
-      createdAt: new Date().toISOString(),
       isDeleted: false,
-      idempotencyKey: failedMsg.idempotencyKey,
-      replyTo: replyingTo?.id || null,
-      reactions: [],
-      isEdited: false,
-      isPinned: false,
     };
-
-    setMessages((prev) => [...prev, optimisticMsg]);
+    setFailedMessages((prev) => prev.filter((item) => item.idempotencyKey !== idempotencyKey));
+    setOptimisticMessages((prev) => [...prev, optimistic]);
+    setMessages((prev) => [...prev, optimistic]);
     scrollToBottom('auto');
 
     try {
-      const res = await sendMessageRequest({
-        conversationId: cid,
-        content: failedMsg.content,
-        idempotencyKey: failedMsg.idempotencyKey,
-        replyTo: replyingTo?.id || null,
+      const { data: { message } } = await sendMessageRequest(payload);
+      if (!isCurrent()) return;
+      setMessages((prev) => {
+        const canonical = prev.some((item) => item.id === message.id);
+        const transient = prev.some((item) => item.id === tempId);
+        if (canonical) return prev.filter((item) => item.id !== tempId);
+        if (transient) return prev.map((item) => item.id === tempId ? message : item);
+        return [...prev, message];
       });
-
-      const newMsg = res.data.message;
-      setMessages((prev) => prev.some((m) => m.id === newMsg.id) ? prev.filter((m) => m.id !== tempId) : prev.map((m) => m.id === tempId ? newMsg : m));
-      setOptimisticMessages((prev) => prev.filter((m) => m.id !== tempId));
       setTimeout(scrollToBottom, 50);
     } catch (err) {
-      setMessages((prev) => prev.filter((m) => m.id !== tempId));
-      setOptimisticMessages((prev) => prev.filter((m) => m.id !== tempId));
-      setFailedMessages((prev) => [...prev, { content: failedMsg.content, idempotencyKey: failedMsg.idempotencyKey, error: err.message || 'Failed to send' }]);
-      addToast({ message: 'Message failed to send again.', type: 'error' });
+      if (!isCurrent()) return;
+      setMessages((prev) => prev.filter((item) => item.id !== tempId));
+      setFailedMessages((prev) => [...prev, { accountId, payload, content, idempotencyKey, error: err.message || 'Failed to send' }]);
+      addToast({ message: isRetry ? 'Message failed to send again.' : 'Message failed to send. Tap to retry.', type: 'error' });
     } finally {
+      setOptimisticMessages((prev) => prev.filter((item) => item.id !== tempId));
+      activeSendRef.current = null;
       setSending(false);
     }
-  }, [currentUser, scrollToBottom, addToast, replyingTo]);
+  }, [currentUser, scrollToBottom, addToast]);
+
+  const handleSendMessage = useCallback(async (e) => {
+    e?.preventDefault();
+    const cid = conversationId;
+    if (!cid || !currentUser?.id || activeSendRef.current) return;
+
+    const content = inputText.trim();
+    const ready = pendingAttachments.filter((item) => !item.uploading && item.attachment && !item.error);
+    if (!content && !ready.length) return;
+    const idempotencyKey = globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    const payload = { conversationId: cid, content, idempotencyKey, replyTo: replyingTo?.id || null, attachments: ready.map((item) => item.attachment) };
+    const sentAttachmentIds = new Set(ready.map((item) => item.clientId));
+    setPendingAttachments((prev) => prev.filter((item) => !sentAttachmentIds.has(item.clientId)));
+    setInputText('');
+    setReplyingTo(null);
+    socketClientManager.getSocket()?.emit(SOCKET_EVENTS.TYPING_STOP, { conversationId: cid });
+    await transmitMessage({ payload, accountId: currentUser.id }, false);
+  }, [inputText, currentUser, replyingTo, pendingAttachments, conversationId, transmitMessage]);
+
+  const handleRetryMessage = useCallback((failed) => transmitMessage(failed, true), [transmitMessage]);
 
   const handleEditMessage = useCallback((messageId) => {
     const msg = messages.find((m) => m.id === messageId);
@@ -771,7 +724,7 @@ export function useChat(conversationId, jumpToMessageId = null) {
     pagination,
     loadingMore,
     loadError,
-    failedMessages,
+    failedMessages: failedMessages.filter(({ payload, accountId }) => payload.conversationId === conversationId && accountId === currentUser?.id),
     optimisticMessages,
     typingUsers,
     currentUser,
