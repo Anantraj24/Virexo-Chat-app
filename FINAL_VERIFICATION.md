@@ -331,3 +331,6 @@ A group owner can assign moderator, admin or member. Moderators can remove ordin
 
 ### Phase 07: minimal moderation audit
 Successful cross-user removals and changed role assignments now record the action, room, actor, target and before/after role in the same database transaction. Denials and repeated no-op assignments add no record. Deleted accounts detach from audit events; deleting the room removes its events. Ten affected API tests passed, including account detachment. The additive migration matched Prisma and preserved the existing attachment fixture. Audit records are not exposed to clients in this checkpoint.
+
+### Phase 07: conversation boundaries for replies and forwards
+Reply references now require a visible message in the current conversation; forwarding requires access to both conversations, and message creation plus inbox update commit together. The web client sends the API's expected destination field. Nineteen API tests passed, and Chromium verified forwarding from one authorized conversation to another through the web UI. No live data was used.

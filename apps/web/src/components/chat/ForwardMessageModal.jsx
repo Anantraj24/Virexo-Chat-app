@@ -1,6 +1,5 @@
 import { useState, useEffect } from 'react';
 import { X, Search, Hash } from 'lucide-react';
-import { Button } from '../ui/Button';
 import { Avatar } from '../ui/Avatar';
 import { listConversationsRequest } from '../../api/conversationApi';
 import { forwardMessageRequest } from '../../api/messageApi';
@@ -136,9 +135,7 @@ export function ForwardMessageModal({ isOpen, onClose, message }) {
                         {name}
                       </span>
                     </div>
-                    <Button variant="secondary" size="sm" isDisabled={forwarding}>
-                      Send
-                    </Button>
+                    <span className="rounded bg-zinc-700 px-2 py-1 text-xs text-zinc-100">Send</span>
                   </button>
                 );
               })}

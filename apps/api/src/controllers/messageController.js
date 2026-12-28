@@ -51,6 +51,22 @@ async function verifyMessageAccess(messageId, currentUserId) {
   return { message, conversation, member };
 }
 
+async function requireVisibleMessage(tx, id, userId, conversationId, { attachments = false } = {}) {
+  const message = await tx.message.findFirst({
+    where: { id, ...(conversationId ? { conversationId } : {}), isDeleted: false,
+      conversation: { members: { some: { userId } } } },
+    include: { attachments },
+  });
+  if (!message) throw new NotFoundError('Message not found', 'MESSAGE_NOT_FOUND');
+  const authorized = await tx.$queryRaw`
+    SELECT "id" FROM "ConversationMember"
+    WHERE "conversationId" = ${message.conversationId} AND "userId" = ${userId}
+    FOR KEY SHARE
+  `;
+  if (!authorized.length) throw new NotFoundError('Message not found', 'MESSAGE_NOT_FOUND');
+  return message;
+}
+
 export async function createMessage(req, res, next) {
   try {
     const { conversationId, content = '', attachments = [], idempotencyKey, replyTo, forwardedFrom } = req.body;
@@ -87,6 +103,8 @@ export async function createMessage(req, res, next) {
         if (existing) return { message: existing, isExisting: true };
       }
 
+      if (replyTo) await requireVisibleMessage(tx, replyTo, currentUserId, conversationId);
+      if (forwardedFrom) await requireVisibleMessage(tx, forwardedFrom, currentUserId);
       const now = new Date();
       if (!Array.isArray(attachments)) throw new BadRequestError('Attachments must be a list.', 'INVALID_ATTACHMENTS');
       if (!privateMediaEnabled() && attachments.some((item) => item?.draftId)) {
@@ -141,8 +159,16 @@ export async function createMessage(req, res, next) {
     }
 
     if (replyTo) {
-      const originalMessage = await prisma.message.findUnique({ where: { id: replyTo } });
-      if (originalMessage && originalMessage.senderId !== currentUserId) {
+      const originalMessage = await prisma.message.findFirst({
+        where: { id: replyTo, conversationId, isDeleted: false },
+        select: { senderId: true },
+      });
+      const activeRecipient = originalMessage && originalMessage.senderId !== currentUserId
+        && await prisma.conversationMember.findUnique({
+          where: { userId_conversationId: { userId: originalMessage.senderId, conversationId } },
+          select: { id: true },
+        });
+      if (activeRecipient) {
         triggerNotification({
           recipientId: originalMessage.senderId,
           actorId: currentUserId,
@@ -817,77 +843,40 @@ export async function forwardMessage(req, res, next) {
       throw new BadRequestError('Conversation ID is required', 'CONVERSATION_ID_REQUIRED');
     }
 
-    const sourceMessage = await prisma.message.findUnique({
-      where: { id },
-      include: { attachments: true }
-    });
+    const forwardedMessage = await prisma.$transaction(async (tx) => {
+      const rooms = await tx.$queryRaw`SELECT "id" FROM "Conversation" WHERE "id" = ${conversationId} FOR UPDATE`;
+      if (!rooms.length) throw new NotFoundError('Target conversation not found', 'CONVERSATION_NOT_FOUND');
+      const member = await tx.conversationMember.findUnique({
+        where: { userId_conversationId: { userId: currentUserId, conversationId } },
+      });
+      if (!member) throw new ForbiddenError('You are not a member of the target conversation', 'NOT_A_MEMBER');
 
-    if (!sourceMessage) {
-      throw new NotFoundError('Message not found', 'MESSAGE_NOT_FOUND');
-    }
-
-    if (sourceMessage.isDeleted) {
-      throw new ForbiddenError('Cannot forward a deleted message', 'MESSAGE_DELETED');
-    }
-
-    const targetConversation = await prisma.conversation.findUnique({
-      where: { id: conversationId },
-      include: { members: true }
-    });
-
-    if (!targetConversation) {
-      throw new NotFoundError('Target conversation not found', 'CONVERSATION_NOT_FOUND');
-    }
-
-    const targetMember = targetConversation.members.find((m) => m.userId === currentUserId);
-    if (!targetMember) {
-      throw new ForbiddenError('You are not a member of the target conversation', 'NOT_A_MEMBER');
-    }
-
-    const now = new Date();
-
-    if (sourceMessage.attachments?.some(isPrivateAttachment)) {
-      throw new BadRequestError('Forwarding private attachments is not supported.', 'PRIVATE_FORWARD_UNAVAILABLE');
-    }
-
-    const forwardedMessage = await prisma.message.create({
-      data: {
-        conversationId,
-        senderId: currentUserId,
-        content: sourceMessage.content || '',
-        forwardedFromId: sourceMessage.id,
-        attachments: {
-          create: sourceMessage.attachments.map(a => ({
-            url: a.url,
-            publicId: a.publicId || "",
-            type: a.type,
-            filename: a.filename,
-            size: a.size,
-            duration: a.duration || null,
-            width: a.width || null,
-            height: a.height || null
-          }))
-        },
-        readBy: {
-          create: { userId: currentUserId, readAt: now }
-        },
-        audit: {
-          create: { createdById: currentUserId }
-        }
-      },
-      include: messageInclude
-    });
-
-    await prisma.$transaction([
-      prisma.conversation.update({
-        where: { id: conversationId },
+      const sourceMessage = await requireVisibleMessage(tx, id, currentUserId, undefined, { attachments: true });
+      if (sourceMessage.attachments.some(isPrivateAttachment)) {
+        throw new BadRequestError('Forwarding private attachments is not supported.', 'PRIVATE_FORWARD_UNAVAILABLE');
+      }
+      const now = new Date();
+      const saved = await tx.message.create({
         data: {
-          lastMessageId: forwardedMessage.id,
-          updatedAt: now
-        }
-      }),
-      advanceReceiptCursor(prisma, { conversationId, userId: currentUserId, date: now, read: true }),
-    ]);
+          conversationId,
+          senderId: currentUserId,
+          content: sourceMessage.content || '',
+          forwardedFromId: sourceMessage.id,
+          attachments: { create: sourceMessage.attachments.map(({ url, publicId, type, filename, size, duration, width, height }) => ({
+            url, publicId, type, filename, size, duration, width, height,
+          })) },
+          readBy: { create: { userId: currentUserId, readAt: now } },
+          audit: { create: { createdById: currentUserId } },
+        },
+        include: messageInclude,
+      });
+      await tx.conversation.update({
+        where: { id: conversationId }, data: { lastMessageId: saved.id, updatedAt: now },
+      });
+      const [receipt] = await advanceReceiptCursor(tx, { conversationId, userId: currentUserId, date: now, read: true });
+      if (!receipt) throw new ForbiddenError('You are not a member of the target conversation', 'NOT_A_MEMBER');
+      return saved;
+    });
 
     try {
       const io = getIO();

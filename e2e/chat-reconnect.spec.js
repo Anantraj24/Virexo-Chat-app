@@ -835,3 +835,37 @@ test('an owner assigns a moderator who can remove a regular member but cannot as
     await Promise.all([owner.close(), moderator.close(), target.close()]);
   }
 });
+
+test('forwards a message between two authorized conversations from the web UI', async ({ browser }) => {
+  const ctx = await browser.newContext({ baseURL: 'http://127.0.0.1:4178' });
+  const peer = await browser.newContext();
+  const target = await browser.newContext();
+  try {
+    const [a, b, c] = await Promise.all([signUp(ctx, 'forward_a'), signUp(peer, 'forward_b'), signUp(target, 'forward_c')]);
+    async function makeDirect(recipientId) {
+      const response = await ctx.request.post(`${api}/conversations/direct`, {
+        headers: a.headers, data: { recipientId },
+      });
+      expect(response.status()).toBe(201);
+      return (await response.json()).data.conversation.id;
+    }
+    const first = await makeDirect(b.user.id);
+    const second = await makeDirect(c.user.id);
+    const text = 'Forward this synthetic message';
+    const sent = await ctx.request.post(`${api}/messages`, {
+      headers: a.headers, data: { conversationId: first, content: text, idempotencyKey: randomUUID() },
+    });
+    expect(sent.status()).toBe(201);
+    const page = await ctx.newPage();
+    await page.goto(`/dms/${first}`);
+    await page.getByText(text, { exact: true }).hover();
+    await page.getByRole('button', { name: 'Message actions' }).click();
+    await page.getByRole('button', { name: 'Forward', exact: true }).click();
+    await page.getByRole('button', { name: new RegExp(c.user.username + '.*Send', 'i') }).click();
+    await expect(page.getByText('Message forwarded successfully')).toBeVisible();
+    await page.goto(`/dms/${second}`);
+    await expect(page.getByText(text, { exact: true })).toBeVisible();
+  } finally {
+    await Promise.all([ctx.close(), peer.close(), target.close()]);
+  }
+});
