@@ -112,3 +112,5 @@ With the call flag enabled in the same local API and Socket.IO process, `GET /ap
 #### Browser media smoke
 
 Start the migrated local API and the web development server with `DIRECT_CALLS_ENABLED=true` and `VITE_DIRECT_CALLS_ENABLED=true` using the reconnect Playwright configuration. Sign in with two synthetic accounts, open a direct conversation, start **Video call**, accept in the second browser, then end the call. Run the automated flow via `npx playwright test --config=playwright.reconnect.config.js e2e/direct-calls.spec.js`. Where a restricted runner cannot enumerate real interfaces, `VIREXO_TEST_WEBRTC_LOOPBACK=true` is a test-only Chromium launch option for isolated synthetic sessions. Do not change normal browser settings. This checkpoint does not set up TURN; leave both flags disabled on production.
+
+For the optional relay path, see [the TURN staging checklist](docs/turn-staging.md). The local browser test can additionally assert relay candidates by running it with `VIREXO_TEST_WEBRTC_RELAY=true` against a deliberately loopback-only test relay. Do not use a public relay with test settings.

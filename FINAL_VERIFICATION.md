@@ -372,3 +372,9 @@ A signed-in user can create a private or public space. Private entries are absen
 - Chromium opened real authenticated sessions, exchanged WebRTC offer/answer/ICE through the local app and played received video frames in both profiles with live audio tracks. A third account saw no ring, incoming media was not acquired until acceptance, mute/camera controls disabled their tracks, and hangup stopped both local tracks on each participant. The devices were synthetic.
 - The initial run signaled successfully but gathered no ICE candidates in a cloud environment without interface enumeration. The same media assertions passed in the explicit test-only Chromium loopback mode. This proves a single-host local media path, not standard production network compatibility, audible audio quality, NAT traversal or vendor/device support.
 - Lint and production builds with calls disabled and enabled passed. No TURN service, provider, production migration or production feature flag was changed.
+
+## TURN relay checkpoint
+
+- The preceding browser-call commit 965a438ef3f7082defbf06e2f6b01acfecba8e5b passed [GitHub CI run 52366987608](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52366987608).
+- In a disposable setup, two Chromium profiles completed the media journey through a real local coturn server. WebRTC statistics proved the selected local and remote candidate types were both relay. The same test passed again with no TURN configuration, preserving the earlier direct local path. Cameras and microphones were synthetic, and the relay ran on loopback only.
+- API tests cover temporary credential format, no raw secret in the response, selected-session and active-state boundaries, and bounded per-account configuration requests. Hosted/public TURN, TLS/NAT, long calls, mobile and production rollout were not verified.

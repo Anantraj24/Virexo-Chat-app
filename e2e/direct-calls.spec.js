@@ -8,10 +8,12 @@ const mediaProbe = () => {
   const original = devices.getUserMedia.bind(devices);
   window.localCallTracks = [];
   window.peerMilestones = [];
+  window.callPeers = [];
   const Real = window.RTCPeerConnection;
   window.RTCPeerConnection = class extends Real {
     constructor(...args) {
       super(...args);
+      window.callPeers.push(this);
       for (const event of ['connectionstatechange', 'icegatheringstatechange', 'iceconnectionstatechange', 'signalingstatechange']) {
         this.addEventListener(event, () => window.peerMilestones.push([event, this.connectionState, this.iceGatheringState, this.iceConnectionState, this.signalingState]));
       }
@@ -78,6 +80,17 @@ test('two Chromium profiles exchange synthetic video and audio, respect permissi
         audio: element.srcObject?.getAudioTracks().length ?? 0,
         video: element.srcObject?.getVideoTracks().length ?? 0,
       }))).toEqual({ frames: true, audio: 1, video: 1 });
+    }
+    if (process.env.VIREXO_TEST_WEBRTC_RELAY === 'true') {
+      for (const page of [first, second]) {
+        const candidateTypes = await page.evaluate(async () => {
+          const stats = await window.callPeers[0].getStats();
+          const connection = [...stats.values()].find((entry) => entry.type === 'transport' && entry.selectedCandidatePairId);
+          const pair = stats.get(connection?.selectedCandidatePairId);
+          return [stats.get(pair?.localCandidateId)?.candidateType, stats.get(pair?.remoteCandidateId)?.candidateType];
+        });
+        expect(candidateTypes).toEqual(['relay', 'relay']);
+      }
     }
     await outgoing.getByRole('button', { name: 'Mute microphone' }).click();
     expect(await first.evaluate(() => window.localCallTracks.find(({ kind }) => kind === 'audio').enabled)).toBe(false);

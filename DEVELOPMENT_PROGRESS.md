@@ -135,3 +135,5 @@ Original `main`: `b0718d00850e33c9412ad7450c45e77bd5fa13d5`. This is an incremen
 - Phase 09 signaling: the opt-in call API broadcasts scoped lifecycle changes and can recover an open call after socket reconnect. Offer, answer and ICE are relayed only to the selected authenticated login; this checkpoint does not connect browser media or TURN.
 
 - Phase 09 browser media: behind paired API/web flags, signed-in users can start a direct voice/video call, explicitly accept or decline, mute, stop sending video, and hang up. The local Chromium journey verifies actual WebRTC video playback and a remote audio track with synthetic inputs. Cross-network relay/TURN, mobile browsers and Android calling remain open. Both flags stay off by default.
+
+- Phase 09 optional TURN: a selected session can fetch time-limited relay credentials only while its direct call is active. The shared secret remains server-side, relay-only selection is enforced when configured, and the default flags remain off. The staging guide lists live network authorization and tests still needed.

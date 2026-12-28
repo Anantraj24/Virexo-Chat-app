@@ -1,10 +1,13 @@
 import express from 'express';
+import { rateLimit } from 'express-rate-limit';
 import { createApiResponse } from '@virexo/shared';
 import { authenticate } from '../middleware/auth.js';
 import { env } from '../config/env.js';
 import prisma from '../config/prisma.js';
+import { rateLimitStore } from '../config/rateLimitRedis.js';
 import { AppError, BadRequestError, NotFoundError, UnauthorizedError } from '../utils/errors.js';
 import { notifyCallChanged } from '../socket/callSignalHandler.js';
+import { getCallIceConfig } from '../services/calls/turnCredentials.js';
 import { getIO } from '../socket/socketServer.js';
 import { createDirectCallService } from '../services/calls/directCallService.js';
 
@@ -19,6 +22,17 @@ function announce(call) {
 
 const unavailable = () => new NotFoundError('Call unavailable.', 'CALL_UNAVAILABLE');
 const actor = (req) => ({ userId: req.user.id, deviceId: req.sessionFamilyId });
+const limitIceRequests = rateLimit({
+  store: rateLimitStore('call-ice'),
+  passOnStoreError: false,
+  windowMs: 60_000,
+  limit: 8,
+  keyGenerator: (req) => req.user.id,
+  standardHeaders: true,
+  legacyHeaders: false,
+  skip: () => env.isTest,
+  handler: (_req, _res, next) => next(new AppError('Wait briefly before reconnecting the call.', 429, 'CALL_ICE_RATE_LIMIT')),
+});
 
 router.use(authenticate, (req, res, next) => {
   res.setHeader('Cache-Control', 'private, no-store');
@@ -58,6 +72,16 @@ router.get('/:id', async (req, res, next) => {
   try {
     if (!validId(req.params.id)) throw unavailable();
     sendResult(res, await calls.get({ callId: req.params.id, actor: actor(req) }));
+  } catch (error) { next(error); }
+});
+
+router.get('/:id/ice', limitIceRequests, async (req, res, next) => {
+  try {
+    if (!validId(req.params.id)) throw unavailable();
+    const result = await calls.get({ callId: req.params.id, actor: actor(req) });
+    if (!result.ok || result.call.state !== 'active' || !result.call.selectedSession) throw unavailable();
+    const ice = getCallIceConfig({ urls: env.CALL_TURN_URLS, secret: env.CALL_TURN_SECRET, allowInsecureLoopback: env.isTest });
+    res.json(createApiResponse(true, { ice }));
   } catch (error) { next(error); }
 });
 

@@ -1,5 +1,5 @@
 import { SOCKET_EVENTS } from '@virexo/shared';
-import { actOnDirectCall, getDirectCall, getOpenDirectCall, startDirectCall } from '../../api/callApi.js';
+import { actOnDirectCall, getDirectCall, getDirectCallIce, getOpenDirectCall, startDirectCall } from '../../api/callApi.js';
 import { openPeerMedia } from './peerMedia.js';
 
 export function directCallController({ socket, userId, render }) {
@@ -18,6 +18,7 @@ export function directCallController({ socket, userId, render }) {
   let disconnectTimer;
   let captureRevision = 0;
   let pendingId = null;
+  let negotiating = null;
   let refreshIndex = 0;
   const waitingSignals = [];
   const abort = new AbortController();
@@ -40,6 +41,7 @@ export function directCallController({ socket, userId, render }) {
     peer = null;
     remote = null;
     pendingId = null;
+    negotiating = null;
     waitingSignals.length = 0;
     mute = false;
     video = false;
@@ -68,11 +70,24 @@ export function directCallController({ socket, userId, render }) {
         if (current?.id === next.id && current.state === 'ringing') refresh(next.id);
       }, Math.min(30_500, Math.max(250, next.ringExpiresAt - Date.now() + 250)));
     }
-    if (next.state === 'active' && next.selectedSession && !peer && local) {
+    if (next.state === 'active' && next.selectedSession && !peer && !negotiating && local) {
+      void negotiate(next);
+    }
+    publish();
+  }
+
+  async function negotiate(next) {
+    try {
       state = 'connecting';
+      const request = { id: next.id };
+      negotiating = request;
       pendingId = next.id;
+      publish();
+      const response = await getDirectCallIce(next.id, abort.signal);
+      if (disposed || negotiating !== request || !local || current?.id !== next.id) return;
       peer = openPeerMedia({
         localStream: local,
+        rtcConfig: response.data.ice,
         send: async (kind, description) => {
           if (!socket.connected) throw new Error('Connection ended.');
           const ack = await socket.timeout(5_000).emitWithAck(SOCKET_EVENTS.CALL_SIGNAL, {
@@ -99,8 +114,11 @@ export function directCallController({ socket, userId, render }) {
       for (const signal of waitingSignals.splice(0)) void peer.receive(signal.kind, signal.description);
       if (next.callerId === userId) void peer.offer();
       connectTimer = setTimeout(() => { void end('Could not connect call media.'); }, 20_000);
+    } catch {
+      if (!disposed && current?.id === next.id && negotiating?.id === next.id) {
+        void end('Could not configure the media connection.');
+      }
     }
-    publish();
   }
 
   function onSignal(signal) {

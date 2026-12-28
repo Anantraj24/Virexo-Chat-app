@@ -110,3 +110,45 @@ it('accepts a real signed-in session and refuses its revoked access on subsequen
   await as(caller, 'get', `/${call.id}`).expect(401);
   await as(callee, 'get', `/${call.id}`).expect(200);
 });
+
+it('serves temporary ICE credentials only to the active call’s two selected live sessions', async () => {
+  const { caller, callee, room } = await pair();
+  const alternate = await bind(callee);
+  const other = await createTestUser().then(bind);
+  const originalUrls = env.CALL_TURN_URLS;
+  const originalSecret = env.CALL_TURN_SECRET;
+  env.CALL_TURN_URLS = 'turns:fixture-relay.example.test:5349';
+  env.CALL_TURN_SECRET = 'Synthetic-Turn-Secret-For-This-Local-Test';
+  try {
+    const { call } = (await start(caller, room).expect(201)).body.data;
+    const ice = (actor) => as(actor, 'get', `/${call.id}/ice`);
+    await ice(caller).expect(404);
+    await act(callee, call.id, 'accept').expect(200);
+    const result = await ice(caller).expect(200).expect('Cache-Control', 'private, no-store');
+    const peer = await ice(callee).expect(200);
+    expect(result.body.data.ice.iceTransportPolicy).toBe('relay');
+    expect(result.body.data.ice.iceServers[0].urls).toEqual([env.CALL_TURN_URLS]);
+    expect(peer.body.data.ice.iceServers[0].username).not.toBe(result.body.data.ice.iceServers[0].username);
+    expect(JSON.stringify(result.body)).not.toContain(env.CALL_TURN_SECRET);
+    await ice(alternate).expect(404);
+    await ice(other).expect(404);
+    await act(callee, call.id, 'hangup').expect(200);
+    await ice(caller).expect(404);
+  } finally {
+    env.CALL_TURN_URLS = originalUrls;
+    env.CALL_TURN_SECRET = originalSecret;
+  }
+});
+
+it('bounds relay configuration reads per account without throttling the other participant', async () => {
+  const { caller, callee, room } = await pair();
+  const { call } = (await start(caller, room).expect(201)).body.data;
+  await act(callee, call.id, 'accept').expect(200);
+  const testing = env.isTest;
+  env.isTest = false;
+  try {
+    for (let count = 0; count < 8; count += 1) await as(caller, 'get', `/${call.id}/ice`).expect(200);
+    await as(caller, 'get', `/${call.id}/ice`).expect(429);
+    await as(callee, 'get', `/${call.id}/ice`).expect(200);
+  } finally { env.isTest = testing; }
+});

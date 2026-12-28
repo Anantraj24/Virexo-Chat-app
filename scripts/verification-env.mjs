@@ -24,6 +24,8 @@ const localOnly = {
   REDIS_URL: '',
   SOCKET_REDIS_URL: '',
   DIRECT_CALLS_ENABLED: 'false',
+  CALL_TURN_URLS: '',
+  CALL_TURN_SECRET: '',
   VITE_DIRECT_CALLS_ENABLED: 'false',
   COMMUNITIES_ENABLED: 'false',
   VITE_COMMUNITIES_ENABLED: 'false',
