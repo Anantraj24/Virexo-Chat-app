@@ -289,3 +289,7 @@
 
 - All 92 web tests, targeted lint, and the production Vite build passed. One real Chromium test with synthetic camera input and disposable PostgreSQL passed: capture staged a JPEG no larger than 1,280 pixels per side, disposed the camera track, retained a failed upload for retry, and delivered the decoded private preview after retry.
 - The same test simulated denied camera access and confirmed the ordinary attachment picker remained available. No physical camera, personal image, live provider or deployment was used.
+
+## Fresh install and broad local regression
+
+A clean lockfile install (`npm ci --ignore-scripts`, 1,210 packages) and production build passed. The local full verifier passed lint, all migrations, and 222 API tests (one optional Redis-binary case skipped). The unconstrained web runner initially timed out one Google UI test on this machine; a two-worker run on the same clean install then passed all 92 tests and the web build, without changing assertions or timeouts.

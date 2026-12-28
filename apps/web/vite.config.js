@@ -15,6 +15,7 @@ export default defineConfig(({ command, mode }) => ({
   },
   test: {
     environment: 'jsdom',
+    maxWorkers: 2,
     setupFiles: ['./src/setupTests.js'],
     globals: true,
   },
