@@ -21,7 +21,9 @@
     "test:ci": "npm run test:api && npm run test:web && npm run build -w apps/web",
     "deploy:firebase": "npm run build -w apps/web && firebase deploy --only hosting",
     "test:workspace": "playwright test --config=playwright.workspace.config.js",
-    "verify:local": "node scripts/verify-local.mjs"
+    "verify:local": "node scripts/verify-local.mjs",
+    "verify:calls": "node scripts/verify-calls.mjs",
+    "verify:android-transport": "node scripts/verify-android-transport.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^9.20.0",

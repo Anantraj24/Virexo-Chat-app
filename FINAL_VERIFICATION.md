@@ -378,3 +378,9 @@ A signed-in user can create a private or public space. Private entries are absen
 - The preceding browser-call commit 965a438ef3f7082defbf06e2f6b01acfecba8e5b passed [GitHub CI run 52366987608](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52366987608).
 - In a disposable setup, two Chromium profiles completed the media journey through a real local coturn server. WebRTC statistics proved the selected local and remote candidate types were both relay. The same test passed again with no TURN configuration, preserving the earlier direct local path. Cameras and microphones were synthetic, and the relay ran on loopback only.
 - API tests cover temporary credential format, no raw secret in the response, selected-session and active-state boundaries, and bounded per-account configuration requests. Hosted/public TURN, TLS/NAT, long calls, mobile and production rollout were not verified.
+
+## Repeatable browser and Kotlin verification
+
+- The separate `verify:calls` command passed the two-profile Chromium media journey against real local HTTP, Socket.IO and disposable PostgreSQL. Provider credentials were excluded by the verification environment guard.
+- `verify:android-transport` passed three JVM tests with no skips. One test used two synthetic accounts and the real local API to verify login, inbox, same-key send retry, stored history, and logout. This command does not compile a Compose APK or verify Room, WorkManager, Android sockets or push.
+- The guarded workflow, its new scripts and the verification environment fixtures passed static validation. Hosted execution must be checked on this exact commit before reporting the new workflow as green.

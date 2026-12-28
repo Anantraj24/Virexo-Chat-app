@@ -137,3 +137,5 @@ Original `main`: `b0718d00850e33c9412ad7450c45e77bd5fa13d5`. This is an incremen
 - Phase 09 browser media: behind paired API/web flags, signed-in users can start a direct voice/video call, explicitly accept or decline, mute, stop sending video, and hang up. The local Chromium journey verifies actual WebRTC video playback and a remote audio track with synthetic inputs. Cross-network relay/TURN, mobile browsers and Android calling remain open. Both flags stay off by default.
 
 - Phase 09 optional TURN: a selected session can fetch time-limited relay credentials only while its direct call is active. The shared secret remains server-side, relay-only selection is enforced when configured, and the default flags remain off. The staging guide lists live network authorization and tests still needed.
+
+- Phase 10 verification: the isolated GitHub check also runs the opt-in Chromium call journey and Kotlin/JVM transport against a real disposable API. This does not enable production calls, build an APK or require an Android SDK on the CI worker.

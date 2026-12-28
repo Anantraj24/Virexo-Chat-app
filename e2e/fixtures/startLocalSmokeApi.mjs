@@ -23,4 +23,5 @@ const [{ default: app }, { initSocketServer }] = await Promise.all([
 ]);
 const server = http.createServer(app);
 initSocketServer(server);
-server.listen(5000, '127.0.0.1');
+const port = process.env.VIREXO_SMOKE_API_PORT === '5589' ? 5589 : 5000;
+server.listen(port, '127.0.0.1');

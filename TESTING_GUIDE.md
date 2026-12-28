@@ -114,3 +114,14 @@ With the call flag enabled in the same local API and Socket.IO process, `GET /ap
 Start the migrated local API and the web development server with `DIRECT_CALLS_ENABLED=true` and `VITE_DIRECT_CALLS_ENABLED=true` using the reconnect Playwright configuration. Sign in with two synthetic accounts, open a direct conversation, start **Video call**, accept in the second browser, then end the call. Run the automated flow via `npx playwright test --config=playwright.reconnect.config.js e2e/direct-calls.spec.js`. Where a restricted runner cannot enumerate real interfaces, `VIREXO_TEST_WEBRTC_LOOPBACK=true` is a test-only Chromium launch option for isolated synthetic sessions. Do not change normal browser settings. This checkpoint does not set up TURN; leave both flags disabled on production.
 
 For the optional relay path, see [the TURN staging checklist](docs/turn-staging.md). The local browser test can additionally assert relay candidates by running it with `VIREXO_TEST_WEBRTC_RELAY=true` against a deliberately loopback-only test relay. Do not use a public relay with test settings.
+
+#### Standalone local call and Kotlin transport checks
+
+From a clean install with the disposable PostgreSQL database and generated API client already migrated:
+
+```sh
+npm run verify:calls
+npm run verify:android-transport
+```
+
+The call check uses synthetic Chromium media over a loopback direct connection and strips all TURN/provider credentials. The transport check requires JDK 21 and the pinned Gradle wrapper. It starts its own API on an ephemeral loopback port and creates synthetic accounts in that test database; it does not download an APK or require the Android SDK. Set `VIREXO_GRADLE_OFFLINE=true` only if the pinned wrapper and dependencies are already available locally. Both commands refuse a non-loopback or non-`virexo_test` database.

@@ -20,6 +20,8 @@ test('uses only local providers without mutating the caller environment', () => 
     CLIENT_URL: 'https://example.test', VITE_API_URL: 'https://api.example.test',
     EMAIL_PROVIDER: 'brevo', BREVO_API_KEY: 'synthetic-placeholder',
     GOOGLE_SIGN_IN_ENABLED: 'true', GOOGLE_CLIENT_ID: 'synthetic-placeholder',
+    DIRECT_CALLS_ENABLED: 'true', VITE_DIRECT_CALLS_ENABLED: 'true',
+    CALL_TURN_URLS: 'turns:relay.example.test:5349', CALL_TURN_SECRET: 'synthetic-placeholder',
     PRIVATE_MEDIA_CLOUD_ENABLED: 'true', CLOUDINARY_URL: 'synthetic-placeholder',
     CLOUDINARY_CLOUD_NAME: 'synthetic-placeholder', CLOUDINARY_API_SECRET: 'synthetic-placeholder',
     REDIS_URL: 'rediss://redis.example.test', SOCKET_REDIS_URL: 'rediss://redis.example.test',
@@ -32,12 +34,15 @@ test('uses only local providers without mutating the caller environment', () => 
   assert.equal(env.EMAIL_PROVIDER, 'console');
   assert.equal(env.GOOGLE_SIGN_IN_ENABLED, 'false');
   assert.equal(env.PRIVATE_MEDIA_CLOUD_ENABLED, 'false');
+  assert.equal(env.DIRECT_CALLS_ENABLED, 'false');
+  assert.equal(env.VITE_DIRECT_CALLS_ENABLED, 'false');
   for (const key of [
-    'BREVO_API_KEY', 'GOOGLE_CLIENT_ID', 'CLOUDINARY_URL', 'CLOUDINARY_CLOUD_NAME',
+    'CALL_TURN_URLS', 'CALL_TURN_SECRET', 'BREVO_API_KEY', 'GOOGLE_CLIENT_ID', 'CLOUDINARY_URL', 'CLOUDINARY_CLOUD_NAME',
     'CLOUDINARY_API_SECRET', 'REDIS_URL', 'SOCKET_REDIS_URL', 'JWT_ACCESS_SECRET', 'JWT_REFRESH_SECRET',
   ]) assert.equal(env[key], '');
   assert.equal(new URL(env.VITE_API_URL).hostname, '127.0.0.1');
   assert.equal(env.PATH, inherited.PATH);
   assert.equal(env.VIREXO_CHROMIUM, inherited.VIREXO_CHROMIUM);
+  assert.equal(inherited.CALL_TURN_URLS, 'turns:relay.example.test:5349');
   assert.equal(inherited.REDIS_URL, 'rediss://redis.example.test');
 });

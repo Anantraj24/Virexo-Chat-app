@@ -43,3 +43,15 @@ jobs:
       - run: npm run verify:local
         env:
           DATABASE_URL: postgresql://virexo:virexo-ci-test-only@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/virexo_test
+      - name: Exercise opt-in local calls in Chromium
+        run: npm run verify:calls
+        env:
+          DATABASE_URL: postgresql://virexo:virexo-ci-test-only@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/virexo_test
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Exercise Kotlin transport against the disposable API
+        run: npm run verify:android-transport
+        env:
+          DATABASE_URL: postgresql://virexo:virexo-ci-test-only@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/virexo_test

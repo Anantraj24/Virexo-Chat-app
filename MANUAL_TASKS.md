@@ -10,4 +10,6 @@ No provider credentials are needed to run the local workspace. Use approved nonp
 
 Production readiness also needs the hosting owner to verify the actual deployed commit, health, migrations and web/API compatibility. A successful Git push or local test does not prove deployment. Do not activate paid services or publish a release as part of staging.
 
-FCM/web push, TURN and Android signing are later-phase tasks and are not needed for the Phase 3–6 local work.
+- **Android build and device:** Provide a development environment with the required Android platform and build-tools SDK installed and applicable licenses accepted by the owner. Compile the debug APK there, then verify on an emulator or physical test device. JVM transport CI does not satisfy this gate. Keep release signing material private and do not publish the app.
+- **FCM/web push:** Use approved staging Firebase and web push configuration only. Verify opt-in, background delivery, account isolation, token expiry and logout on real devices before relying on notifications.
+- **TURN:** Follow the [staging relay checklist](docs/turn-staging.md) using the approved TLS hostname, server-side secret and two separate networks. The local relay path is verified; cross-network release qualification is not.
