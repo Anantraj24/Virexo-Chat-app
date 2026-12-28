@@ -49,6 +49,7 @@ export const updateGroupRules = [
     .trim()
     .isLength({ max: 500 })
     .withMessage('Description cannot exceed 500 characters'),
+  body('announcementOnly').optional().custom((value) => typeof value === 'boolean'),
   body('avatarUrl')
     .optional()
     .trim()

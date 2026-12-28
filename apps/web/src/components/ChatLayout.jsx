@@ -1,3 +1,4 @@
+import { canPostInConversation } from '@virexo/shared';
 import { SavedMessagesDialog } from './chat/SavedMessagesDialog';
 import { saveMessageRequest } from '../api/messageApi';
 import { useChat } from '../hooks/useChat';
@@ -58,6 +59,9 @@ export function ChatLayout() {
   }
   const peer = chat.getRecipient();
   const snapshot = direct && presence?.id === id && online !== false ? presence : null;
+  const memberRole = chat.conversation?.members?.find((member) =>
+    (member.user?.id ?? member.userId?.id ?? member.userId) === chat.currentUser?.id)?.role;
+  const restricted = chat.conversation?.announcementOnly === true && !canPostInConversation(chat.conversation, memberRole);
   const recipient = peer && { ...peer, status: snapshot?.status, lastSeen: snapshot?.lastSeen };
 
   return (
@@ -120,7 +124,7 @@ export function ChatLayout() {
           <SyncedDraftControls key={`${chat.currentUser.id}:${id}`} accountId={chat.currentUser.id} roomId={id}
             online={online !== false} text={chat.inputText} onLoad={chat.setInputText} confirmedSend={chat.confirmedDraftSend} />
         )}
-        <MessageComposer
+        {restricted ? <p className="px-4 py-3 text-sm" role="status">Only the owner or admins can post announcements.</p> : <MessageComposer
           inputText={chat.inputText}
           onInputChange={chat.handleInputChange}
           onSend={chat.handleSendMessage}
@@ -139,7 +143,7 @@ export function ChatLayout() {
           removePendingAttachment={chat.removePendingAttachment}
           retryPendingAttachment={chat.retryPendingAttachment}
           roomKey={chat.currentUser?.id && id ? `${chat.currentUser.id}:${id}` : null}
-        />
+        />}
       </div>
 
       {/* Right Column: Contact Details Sidebar matching screenshot */}

@@ -1,6 +1,6 @@
 import prisma from '../config/prisma.js';
 import { NotFoundError, ForbiddenError, BadRequestError } from '../utils/errors.js';
-import { createApiResponse, SOCKET_EVENTS } from '@virexo/shared';
+import { canPostInConversation, createApiResponse, SOCKET_EVENTS } from '@virexo/shared';
 import { receiptMembersInclude, visibleReceiptCursor } from '../services/receiptVisibility.js';
 import { advanceReceiptCursor } from '../services/receiptCursor.js';
 import { markRead } from '../services/receiptService.js';
@@ -88,7 +88,7 @@ export async function createMessage(req, res, next) {
 
     const { message, isExisting } = await prisma.$transaction(async (tx) => {
       // Serialize creates within a conversation, including the inbox pointer update.
-      const threads = await tx.$queryRaw`SELECT "id" FROM "Conversation" WHERE "id" = ${conversationId} FOR UPDATE`;
+      const threads = await tx.$queryRaw`SELECT "id", "type", "announcementOnly" FROM "Conversation" WHERE "id" = ${conversationId} FOR UPDATE`;
       if (!threads.length) throw new NotFoundError('Conversation not found', 'CONVERSATION_NOT_FOUND');
 
       const membership = { userId: currentUserId, conversationId };
@@ -103,6 +103,9 @@ export async function createMessage(req, res, next) {
         if (existing) return { message: existing, isExisting: true };
       }
 
+      if (!canPostInConversation(threads[0], stillMember.role)) {
+        throw new ForbiddenError('Only the owner or an admin can post announcements.', 'ANNOUNCEMENT_POSTING_RESTRICTED');
+      }
       if (replyTo) await requireVisibleMessage(tx, replyTo, currentUserId, conversationId);
       if (forwardedFrom) await requireVisibleMessage(tx, forwardedFrom, currentUserId);
       const now = new Date();
@@ -844,13 +847,16 @@ export async function forwardMessage(req, res, next) {
     }
 
     const forwardedMessage = await prisma.$transaction(async (tx) => {
-      const rooms = await tx.$queryRaw`SELECT "id" FROM "Conversation" WHERE "id" = ${conversationId} FOR UPDATE`;
+      const rooms = await tx.$queryRaw`SELECT "id", "type", "announcementOnly" FROM "Conversation" WHERE "id" = ${conversationId} FOR UPDATE`;
       if (!rooms.length) throw new NotFoundError('Target conversation not found', 'CONVERSATION_NOT_FOUND');
       const member = await tx.conversationMember.findUnique({
         where: { userId_conversationId: { userId: currentUserId, conversationId } },
       });
       if (!member) throw new ForbiddenError('You are not a member of the target conversation', 'NOT_A_MEMBER');
 
+      if (!canPostInConversation(rooms[0], member.role)) {
+        throw new ForbiddenError('Only the owner or an admin can post announcements.', 'ANNOUNCEMENT_POSTING_RESTRICTED');
+      }
       const sourceMessage = await requireVisibleMessage(tx, id, currentUserId, undefined, { attachments: true });
       if (sourceMessage.attachments.some(isPrivateAttachment)) {
         throw new BadRequestError('Forwarding private attachments is not supported.', 'PRIVATE_FORWARD_UNAVAILABLE');

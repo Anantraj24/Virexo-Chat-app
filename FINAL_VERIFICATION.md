@@ -334,3 +334,6 @@ Successful cross-user removals and changed role assignments now record the actio
 
 ### Phase 07: conversation boundaries for replies and forwards
 Reply references now require a visible message in the current conversation; forwarding requires access to both conversations, and message creation plus inbox update commit together. The web client sends the API's expected destination field. Nineteen API tests passed, and Chromium verified forwarding from one authorized conversation to another through the web UI. No live data was used.
+
+### Phase 07: group announcement mode
+Existing groups default to normal chat. Their owner can switch to announcements; only owners and admins can create or forward new posts while it is on. Members retain authorized read access. Eleven affected API tests passed on disposable PostgreSQL; the additive change matched Prisma. Chromium verified a live posting-rule switch, a member losing and regaining the composer, and the owner posting in the restricted mode. A separate forward regression and the web build also passed. This is not community discovery or a standalone channel hierarchy.

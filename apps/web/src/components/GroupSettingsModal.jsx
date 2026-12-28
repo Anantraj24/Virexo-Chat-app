@@ -25,6 +25,7 @@ export function GroupSettingsModal({ isOpen, onClose, conversation, onUpdated })
 
   const [name, setName] = useState(conversation?.name || '');
   const [description, setDescription] = useState(conversation?.description || '');
+  const [announcementOnly, setAnnouncementOnly] = useState(conversation?.announcementOnly === true);
   const [saving, setSaving] = useState(false);
   const [actionLoading, setActionLoading] = useState(false);
 
@@ -41,7 +42,7 @@ export function GroupSettingsModal({ isOpen, onClose, conversation, onUpdated })
     e.preventDefault();
     setSaving(true);
     try {
-      const res = await updateGroupRequest(conversation.id, { name, description });
+      const res = await updateGroupRequest(conversation.id, { name, description, ...(isOwner ? { announcementOnly } : {}) });
       addToast({ message: 'Group details updated!', type: 'success' });
       if (onUpdated) onUpdated(res.data.conversation);
     } catch (err) {
@@ -127,6 +128,10 @@ export function GroupSettingsModal({ isOpen, onClose, conversation, onUpdated })
                 className="w-full bg-zinc-950 text-zinc-100 border border-zinc-800 rounded-lg text-xs p-2 focus:outline-none focus:border-indigo-500"
               />
             </div>
+            {isOwner && <label className="flex min-h-11 items-center gap-2 text-sm text-zinc-200">
+              <input type="checkbox" checked={announcementOnly} onChange={(event) => setAnnouncementOnly(event.target.checked)} />
+              Announcements only (owners and admins can post)
+            </label>}
             <div className="flex justify-end">
               <Button type="submit" variant="primary" size="sm" isLoading={saving}>
                 Save Details

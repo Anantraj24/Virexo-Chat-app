@@ -254,7 +254,7 @@ export async function getDirectPresence(req, res, next) {
 export async function updateGroup(req, res, next) {
   try {
     const { id } = req.params;
-    const { name, description, avatarUrl } = req.body;
+    const { name, description, avatarUrl, announcementOnly } = req.body;
     const currentUserId = req.user.id || req.user.id;
 
     const conversation = await prisma.conversation.findUnique({
@@ -280,11 +280,29 @@ export async function updateGroup(req, res, next) {
     if (description !== undefined) dataToUpdate.description = description;
     if (avatarUrl !== undefined) dataToUpdate.avatarUrl = avatarUrl;
 
-    const updatedConversation = await prisma.conversation.update({
-      where: { id },
-      data: dataToUpdate,
-      include: conversationInclude
+    const updatedConversation = await prisma.$transaction(async (db) => {
+      const [locked] = await db.$queryRaw`SELECT "id" FROM "Conversation" WHERE "id" = ${id} FOR UPDATE`;
+      if (!locked) throw new NotFoundError('Conversation not found', 'CONVERSATION_NOT_FOUND');
+      const [manager] = await db.$queryRaw`
+        SELECT role FROM "ConversationMember" WHERE "userId" = ${currentUserId}
+          AND "conversationId" = ${id} FOR SHARE
+      `;
+      if (!manager || !['owner', 'admin'].includes(manager.role)) {
+        throw new ForbiddenError('Only group owners and admins can edit group details', 'PERMISSION_DENIED');
+      }
+      if (announcementOnly !== undefined) {
+        if (manager.role !== 'owner') throw new ForbiddenError('Only the group owner can change posting rules', 'PERMISSION_DENIED');
+        dataToUpdate.announcementOnly = announcementOnly;
+      }
+      return db.conversation.update({ where: { id }, data: dataToUpdate, include: conversationInclude });
     });
+    if (announcementOnly !== undefined) {
+      try {
+        getIO().to(`conversation:${id}`).emit(SOCKET_EVENTS.CONVERSATION_POSTING_CHANGED, { conversationId: id, announcementOnly });
+      } catch {
+        // The database remains authoritative when a realtime service is unavailable.
+      }
+    }
 
     res.status(200).json(
       createApiResponse(true, { conversation: serializeConversation(updatedConversation, currentUserId), message: 'Group updated successfully' })

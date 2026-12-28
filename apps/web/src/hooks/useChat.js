@@ -416,6 +416,11 @@ export function useChat(conversationId, jumpToMessageId = null, { online = true 
       useSocketStore.getState().updateReceipt({ conversationId: eventConvId, userId, status, lastReadAt, lastDeliveredAt });
     };
 
+    const handlePostingChanged = (event) => {
+      if (event?.conversationId !== cid || typeof event.announcementOnly !== 'boolean') return;
+      setConversation((old) => old?.id === cid ? { ...old, announcementOnly: event.announcementOnly } : old);
+    };
+    socket.on(SOCKET_EVENTS.CONVERSATION_POSTING_CHANGED, handlePostingChanged);
     socket.on('disconnect', handleDisconnect);
     socket.on('connect', handleConnect);
     socket.on(SOCKET_EVENTS.MESSAGE_NEW, handleNewMessage);
@@ -431,6 +436,7 @@ export function useChat(conversationId, jumpToMessageId = null, { online = true 
 
     return () => {
       closed = true;
+      socket.off(SOCKET_EVENTS.CONVERSATION_POSTING_CHANGED, handlePostingChanged);
       socket.off('disconnect', handleDisconnect);
       socket.off('connect', handleConnect);
       socket.off(SOCKET_EVENTS.MESSAGE_NEW, handleNewMessage);

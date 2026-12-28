@@ -869,3 +869,39 @@ test('forwards a message between two authorized conversations from the web UI', 
     await Promise.all([ctx.close(), peer.close(), target.close()]);
   }
 });
+
+test('owner can change a live group to announcements and members cannot compose', async ({ browser }) => {
+  const baseURL = 'http://127.0.0.1:4178';
+  const admin = await browser.newContext({ baseURL });
+  const member = await browser.newContext({ baseURL });
+  try {
+    const [a, b] = await Promise.all([signUp(admin, 'announce_owner'), signUp(member, 'announce_member')]);
+    const group = await admin.request.post(`${api}/conversations/group`, {
+      headers: a.headers, data: { name: 'Announcements demo', memberIds: [b.user.id] },
+    });
+    expect(group.status()).toBe(201);
+    const { data: { conversation: { id } } } = await group.json();
+    const ownerPage = await admin.newPage();
+    const memberPage = await member.newPage();
+    await Promise.all([ownerPage.goto(`/channels/${id}`), memberPage.goto(`/channels/${id}`)]);
+    await expect(memberPage.getByRole('textbox', { name: 'Message' })).toBeEnabled();
+    await ownerPage.getByRole('button', { name: 'Group settings' }).click();
+    const toggle = ownerPage.getByRole('checkbox', { name: /Announcements only/ });
+    const save = ownerPage.getByRole('button', { name: 'Save Details' });
+    await toggle.check();
+    await save.click();
+    await expect(memberPage.getByText('Only the owner or admins can post announcements.')).toBeVisible();
+    await expect(memberPage.getByRole('textbox', { name: 'Message' })).toHaveCount(0);
+
+    const announced = await admin.request.post(`${api}/messages`, {
+      headers: a.headers, data: { conversationId: id, content: 'Scheduled update', idempotencyKey: randomUUID() },
+    });
+    expect(announced.status()).toBe(201);
+    await expect(memberPage.getByText('Scheduled update', { exact: true })).toBeVisible();
+    await toggle.uncheck();
+    await save.click();
+    await expect(memberPage.getByRole('textbox', { name: 'Message' })).toBeEnabled();
+  } finally {
+    await Promise.all([admin.close(), member.close()]);
+  }
+});

@@ -76,6 +76,7 @@ model Conversation {
   description   String   @default("")
   isPrivate     Boolean  @default(true)
   avatarUrl     String   @default("")
+  announcementOnly Boolean @default(false)
   directKey     String?  @unique
   lastMessageId String?
   createdAt     DateTime @default(now())

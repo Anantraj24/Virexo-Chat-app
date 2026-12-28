@@ -29,6 +29,7 @@ export const SOCKET_EVENTS = {
   JOIN_CONVERSATION: 'conversation:join',
   LEAVE_CONVERSATION: 'conversation:leave',
   CONVERSATION_ACCESS_REVOKED: 'conversation:access_revoked',
+  CONVERSATION_POSTING_CHANGED: 'conversation:posting_changed',
   TYPING_START: 'typing:start',
   TYPING_STOP: 'typing:stop',
   TYPING_INDICATOR: 'typing:indicator',
@@ -66,4 +67,4 @@ export function createApiErrorResponse({ code, message, details, requestId }) {
   return payload;
 }
 
-export { GROUP_ASSIGNABLE_ROLES, mayRemoveGroupMember } from './groupRoles.js';
+export { GROUP_ASSIGNABLE_ROLES, mayRemoveGroupMember, canPostInConversation } from './groupRoles.js';

@@ -9,3 +9,9 @@ export const GROUP_ASSIGNABLE_ROLES = Object.freeze(['admin', 'moderator', 'memb
 export function mayRemoveGroupMember(actorRole, targetRole) {
   return Object.hasOwn(removableByRole, actorRole) && removableByRole[actorRole].has(targetRole);
 }
+
+export function canPostInConversation(conversation, role) {
+  if (!conversation || !role) return false;
+  if (conversation.type !== 'group' || !conversation.announcementOnly) return true;
+  return role === 'owner' || role === 'admin';
+}
