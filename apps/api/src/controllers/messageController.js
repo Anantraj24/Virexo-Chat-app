@@ -1,6 +1,7 @@
 import prisma from '../config/prisma.js';
 import { NotFoundError, ForbiddenError, BadRequestError } from '../utils/errors.js';
 import { createApiResponse, SOCKET_EVENTS } from '@virexo/shared';
+import { advanceReceiptCursor } from '../services/receiptCursor.js';
 import { markRead } from '../services/receiptService.js';
 import { getIO } from '../socket/socketServer.js';
 import { deleteResource } from '../services/cloudinary.js';
@@ -115,13 +116,8 @@ export async function createMessage(req, res, next) {
         where: { id: conversationId },
         data: { lastMessageId: saved.id, updatedAt: now },
       });
-      await tx.conversationMember.update({
-        where: { userId_conversationId: membership },
-        data: {
-          lastReadAt: stillMember.lastReadAt > now ? stillMember.lastReadAt : now,
-          lastDeliveredAt: stillMember.lastDeliveredAt > now ? stillMember.lastDeliveredAt : now,
-        },
-      });
+      const [receipt] = await advanceReceiptCursor(tx, { conversationId, userId: currentUserId, date: now, read: true });
+      if (!receipt) throw new ForbiddenError('You are not a member of this conversation', 'NOT_A_MEMBER');
       return { message: saved, isExisting: false };
     }, { isolationLevel: 'ReadCommitted' });
 
@@ -875,13 +871,7 @@ export async function forwardMessage(req, res, next) {
           updatedAt: now
         }
       }),
-      prisma.conversationMember.update({
-        where: { userId_conversationId: { userId: currentUserId, conversationId } },
-        data: {
-          lastReadAt: now,
-          lastDeliveredAt: now
-        }
-      })
+      advanceReceiptCursor(prisma, { conversationId, userId: currentUserId, date: now, read: true }),
     ]);
 
     try {

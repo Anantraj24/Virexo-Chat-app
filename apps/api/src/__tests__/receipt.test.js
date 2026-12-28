@@ -113,6 +113,31 @@ describe('Delivery & Read State Integration Tests (Phase 11)', () => {
     expect(member2.lastReadAt.getTime()).toBeCloseTo(result.lastReadAt.getTime(), -2);
   });
 
+  it('keeps the newer delivery when devices report messages out of order during a read', async () => {
+    const sender = await createTestUser('concurrent_sender', 'send@example.test');
+    const reader = await createTestUser('concurrent_reader', 'read@example.test');
+    const conversation = await prisma.conversation.create({ data: {
+      type: 'direct', members: { create: [{ userId: sender.id }, { userId: reader.id }] },
+    } });
+    const createMessage = (createdAt) => prisma.message.create({ data: {
+      conversationId: conversation.id, senderId: sender.id, content: 'Synthetic message', createdAt,
+    } });
+    const older = await createMessage(new Date('2026-01-01T00:00:00Z'));
+    const newer = await createMessage(new Date(Date.now() + 60000));
+    expect(await markDelivered(conversation.id, reader.id, newer.id)).toEqual(newer.createdAt);
+    const [stale, read] = await Promise.all([
+      markDelivered(conversation.id, reader.id, older.id),
+      markRead(conversation.id, reader.id),
+    ]);
+    const member = await prisma.conversationMember.findUnique({ where: {
+      userId_conversationId: { userId: reader.id, conversationId: conversation.id },
+    } });
+    expect(stale).toEqual(newer.createdAt);
+    expect(member.lastDeliveredAt).toEqual(newer.createdAt);
+    expect(member.lastReadAt).toEqual(read.lastReadAt);
+    expect(read.unreadCount).toBe(1);
+  });
+
   it('should sync receipts for user reconnect', async () => {
     const user1 = await createTestUser('sync_user1', 'sync1@example.com');
     const user2 = await createTestUser('sync_user2', 'sync2@example.com');

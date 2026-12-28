@@ -31,6 +31,20 @@ describe('Receipt Store & Sync Helpers', () => {
     expect(receipts.members[0].status).toBe('read');
   });
 
+  it('does not rewind either cursor when socket packets arrive late', () => {
+    const latest = '2026-08-03T15:50:00.000Z';
+    const older = '2026-08-03T15:40:00.000Z';
+    const { updateReceipt } = useSocketStore.getState();
+    const identity = { conversationId: 'conv_1', userId: 'user_1' };
+    updateReceipt({ ...identity, status: 'read', lastReadAt: latest });
+    updateReceipt({ ...identity, status: 'read', lastReadAt: older });
+    updateReceipt({ ...identity, status: 'delivered', lastDeliveredAt: latest });
+    updateReceipt({ ...identity, status: 'delivered', lastDeliveredAt: older });
+    expect(useSocketStore.getState().receipts.conv_1.members[0]).toMatchObject({
+      lastReadAt: latest, lastDeliveredAt: latest, status: 'read',
+    });
+  });
+
   it('should synchronize receipt state on reconnect', () => {
     const syncData = {
       conv_100: {

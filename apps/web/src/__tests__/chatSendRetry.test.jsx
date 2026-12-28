@@ -1,6 +1,7 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useChat } from '../hooks/useChat';
+import { useSocketStore } from '../store/useSocketStore';
 import { useAuthStore } from '../store/useAuthStore';
 import { getConversationRequest } from '../api/conversationApi';
 import { getMessageHistoryRequest, markReadRequest, sendMessageRequest } from '../api/messageApi';
@@ -57,6 +58,23 @@ describe('Chat send retries', () => {
     expect(result.current.replyingTo.id).toBe('second-reply');
     expect(result.current.messages.map(({ id }) => id)).toEqual(['server-message']);
     expect(result.current.failedMessages).toHaveLength(0);
+  });
+
+  it('updates outgoing bubble status without a conversation reload', async () => {
+    useSocketStore.setState({ receipts: {} });
+    const createdAt = '2026-12-28T09:00:00.000Z';
+    getMessageHistoryRequest.mockResolvedValue({ data: { messages: [
+      { id: 'sent_message', senderId: 'account-a', createdAt, status: 'sent' },
+      { id: 'received_message', senderId: 'account-b', createdAt, status: 'sent' },
+    ] } });
+    const { result } = renderHook(() => useChat('thread-a'));
+    await waitFor(() => expect(result.current.messages).toHaveLength(2));
+    const event = { conversationId: 'thread-a', userId: 'account-b' };
+    act(() => useSocketStore.getState().updateReceipt({ ...event, status: 'delivered', lastDeliveredAt: createdAt }));
+    expect(result.current.messages.map(({ status }) => status)).toEqual(['delivered', 'sent']);
+    act(() => useSocketStore.getState().updateReceipt({ ...event, status: 'read', lastReadAt: createdAt }));
+    expect(result.current.messages.map(({ status }) => status)).toEqual(['read', 'sent']);
+    expect(getMessageHistoryRequest).toHaveBeenCalledTimes(1);
   });
 
   it('does not display or retry a failed message in another conversation', async () => {

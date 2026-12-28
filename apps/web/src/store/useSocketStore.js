@@ -2,6 +2,11 @@ import { create } from 'zustand';
 
 const STABLE_EMPTY_ARRAY = Object.freeze([]);
 
+function latestReceiptDate(current, incoming) {
+  if (!incoming || !Number.isFinite(Date.parse(incoming))) return current;
+  return !current || Date.parse(incoming) > Date.parse(current) ? incoming : current;
+}
+
 export const useSocketStore = create((set, get) => ({
   connected: false,
   onlineUsers: {}, // userId -> 'online' | 'offline'
@@ -53,22 +58,18 @@ export const useSocketStore = create((set, get) => ({
       const currentReceipt = state.receipts[conversationId] || { members: [] };
       const updatedMembers = [...currentReceipt.members];
 
-      const idx = updatedMembers.findIndex((m) => (m.userId.id || m.userId).toString() === userId.toString());
-      if (idx >= 0) {
-        updatedMembers[idx] = {
-          ...updatedMembers[idx],
-          ...(lastReadAt ? { lastReadAt } : {}),
-          ...(lastDeliveredAt ? { lastDeliveredAt } : {}),
-          status,
-        };
-      } else {
-        updatedMembers.push({
-          userId,
-          lastReadAt,
-          lastDeliveredAt,
-          status,
-        });
-      }
+      const idx = updatedMembers.findIndex((member) => String(member.userId?.id ?? member.userId) === String(userId));
+      const existing = updatedMembers[idx];
+      const mergedRead = latestReceiptDate(existing?.lastReadAt, lastReadAt);
+      const mergedDelivered = latestReceiptDate(existing?.lastDeliveredAt, lastDeliveredAt);
+      const next = {
+        userId,
+        lastReadAt: mergedRead,
+        lastDeliveredAt: mergedDelivered,
+        status: mergedRead ? 'read' : mergedDelivered ? 'delivered' : status,
+      };
+      if (idx < 0) updatedMembers.push(next);
+      else updatedMembers[idx] = next;
 
       return {
         receipts: {

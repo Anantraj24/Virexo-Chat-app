@@ -35,6 +35,20 @@ export function useChat(conversationId, jumpToMessageId = null) {
 
   const [conversation, setConversation] = useState(null);
   const [messages, setMessages] = useState([]);
+  const receiptMembers = useSocketStore((state) => state.receipts[conversationId]?.members);
+  const visibleMessages = useMemo(() => {
+    if (!receiptMembers?.length || !currentUser?.id) return messages;
+    const others = receiptMembers.filter(({ userId }) => userId !== currentUser.id);
+    const newestRead = Math.max(0, ...others.map(({ lastReadAt }) => Date.parse(lastReadAt) || 0));
+    const newestDelivery = Math.max(0, ...others.map(({ lastDeliveredAt }) => Date.parse(lastDeliveredAt) || 0));
+    return messages.map((message) => {
+      if (message.senderId !== currentUser.id || message.status === 'sending' || message.status === 'read') return message;
+      const time = Date.parse(message.createdAt);
+      if (time <= newestRead) return { ...message, status: 'read' };
+      if (time <= newestDelivery && message.status !== 'delivered') return { ...message, status: 'delivered' };
+      return message;
+    });
+  }, [messages, receiptMembers, currentUser?.id]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [inputText, setInputText] = useState('');
@@ -247,10 +261,9 @@ export function useChat(conversationId, jumpToMessageId = null) {
       }
     };
 
-    const handleReceiptUpdate = ({ conversationId: eventConvId, receipts }) => {
-      if (eventConvId === cid) {
-        useSocketStore.getState().syncReceiptState({ [eventConvId]: receipts });
-      }
+    const handleReceiptUpdate = ({ conversationId: eventConvId, userId, status, lastReadAt, lastDeliveredAt }) => {
+      if (eventConvId !== cid || !userId || (status !== 'read' && status !== 'delivered')) return;
+      useSocketStore.getState().updateReceipt({ conversationId: eventConvId, userId, status, lastReadAt, lastDeliveredAt });
     };
 
     socket.on(SOCKET_EVENTS.MESSAGE_NEW, handleNewMessage);
@@ -716,7 +729,7 @@ export function useChat(conversationId, jumpToMessageId = null) {
 
   return {
     conversation,
-    messages,
+    messages: visibleMessages,
     loading,
     error,
     inputText,

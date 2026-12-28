@@ -1,19 +1,10 @@
 import prisma from '../config/prisma.js';
 import { SOCKET_EVENTS } from '@virexo/shared';
+import { advanceReceiptCursor } from './receiptCursor.js';
 import { getIO } from '../socket/socketServer.js';
 
 export async function markDelivered(conversationId, userId, messageId) {
   try {
-    const conversation = await prisma.conversation.findUnique({
-      where: { id: conversationId },
-      include: { members: true }
-    });
-    
-    if (!conversation) return null;
-
-    const member = conversation.members.find((m) => m.userId === userId);
-    if (!member) return null;
-
     let targetDate = new Date();
     if (messageId) {
       const msg = await prisma.message.findFirst({
@@ -24,14 +15,8 @@ export async function markDelivered(conversationId, userId, messageId) {
       targetDate = msg.createdAt;
     }
 
-    // Idempotent check: set lastDeliveredAt to max date
-    if (!member.lastDeliveredAt || targetDate > member.lastDeliveredAt) {
-      member.lastDeliveredAt = targetDate;
-      await prisma.conversationMember.update({
-        where: { userId_conversationId: { userId, conversationId } },
-        data: { lastDeliveredAt: targetDate }
-      });
-    }
+    const [member] = await advanceReceiptCursor(prisma, { conversationId, userId, date: targetDate });
+    if (!member) return null;
 
     // Broadcast delivery receipt to conversation room
     try {
@@ -54,36 +39,18 @@ export async function markDelivered(conversationId, userId, messageId) {
 
 export async function markRead(conversationId, userId) {
   try {
-    const conversation = await prisma.conversation.findUnique({
-      where: { id: conversationId },
-      include: { members: true }
-    });
-    
-    const user = await prisma.user.findUnique({
-      where: { id: userId }
-    });
-
-    if (!conversation || !user) return null;
-
-    const member = conversation.members.find((m) => m.userId === userId);
+    const user = await prisma.user.findUnique({ where: { id: userId }, select: { privacySettings: true } });
+    if (!user) return null;
+    const [member] = await advanceReceiptCursor(prisma, { conversationId, userId, date: new Date(), read: true });
     if (!member) return null;
-
-    const now = new Date();
-    
-    await prisma.conversationMember.update({
-      where: { userId_conversationId: { userId, conversationId } },
-      data: {
-        lastReadAt: now,
-        lastDeliveredAt: now
-      }
-    });
+    const { lastReadAt } = member;
 
     // Calculate unread count for current user
     const unreadCount = await prisma.message.count({
       where: {
         conversationId,
         senderId: { not: userId },
-        createdAt: { gt: now },
+        createdAt: { gt: lastReadAt },
         isDeleted: false,
       }
     });
@@ -109,14 +76,14 @@ export async function markRead(conversationId, userId) {
           conversationId,
           userId,
           status: 'read',
-          lastReadAt: now.toISOString(),
+          lastReadAt: lastReadAt.toISOString(),
         });
       }
     } catch {
       // Ignore if socket IO server is not booted in test mode
     }
 
-    return { lastReadAt: now, unreadCount };
+    return { lastReadAt, unreadCount };
   } catch {
     return null;
   }

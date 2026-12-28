@@ -112,3 +112,8 @@
 
 - Seven focused web tests passed, including reusing the original reply ID, attachment and send key, preserving a newer draft, and rejecting a retry in another room.
 - Failure retries are still in memory. Browser restart and reconnect must be verified with the future persistent outbox. No backend, production setting or database schema changed in this checkpoint.
+
+## Receipt ordering and live web status checkpoint
+
+- Passed: 34 focused API tests with disposable PostgreSQL, and seven focused web tests. An older delivery update and concurrent read do not replace a newer delivery timestamp. Outgoing message status updates in the web view without fetching history again.
+- Lint, Prisma generation and web build passed. No schema, production database or provider was changed. Reconnect gap recovery and receipt privacy in stored snapshots are separate gates.
