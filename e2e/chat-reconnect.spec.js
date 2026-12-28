@@ -1,5 +1,8 @@
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { expect, test } from '@playwright/test';
+import { chromium, expect, test } from '@playwright/test';
 
 const api = 'http://127.0.0.1:5589/api/v1';
 
@@ -135,5 +138,64 @@ test('queues text offline and replays the same send key after a lost response', 
     expect(errors).toEqual([]);
   } finally {
     await Promise.all([first.close(), second.close()]);
+  }
+});
+
+test('replays a saved text after closing and reopening the sender browser', async ({ browser }) => {
+  const baseURL = 'http://127.0.0.1:4178';
+  const profile = await mkdtemp(join(tmpdir(), 'virexo-outbox-profile-'));
+  const options = { baseURL, executablePath: process.env.VIREXO_CHROMIUM || undefined };
+  const receiverContext = await browser.newContext({ baseURL });
+  let senderContext;
+  try {
+    senderContext = await chromium.launchPersistentContext(profile, options);
+    const sender = await signUp(senderContext, 'restart_a');
+    const receiver = await signUp(receiverContext, 'restart_b');
+    const direct = await senderContext.request.post(`${api}/conversations/direct`, {
+      headers: sender.headers, data: { recipientId: receiver.user.id },
+    });
+    expect(direct.status()).toBe(201);
+    const { data: { conversation: { id } } } = await direct.json();
+    const senderLabel = new RegExp(sender.user.username);
+    const receiverLabel = new RegExp(receiver.user.username);
+    const senderPage = senderContext.pages()[0] ?? await senderContext.newPage();
+    const receiverPage = await receiverContext.newPage();
+    await Promise.all([senderPage.goto('/'), receiverPage.goto('/')]);
+    await senderPage.getByRole('navigation', { name: 'Conversations' }).getByRole('link', { name: receiverLabel }).click();
+    await receiverPage.getByRole('navigation', { name: 'Conversations' }).getByRole('link', { name: senderLabel }).click();
+    await expect(senderPage.getByRole('textbox', { name: 'Message' })).toBeEnabled();
+    await expect(receiverPage.getByRole('textbox', { name: 'Message' })).toBeVisible();
+    await senderContext.setOffline(true);
+    await expect(senderPage.getByText(/Text sent in this open chat/)).toBeVisible();
+    const content = 'Still queued after a browser restart';
+    await senderPage.getByRole('textbox', { name: 'Message' }).fill(content);
+    await senderPage.getByRole('textbox', { name: 'Message' }).press('Enter');
+    await expect(senderPage.getByRole('img', { name: 'Queued on this device' })).toBeVisible();
+    const readQueue = (page) => page.evaluate(async ({ account, room }) => {
+      const { listQueuedTexts } = await import('/src/lib/messageOutbox.js');
+      return listQueuedTexts(account, room);
+    }, { account: sender.user.id, room: id });
+    const [local] = await readQueue(senderPage);
+    expect(local).toMatchObject({ content, accountId: sender.user.id, conversationId: id });
+    await senderContext.close();
+    senderContext = null;
+    await expect(receiverPage.getByText(content, { exact: true })).toHaveCount(0);
+
+    senderContext = await chromium.launchPersistentContext(profile, options);
+    const reopened = senderContext.pages()[0] ?? await senderContext.newPage();
+    await reopened.goto('/');
+    await expect(reopened.getByRole('navigation', { name: 'Conversations' }).getByRole('link', { name: receiverLabel })).toBeVisible();
+    expect((await readQueue(reopened))[0].idempotencyKey).toBe(local.idempotencyKey);
+    await reopened.getByRole('navigation', { name: 'Conversations' }).getByRole('link', { name: receiverLabel }).click();
+    await expect(receiverPage.getByText(content, { exact: true })).toHaveCount(1);
+    await expect(reopened.getByText(content, { exact: true })).toHaveCount(1);
+    await expect.poll(async () => (await readQueue(reopened)).length).toBe(0);
+    const history = await senderContext.request.get(`${api}/messages/conversation/${id}`, { headers: sender.headers });
+    expect(history.status()).toBe(200);
+    const { data } = await history.json();
+    expect(data.messages.filter(({ idempotencyKey }) => idempotencyKey === local.idempotencyKey)).toHaveLength(1);
+  } finally {
+    await Promise.all([senderContext?.close(), receiverContext.close()]);
+    await rm(profile, { recursive: true, force: true });
   }
 });

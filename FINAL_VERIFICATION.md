@@ -137,3 +137,8 @@
 
 - Passed 83 web tests after correcting a null-scope regression. A real two-browser Chromium test verified that a text sent while offline stayed local, then delivered after reconnect. The test deliberately lost the first HTTP response after the server committed the message; retry reused its client key and the database-backed history showed exactly one message.
 - This flow requires a signed-in browser and an already-open room. It is not cold-start offline access, background synchronization of all rooms, or native Android support. Attachments and voice notes still require a connection.
+
+## Offline text after browser restart
+
+- Passed one real Chromium restart test with a persistent synthetic sender profile and a separate authenticated recipient. The sender truly closed, retained the message and original key in IndexedDB, then replayed after opening the room. The recipient saw one bubble; the server history had one row and the successful acknowledgement removed the pending record.
+- This checkpoint only adds a regression test and docs; the previous web build is unchanged. It did not test a forced browser crash, mobile Safari, Android or production.
