@@ -3,6 +3,9 @@ import { BadRequestError, NotFoundError, ForbiddenError } from '../utils/errors.
 import { createApiResponse } from '@virexo/shared';
 import { triggerNotification } from './notificationController.js';
 import { getIO } from '../socket/socketServer.js';
+import { env } from '../config/env.js';
+import { presenceManager } from '../socket/presenceManager.js';
+import { readDistributedPresence } from '../socket/distributedPresence.js';
 
 // Helper: Generate a unique string for a direct conversation between two users
 function generateDirectKey(userId1, userId2) {
@@ -19,7 +22,6 @@ const conversationInclude = {
           username: true,
           displayName: true,
           avatarUrl: true,
-          status: true,
           bio: true,
           role: true
         }
@@ -193,6 +195,43 @@ export async function getConversationById(req, res, next) {
     }
 
     res.status(200).json(createApiResponse(true, { conversation }));
+  } catch (error) {
+    next(error);
+  }
+}
+
+// GET /api/v1/conversations/:id/presence — Snapshot for the active direct conversation
+export async function getDirectPresence(req, res, next) {
+  try {
+    const conversation = await prisma.conversation.findFirst({
+      where: {
+        id: req.params.id,
+        type: 'direct',
+        members: { some: { userId: req.user.id } },
+      },
+      select: {
+        members: {
+          where: { userId: { not: req.user.id } },
+          take: 1,
+          select: { user: { select: { id: true, privacySettings: true, lastSeen: true } } },
+        },
+      },
+    });
+    if (!conversation) throw new NotFoundError('Direct conversation not found', 'CONVERSATION_NOT_FOUND');
+    const peer = conversation.members[0]?.user;
+    let privacy = peer?.privacySettings;
+    if (typeof privacy === 'string') {
+      try { privacy = JSON.parse(privacy); } catch { privacy = null; }
+    }
+
+    const status = privacy?.showOnlineStatus === true
+      ? env.SOCKET_REDIS_URL
+        ? await readDistributedPresence(peer.id)
+        : presenceManager.getConnectionCount(peer.id) > 0 ? 'online' : 'offline'
+      : null;
+    const lastSeen = !env.SOCKET_REDIS_URL && privacy?.showLastSeen === true ? peer.lastSeen : null;
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.status(200).json(createApiResponse(true, { status, lastSeen }));
   } catch (error) {
     next(error);
   }

@@ -4,6 +4,7 @@ import {
   createGroup,
   listConversations,
   getConversationById,
+  getDirectPresence,
   updateGroup,
   addMembers,
   removeMember,
@@ -37,6 +38,7 @@ router.get('/', listConversationsRules, listConversations);
 
 // Conversation details & group management
 router.get('/:id', getConversationById);
+router.get('/:id/presence', getDirectPresence);
 router.patch('/:id', updateGroupRules, updateGroup);
 
 // Member management

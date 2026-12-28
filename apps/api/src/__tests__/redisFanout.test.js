@@ -77,6 +77,7 @@ it.skipIf(!binary)('fans out between live API instances and recovers after stopp
   const sockets = [];
   const processes = [];
   let conversation;
+  let direct;
 
   async function startRedis() {
     const resource = child(binary, ['--bind', '127.0.0.1', '--port', String(port), '--dir', root, '--save', '', '--appendonly', 'no']);
@@ -132,14 +133,51 @@ it.skipIf(!binary)('fans out between live API instances and recovers after stopp
       { userId: bob.user.id, role: 'member' },
     ]);
 
+    direct = await createConversation([
+      { userId: alice.user.id, role: 'member' },
+      { userId: bob.user.id, role: 'member' },
+    ], 'direct');
+
     const [a, b] = await Promise.all([startApi(), startApi()]);
+    async function presence(expected) {
+      for (let n = 0; n < 20; n++) {
+        const response = await endpoint(a, `/api/v1/conversations/${direct.id}/presence`, {
+          headers: { Authorization: `Bearer ${alice.token}` },
+        });
+        expect(response.status).toBe(200);
+        expect(response.headers.get('cache-control')).toBe('private, no-store');
+        const snapshot = (await response.json()).data;
+        if (snapshot.status === expected) {
+          expect(snapshot.lastSeen).toBeNull();
+          return;
+        }
+        await wait(100);
+      }
+      throw new Error(`Expected direct presence: ${expected}`);
+    }
     await Promise.all([status(a, 503), status(b, 503)]);
     // Exercise initial Redis outages long enough to hit command timeouts.
     await wait(1800);
     let redis = await startRedis();
     await Promise.all([status(a, 200), status(b, 200)]);
 
+    await presence('offline');
     let receiver = await connect(b, bob);
+    await presence('online');
+    const secondDevice = await connect(a, bob);
+    await presence('online');
+    secondDevice.close();
+    await presence('online');
+    await prisma.user.update({
+      where: { id: bob.user.id },
+      data: { privacySettings: { showOnlineStatus: false, showLastSeen: false } },
+    });
+    await presence(null);
+    await prisma.user.update({
+      where: { id: bob.user.id },
+      data: { privacySettings: { showOnlineStatus: true, showLastSeen: true } },
+    });
+    await presence('online');
     expect(await receiver.timeout(2500).emitWithAck(SOCKET_EVENTS.JOIN_CONVERSATION, { conversationId: conversation.id }))
       .toMatchObject({ success: true });
     let next = once(receiver, SOCKET_EVENTS.MESSAGE_NEW, { signal: AbortSignal.timeout(3500) });
@@ -152,6 +190,7 @@ it.skipIf(!binary)('fans out between live API instances and recovers after stopp
     disconnected.catch(() => {});
     await redis.stop();
     await disconnected;
+    await presence(null);
     await Promise.all([status(a, 503), status(b, 503)]);
     expect((await endpoint(a, '/health')).status).toBe(200);
     const offline = await send(a, alice, 'Stored during Redis outage');
@@ -160,7 +199,9 @@ it.skipIf(!binary)('fans out between live API instances and recovers after stopp
 
     redis = await startRedis();
     await Promise.all([status(a, 200), status(b, 200)]);
+    await presence('offline');
     receiver = await connect(b, bob);
+    await presence('online');
     expect(await receiver.timeout(2500).emitWithAck(SOCKET_EVENTS.JOIN_CONVERSATION, { conversationId: conversation.id }))
       .toMatchObject({ success: true });
     const history = await endpoint(b, `/api/v1/messages/conversation/${conversation.id}`, {
@@ -189,10 +230,13 @@ it.skipIf(!binary)('fans out between live API instances and recovers after stopp
     expect((await send(a, alice, 'After membership removal')).status).toBe(201);
     await wait(500);
     expect(receivedAfterRemoval).toEqual([]);
+    receiver.close();
+    await presence('offline');
   } finally {
     for (const socket of sockets) socket.close();
     await Promise.allSettled(processes.map((proc) => proc.stop()));
     if (conversation) await prisma.conversation.delete({ where: { id: conversation.id } });
+    if (direct) await prisma.conversation.delete({ where: { id: direct.id } });
     if (users.length) await prisma.user.deleteMany({ where: { id: { in: users } } });
     await rm(root, { recursive: true, force: true });
   }

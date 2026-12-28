@@ -2,6 +2,7 @@ import { SOCKET_EVENTS, parseConversationId, parseDeliveryPayload } from '@virex
 import prisma from '../config/prisma.js';
 import { env } from '../config/env.js';
 import { presenceManager } from './presenceManager.js';
+import { trackDistributedPresence } from './distributedPresence.js';
 import { markDelivered, markRead, syncReceiptsForUser } from '../services/receiptService.js';
 
 function sendAck(ack, result) {
@@ -19,10 +20,11 @@ export function setupSocketHandlers(io, socket) {
 
   socket.join(`user:${userId}`);
 
+  if (env.SOCKET_REDIS_URL) trackDistributedPresence(socket);
   const { isFirstTab } = env.SOCKET_REDIS_URL ? {} : presenceManager.trackConnect(userId, socket.id);
   if (isFirstTab) {
     presenceManager.updateUserStatusThrottled(userId, 'online');
-    io.emit(SOCKET_EVENTS.USER_PRESENCE, {
+    io.to(`user:${userId}`).emit(SOCKET_EVENTS.USER_PRESENCE, {
       userId,
       username: user.username,
       status: 'online',
@@ -130,7 +132,7 @@ export function setupSocketHandlers(io, socket) {
     if (isLastTab) {
       const now = new Date();
       presenceManager.updateUserStatusThrottled(userId, 'offline');
-      io.emit(SOCKET_EVENTS.USER_PRESENCE, {
+      io.to(`user:${userId}`).emit(SOCKET_EVENTS.USER_PRESENCE, {
         userId,
         username: user.username,
         status: 'offline',

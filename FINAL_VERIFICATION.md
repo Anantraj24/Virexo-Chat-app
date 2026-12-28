@@ -49,3 +49,10 @@
 - The server accepts the existing web payload shapes and legacy room ID strings for join and leave. Contract fixture tests cover bounded IDs, optional delivery IDs and explicit validation errors.
 - Real Socket.IO tests verified invalid events do not interrupt a valid session, typing does not emit before joining, and leaving clears the typing indicator. PostgreSQL confirmed an explicit delivery receipt cannot move the cursor for a nonexistent message or a message belonging to another conversation.
 - Lint, Prisma generation, the production web build and 35 targeted tests passed locally, including the two-node Redis recovery test. No Android client was run, and no production settings changed.
+
+## Direct-chat presence checkpoint
+
+- Real Redis and PostgreSQL: the same peer connected to two API processes and remained online after one connection closed. Closing the last connection made the peer offline.
+- The test also verified that hiding online status returned a null snapshot, and a Redis outage returned null while PostgreSQL chat history remained available. The snapshot became valid again after Redis restarted and the peer reconnected.
+- Per-device leases expire after 36 seconds without renewal. The integration run verified normal disconnect and Redis restart, not a timed hard-kill expiry run. Distributed last-seen, group presence and production settings were not changed.
+- Lint, Prisma generation, 22 targeted API tests and all 70 web unit tests passed. No browser interaction or live Render deployment was verified by this run.

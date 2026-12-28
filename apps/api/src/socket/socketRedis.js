@@ -5,6 +5,8 @@ import { logger } from '../utils/logger.js';
 
 let bridge;
 
+export const getSocketRedisConnection = () => bridge?.ready ? bridge.publisher : null;
+
 export const isSocketRedisReady = () => !env.SOCKET_REDIS_URL || Boolean(bridge?.ready);
 
 export function configureSocketRedis(io) {

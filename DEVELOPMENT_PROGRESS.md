@@ -5,7 +5,7 @@ Original `main`: `b0718d00850e33c9412ad7450c45e77bd5fa13d5`. This is an incremen
 | Phase | Status | Evidence and next gate |
 | --- | --- | --- |
 | 01 Web UX | PARTIALLY COMPLETE | Removed stock conversations, sample messages, invented user details and disabled stand-in actions from authenticated chat. Rebuilt shell, inbox, header, conversation details, composer, notifications and account actions around existing API contracts. Workspace slice tested locally; finish dependent screens when their APIs are implemented. See FINAL_VERIFICATION.md. |
-| 02 Backend/database | PARTIALLY COMPLETE | PostgreSQL baseline and safe disposable test target verified. Real database outage and recovery verified; transaction rollback passed on synthetic data. API contract notes now match core routes. Graceful shutdown with an authenticated WebSocket verified. Shared Redis HTTP rate limits and reconnect verified across two instances. Optional Socket.IO fanout and Redis outage recovery verified across two API instances. Shared V1 socket payload fixtures and server-side validation are in place. Distributed presence and broader shared REST contracts remain. |
+| 02 Backend/database | PARTIALLY COMPLETE | PostgreSQL baseline and safe disposable test target verified. Real database outage and recovery verified; transaction rollback passed on synthetic data. API contract notes now match core routes. Graceful shutdown with an authenticated WebSocket verified. Shared Redis HTTP rate limits and reconnect verified across two instances. Optional Socket.IO fanout and Redis outage recovery verified across two API instances. Shared V1 socket payload fixtures and server-side validation are in place. Active direct chats have an authenticated, privacy-aware presence snapshot powered by per-device Redis leases when fanout is enabled. Broader shared REST contracts and distributed last-seen remain. |
 | 03 Identity | NOT STARTED | Existing password sign-in and cookies are retained. Verify refresh lifecycles, then add supported Google/OTP and device-session flows. |
 | 04 Realtime chat | NOT STARTED | Existing API/socket features require integrated two-client test and stable idempotency/ordering evidence. |
 | 05 Offline and sync | NOT STARTED | Establish account-scoped storage and durable outbox before claiming offline send. |
@@ -29,6 +29,8 @@ Original `main`: `b0718d00850e33c9412ad7450c45e77bd5fa13d5`. This is an incremen
 - Phase 02 realtime transport: cross-instance delivery and HTTP history recovery verified on disposable services. Presence stays disabled in this mode until distributed tracking is designed.
 
 - Phase 02 socket contracts: validated incoming IDs, joined-room typing, conversation-scoped delivery receipts, and shared JSON examples for client tests. Monotonic receipt handling under races and Android execution remain unverified.
+
+- Phase 02 presence: the active direct chat refreshes status separately from messages. A Redis outage or hidden status is represented as unknown rather than using stale stored status.
 
 ## Resume
 

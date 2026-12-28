@@ -45,7 +45,7 @@ All API endpoints are prefixed with the current version namespace:
 | `/search/*` | 1 minute | 30 requests | HTTP 429 |
 | General API limiter | 5 minutes | 300 requests | HTTP 429 |
 
-The figures above are production defaults. With no REDIS_URL, HTTP counters remain process-local. With REDIS_URL configured, API instances connected to the same Redis database share the counters, and guarded routes return 503 rather than proceeding if the store is unavailable. Socket.IO delivery has a separate optional setting, `SOCKET_REDIS_URL`. Redis events are best effort: clients reconnect and reconcile message history over HTTP. Distributed presence is not implemented.
+The figures above are production defaults. With no REDIS_URL, HTTP counters remain process-local. With REDIS_URL configured, API instances connected to the same Redis database share the counters, and guarded routes return 503 rather than proceeding if the store is unavailable. Socket.IO delivery has a separate optional setting, `SOCKET_REDIS_URL`. Redis events are best effort: clients reconnect and reconcile message history over HTTP. Direct-chat presence is exposed through a separate membership-scoped endpoint.
 
 ---
 
@@ -149,3 +149,7 @@ Reusable examples: [socket-v1.examples.json](../packages/shared/contracts/socket
 - Typing and read events accept objects with a string `conversationId`. Typing is accepted only in joined rooms; its timer is cleaned up when leaving or disconnecting. A malformed typing or receipt event is ignored without mutating chat state.
 - `message:delivered` also accepts an optional string `messageId`. If present, it must identify an existing, nondeleted message in that conversation. Omitting it retains the legacy conversation-level receipt.
 - IDs contain 1–128 ASCII letters, digits, underscores or hyphens. `sync:receipts` retains an acknowledgement-only request: a read failure now reports `CHAT_UNAVAILABLE` instead of returning fabricated empty history. These versioned examples cover incoming realtime events only; Android and broader REST contracts are not implied.
+
+## Direct-chat presence snapshot
+
+`GET /api/v1/conversations/:id/presence` requires membership in a direct conversation. It returns `data.status` as `online`, `offline`, or `null`. Null means the peer has hidden their status or Redis presence is unavailable; it is not an offline signal. The response is private and not cacheable. The web app polls only the active chat. Single-instance last-seen is returned only when allowed; fanout mode omits it pending a distributed last-seen policy.

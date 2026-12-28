@@ -7,7 +7,8 @@ import { ForwardMessageModal } from './chat/ForwardMessageModal';
 import { ContactDetailsSidebar } from './chat/ContactDetailsSidebar';
 import { ReportModal } from './modals/ReportModal';
 import { useOutletContext, useParams, useSearchParams } from 'react-router-dom';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { getDirectPresenceRequest } from '../api/conversationApi';
 
 export function ChatLayout() {
   const { id } = useParams();
@@ -18,6 +19,30 @@ export function ChatLayout() {
   const [detailsOpen, setDetailsOpen] = useState(false);
   
   const chat = useChat(id, jumpTo);
+  const [presence, setPresence] = useState(null);
+  const direct = chat.conversation?.id === id && chat.conversation?.type === 'direct';
+
+  useEffect(() => {
+    if (!id || !direct || online === false) return;
+    const abort = new AbortController();
+    let timer;
+    async function refresh() {
+      try {
+        const response = await getDirectPresenceRequest(id, abort.signal);
+        if (!abort.signal.aborted) setPresence({ id, ...response.data });
+      } catch {
+        if (!abort.signal.aborted) setPresence({ id, status: null, lastSeen: null });
+      } finally {
+        if (!abort.signal.aborted) timer = setTimeout(refresh, 15000);
+      }
+    }
+    void refresh();
+    return () => { abort.abort(); clearTimeout(timer); };
+  }, [id, direct, online]);
+
+  const peer = chat.getRecipient();
+  const snapshot = direct && presence?.id === id && online !== false ? presence : null;
+  const recipient = peer && { ...peer, status: snapshot?.status, lastSeen: snapshot?.lastSeen };
 
   return (
     <div className="vx-chat">
@@ -25,7 +50,7 @@ export function ChatLayout() {
       <div className="vx-chat-flow">
         <ChatHeader
           conversation={chat.conversation}
-          recipient={chat.getRecipient()}
+          recipient={recipient}
           formatLastSeen={chat.formatLastSeen}
           onReportUser={() => setReportTarget({ type: 'user', id: chat.getRecipient()?.id, name: chat.getRecipient()?.username })}
           onReportConversation={() => setReportTarget({ type: 'conversation', id: chat.conversation?.id, name: chat.conversation?.name })}
@@ -83,7 +108,7 @@ export function ChatLayout() {
       <ContactDetailsSidebar
         isOpen={detailsOpen}
         onClose={() => setDetailsOpen(false)}
-        recipient={chat.getRecipient()}
+        recipient={recipient}
         conversation={chat.conversation}
         messages={chat.messages}
       />

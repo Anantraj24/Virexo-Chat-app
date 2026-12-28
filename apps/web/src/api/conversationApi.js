@@ -15,6 +15,9 @@ export const listConversationsRequest = ({ cursor, limit = 20 } = {}) => {
   return apiClient.get(`${CONV_BASE}?${query.toString()}`);
 };
 
+export const getDirectPresenceRequest = (id, signal) =>
+  apiClient.get(`${CONV_BASE}/${id}/presence`, { signal });
+
 export const getConversationRequest = (id) =>
   apiClient.get(`${CONV_BASE}/${id}`);
 
