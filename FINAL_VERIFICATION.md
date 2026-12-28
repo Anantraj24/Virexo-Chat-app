@@ -243,3 +243,8 @@
 
 - All 88 web tests passed, along with targeted lint and a production Vite build. The web suite verified user-initiated SDK loading, binding the server nonce, and aborting when the local account changes.
 - A real Chromium run verified linking from Settings, signing in from a second browser, and refreshing the resulting Virexo session. It used synthetic Google browser and server providers, real loopback API routes and disposable PostgreSQL. No request to Google or production deployment was performed.
+
+## Protected startup recovery
+
+- Nine targeted web tests, targeted lint and the production Vite build passed. One Chromium case with the real local API temporarily cut refresh at startup, did not show protected controls, and restored the original Settings route after reconnect. Definitive auth rejection retained the normal sign-in path in the web tests.
+- This test loaded the static frontend. It does not demonstrate a fully offline browser launch, cached chat history or a deployed production service.

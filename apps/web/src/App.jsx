@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { BrowserRouter, Routes, Route } from 'react-router-dom';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { queryClient } from './api/queryClient';
@@ -7,6 +7,7 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { usePreferencesStore, applyThemeToDocument } from './store/usePreferencesStore';
 import { useAuthStore } from './store/useAuthStore';
 import { refreshRequest, getMeRequest } from './api/authApi';
+import { shouldWaitForAuthRecovery } from './lib/authRecovery';
 import { lazy, Suspense } from 'react';
 
 const AdminDashboard = lazy(() => import('./pages/admin/AdminDashboard'));
@@ -46,36 +47,60 @@ function restoreSession() {
   return restoringSession;
 }
 
-function AuthInitializer({ children }) {
-  const { setAuth, clearAuth, setInitializing } = useAuthStore();
+export function AuthInitializer({ children }) {
+  const { setAuth, clearAuth, setInitializing, isAuthenticated } = useAuthStore();
+  const [waiting, setWaiting] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const retry = useCallback(() => setAttempt((number) => number + 1), []);
 
   useEffect(() => {
-    let isMounted = true;
+    let active = true;
 
-    async function initAuth() {
+    async function initialize() {
+      if (useAuthStore.getState().isAuthenticated) return;
+      if (navigator.onLine === false) {
+        setWaiting(true);
+        return;
+      }
+      setInitializing(true);
       try {
-        const { user, token: accessToken } = await restoreSession();
-
-        if (isMounted) {
-          setAuth(user, accessToken);
+        const { user, token } = await restoreSession();
+        if (active && !useAuthStore.getState().isAuthenticated) {
+          setAuth(user, token);
+          setWaiting(false);
         }
-      } catch {
-        if (isMounted) {
-          clearAuth();
+      } catch (error) {
+        if (active && !useAuthStore.getState().isAuthenticated) {
+          if (shouldWaitForAuthRecovery(error, navigator.onLine)) setWaiting(true);
+          else {
+            setWaiting(false);
+            clearAuth();
+          }
         }
       } finally {
-        if (isMounted) {
-          setInitializing(false);
-        }
+        if (active) setInitializing(false);
       }
     }
 
-    initAuth();
-
+    window.addEventListener('online', retry);
+    void initialize();
     return () => {
-      isMounted = false;
+      active = false;
+      window.removeEventListener('online', retry);
     };
-  }, [setAuth, clearAuth, setInitializing]);
+  }, [attempt, clearAuth, retry, setAuth, setInitializing]);
+
+  if (waiting && !isAuthenticated) {
+    return (
+      <main className="grid min-h-[100dvh] place-items-center px-6">
+        <section className="max-w-sm space-y-4 text-center" aria-labelledby="workspace-reconnect">
+          <h1 id="workspace-reconnect" className="text-2xl font-semibold">Can’t reach Virexo</h1>
+          <p role="status">Your conversations stay locked until your connection and sign-in can be checked.</p>
+          <button type="button" onClick={retry} className="min-h-11 rounded-lg border px-4 font-medium">Try again</button>
+        </section>
+      </main>
+    );
+  }
 
   return children;
 }
