@@ -34,6 +34,7 @@ export async function authenticate(req, res, next) {
     }
 
     req.user = user;
+    req.sessionFamilyId = decoded.sid;
     next();
   } catch (error) {
     next(error);

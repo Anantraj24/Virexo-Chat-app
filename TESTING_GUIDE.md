@@ -102,3 +102,7 @@ The **Verify web and API** workflow runs on main pushes and manual dispatch. It 
 ### Community channels (optional)
 
 Apply the additive migration locally, then use `COMMUNITIES_ENABLED=true` in the API and `VITE_COMMUNITIES_ENABLED=true` in the web process. In **Communities**, create a space, expand **Channels in …** and create a discussion or announcement channel. In a second test account, join a public community, then explicitly join its channel. The announcement composer is reserved for the channel owner and admins. Without community membership, the channel list is not available. Use the reconnect Playwright setup above and run `npx playwright test --config=playwright.reconnect.config.js e2e/community-channels.spec.js` with these flags and a disposable local backend.
+
+### Direct call lifecycle (local API only)
+
+With disposable loopback PostgreSQL, apply migrations and set `DIRECT_CALLS_ENABLED=true` for manual testing. Signed-in sessions can use `POST /api/v1/calls` with a direct `conversationId` and `kind` (`audio` or `video`), `GET /api/v1/calls/:id`, and `POST /api/v1/calls/:id/actions` with an `action` (`accept`, `decline`, `busy`, `cancel`, or `hangup`). These endpoints persist call metadata only; leave the flag off in production. With the disposable test database migrated, `npm run test -w apps/api -- src/__tests__/directCalls.test.js` covers concurrent creation and acceptance, expiry, and bound login authorization.

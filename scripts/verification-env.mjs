@@ -23,6 +23,7 @@ const localOnly = {
   CLOUDINARY_API_SECRET: '',
   REDIS_URL: '',
   SOCKET_REDIS_URL: '',
+  DIRECT_CALLS_ENABLED: 'false',
   COMMUNITIES_ENABLED: 'false',
   VITE_COMMUNITIES_ENABLED: 'false',
   GROUP_INVITES_ENABLED: 'false',

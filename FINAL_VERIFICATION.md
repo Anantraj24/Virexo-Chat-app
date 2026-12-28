@@ -355,3 +355,9 @@ A signed-in user can create a private or public space. Private entries are absen
 - This does not implement private community admission, durable community bans or deletion, channel-specific invitations, replies as threads or polls. Removing a participant from an open channel does not prohibit them from rejoining if they still belong to the community. There is no community-membership revocation UI. Provider/production migration and device testing are separate.
 
 - GitHub Actions [run 52363169482](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52363169482) succeeded for the preceding CI commit f42e6cad20cb0fd562db3685212ec7c7212f38d1. That run does not establish a result for this later channel commit or its opt-in UI.
+
+## Direct call lifecycle
+
+- The preceding community channel commit f7ffb0fe51c42f1f3cf362cbce5d1b18ef74d13b passed [GitHub CI run 52364006509](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52364006509).
+- Passed locally: fresh SQL migration, zero Prisma schema drift, preservation of a synthetic existing attachment during schema upgrade, Prisma generation, lint, and 32 PostgreSQL-backed API tests (6 call lifecycle plus authentication and community regressions). Simultaneous starts across overlapping conversations produced one ringing call; concurrent login acceptance selected one session. The tests exercise metadata/state, not a WebRTC connection.
+- No call buttons are enabled. Signaling, media, TURN, missed-call delivery, revocation during media, disposal of ended call metadata, APK and production rollout remain separate.

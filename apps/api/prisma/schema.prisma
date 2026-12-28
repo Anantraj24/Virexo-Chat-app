@@ -8,6 +8,8 @@ datasource db {
 
 model User {
   communitySpaces CommunitySpaceMember[]
+  callsMade DirectCall[] @relation("CallCaller")
+  callsReceived DirectCall[] @relation("CallCallee")
   groupAuditActions GroupModerationEvent[] @relation("GroupAuditActor")
   groupAuditTargets GroupModerationEvent[] @relation("GroupAuditTarget")
   issuedGroupInvites GroupInvite[] @relation("GroupInviteIssuer")
@@ -92,6 +94,7 @@ model CommunitySpaceMember {
 
 model Conversation {
   groupModerationEvents GroupModerationEvent[]
+  directCalls DirectCall[]
   groupInvites GroupInvite[]
   id            String   @id @default(cuid())
   type          String
@@ -408,4 +411,27 @@ model SavedMessage {
   @@id([userId, messageId])
   @@index([userId, createdAt(sort: Desc), messageId(sort: Desc)])
   @@index([messageId])
+}
+
+model DirectCall {
+  id String @id @default(cuid())
+  conversationId String
+  callerId String
+  calleeId String
+  callerDeviceId String
+  calleeDeviceId String?
+  kind String
+  state String
+  createdAt DateTime
+  ringExpiresAt DateTime
+  acceptedAt DateTime?
+  endedAt DateTime?
+  reason String?
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  caller User @relation("CallCaller", fields: [callerId], references: [id], onDelete: Cascade)
+  callee User @relation("CallCallee", fields: [calleeId], references: [id], onDelete: Cascade)
+
+  @@index([callerId, state])
+  @@index([calleeId, state])
+  @@index([conversationId])
 }

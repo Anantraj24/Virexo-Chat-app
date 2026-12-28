@@ -1,0 +1,58 @@
+import express from 'express';
+import { createApiResponse } from '@virexo/shared';
+import { authenticate } from '../middleware/auth.js';
+import { env } from '../config/env.js';
+import prisma from '../config/prisma.js';
+import { AppError, BadRequestError, NotFoundError, UnauthorizedError } from '../utils/errors.js';
+import { createDirectCallService } from '../services/calls/directCallService.js';
+
+const router = express.Router();
+const calls = createDirectCallService(prisma);
+const validId = (value) => typeof value === 'string' && /^[a-z0-9_-]{1,100}$/i.test(value);
+const unavailable = () => new NotFoundError('Call unavailable.', 'CALL_UNAVAILABLE');
+const actor = (req) => ({ userId: req.user.id, deviceId: req.sessionFamilyId });
+
+router.use(authenticate, (req, res, next) => {
+  res.setHeader('Cache-Control', 'private, no-store');
+  if (!env.DIRECT_CALLS_ENABLED) return next(unavailable());
+  if (!req.sessionFamilyId) return next(new UnauthorizedError('Sign in again to use calls.', 'CALL_SESSION_REQUIRED'));
+  next();
+});
+
+function sendResult(res, result, initialStatus = 200) {
+  if (result.ok) return res.status(initialStatus).json(createApiResponse(true, { call: result.call }));
+  if (result.code === 'CALL_UNAVAILABLE') throw unavailable();
+  if (result.code === 'CALL_RATE_LIMIT') throw new AppError('Wait briefly before calling again.', 429, result.code);
+  if (result.code === 'CALL_TRANSITION_DENIED') throw new AppError('That action is not available in this session.', 403, result.code);
+  throw new AppError('The call is busy or has ended.', 409, result.code);
+}
+
+router.post('/', async (req, res, next) => {
+  try {
+    const { conversationId, kind } = req.body ?? {};
+    if (!validId(conversationId) || !['audio', 'video'].includes(kind)) {
+      throw new BadRequestError('Choose a direct conversation and call type.', 'INVALID_CALL');
+    }
+    sendResult(res, await calls.start({ conversationId, kind, actor: actor(req) }), 201);
+  } catch (error) { next(error); }
+});
+
+router.get('/:id', async (req, res, next) => {
+  try {
+    if (!validId(req.params.id)) throw unavailable();
+    sendResult(res, await calls.get({ callId: req.params.id, actor: actor(req) }));
+  } catch (error) { next(error); }
+});
+
+router.post('/:id/actions', async (req, res, next) => {
+  try {
+    if (!validId(req.params.id)) throw unavailable();
+    const { action } = req.body ?? {};
+    if (!['accept', 'cancel', 'decline', 'busy', 'hangup'].includes(action)) {
+      throw new BadRequestError('That call action is not supported.', 'INVALID_CALL_ACTION');
+    }
+    sendResult(res, await calls.transition({ callId: req.params.id, actor: actor(req), action }));
+  } catch (error) { next(error); }
+});
+
+export default router;
