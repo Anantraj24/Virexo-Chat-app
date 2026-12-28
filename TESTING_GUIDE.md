@@ -14,7 +14,7 @@ npm run test:workspace
 npm run test:e2e
 ```
 
-For a single command, set DATABASE_URL to that disposable local database and run `npm run verify:local`. This applies only the tracked migrations and runs lint, API/web tests, build, and the workspace browser suite. Install Playwright Chromium first.
+For a single command, set DATABASE_URL to that disposable local database and run `npm run verify:local`. This applies only the tracked migrations and runs lint, API/web tests, build, and the workspace and onboarding browser suites. Install Playwright Chromium first.
 
 Use a separate local database for manual testing (not the disposable database that the test suite clears). Copy the root .env.example values into process environment or the app's local environment files as appropriate. Do not copy live provider keys. Use console email with synthetic recipients. Run `npm run dev` to launch web and API on ports 5173 and 5000.
 
@@ -78,3 +78,7 @@ Build with `VITE_ANONYMOUS_OFFLINE_SHELL=true VITE_API_URL=http://127.0.0.1:5589
 ### Local queue on sign-out
 
 The sign-out browser case in `playwright.reconnect.config.js` uses two synthetic account scopes in the same browser. It verifies that cancellation, failed logout and keeping the queue preserve unsent text, and only the explicit discard option clears this account’s queue on this browser.
+
+### Default browser smoke
+
+`npm run test:e2e` runs registration, password sign-in, Settings and sign-out on local ports 5173 and 5000. Use the migrated disposable `virexo_test` database and an installed Chromium (or set `VIREXO_CHROMIUM` to a compatible local executable). The API is started by a guarded test fixture with provider networking disabled. Workspace, reconnect, Google-provider and full offline tests are not included in this default command; use their separate configs above.

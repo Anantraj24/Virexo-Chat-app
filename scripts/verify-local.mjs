@@ -16,6 +16,7 @@ for (const args of [
   ['run', 'test:web'],
   ['run', 'build', '-w', 'apps/web'],
   ['run', 'test:workspace'],
+  ['run', 'test:e2e'],
 ]) {
   console.log(`> npm ${args.join(' ')}`);
   const result = spawnSync(process.execPath, [npmEntry, ...args], { env, stdio: 'inherit' });

@@ -274,3 +274,8 @@
 
 - All 92 web tests and targeted lint passed, and the opt-in production Vite build passed. Two real Chromium scenarios passed with disposable PostgreSQL: manual cross-device draft save/restore and optional autosave with acknowledged-send clearing plus a conflicting offline edit.
 - The older device kept its typed text and stopped autosave when the server revision changed. An empty composer did not clear the remote draft by itself. No live deployment or offline chat-history cache was used.
+
+## Default browser smoke suite repaired
+
+- Four real Chromium checks passed against a local API and disposable PostgreSQL: registration and inbox, password login and Settings, invalid registration, and Settings sign-out with a protected-route redirect.
+- The default smoke config scopes itself to these onboarding cases. Workspace, reconnect, provider and offline cases keep their dedicated configurations. The local test API rejects non-disposable databases and clears provider configuration before initialization.

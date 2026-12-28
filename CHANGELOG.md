@@ -50,3 +50,4 @@
 - Let users keep or explicitly discard their own unsent queue when signing out, without deleting queued text after a sign-out failure.
 - Add a one-shot, dry-run-first private cloud maintenance command for disposable environments.
 - Add opt-in per-chat draft autosave with offline conflict protection and safe cleanup after an acknowledged send.
+- Repair the default Chromium smoke configuration and keep onboarding tests isolated from provider and offline suites.

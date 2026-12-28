@@ -2,15 +2,15 @@ import { defineConfig, devices } from '@playwright/test';
 
 export default defineConfig({
   testDir: './e2e',
-  fullyParallel: false,
+  testMatch: ['signup-login.spec.js', 'settings.spec.js'],
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 1 : 0,
   workers: 1,
   reporter: 'list',
-  timeout: 30000,
+  timeout: 60_000,
 
   use: {
-    baseURL: 'http://localhost:5173',
+    baseURL: 'http://127.0.0.1:5173',
     trace: 'on-first-retry',
     screenshot: 'only-on-failure',
   },
@@ -18,22 +18,23 @@ export default defineConfig({
   projects: [
     {
       name: 'chromium',
-      use: { ...devices['Desktop Chrome'] },
+      use: { ...devices['Desktop Chrome'], launchOptions: { executablePath: process.env.VIREXO_CHROMIUM || undefined } },
     },
   ],
 
   webServer: [
     {
-      command: 'npm run dev -w apps/api',
-      port: 5000,
-      timeout: 30000,
-      reuseExistingServer: !process.env.CI,
+      command: 'node e2e/fixtures/startLocalSmokeApi.mjs',
+      env: { NODE_ENV: 'test', CLIENT_URL: 'http://127.0.0.1:5173' },
+      url: 'http://127.0.0.1:5000/health',
+      timeout: 60_000,
     },
     {
-      command: 'npm run dev -w apps/web',
-      port: 5173,
-      timeout: 30000,
-      reuseExistingServer: !process.env.CI,
+      command: 'node ../../node_modules/vite/bin/vite.js --host 127.0.0.1 --port 5173 --strictPort',
+      cwd: './apps/web',
+      env: { VITE_API_URL: 'http://127.0.0.1:5000' },
+      url: 'http://127.0.0.1:5173',
+      timeout: 120_000,
     },
   ],
 });
