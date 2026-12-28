@@ -1,4 +1,5 @@
 import { canPostInConversation } from '@virexo/shared';
+import { CommunityPollDialog } from './chat/CommunityPollDialog.jsx';
 import { ThreadDialog } from './chat/ThreadDialog.jsx';
 import { SavedMessagesDialog } from './chat/SavedMessagesDialog';
 import { saveMessageRequest } from '../api/messageApi';
@@ -21,6 +22,7 @@ export function ChatLayout() {
   const [searchParams] = useSearchParams();
   const jumpTo = searchParams.get('jumpTo');
   const [reportTarget, setReportTarget] = useState(null);
+  const [pollsOpen, setPollsOpen] = useState(false);
   const [threadRoot, setThreadRoot] = useState(null);
   const [detailsOpen, setDetailsOpen] = useState(false);
   
@@ -69,6 +71,8 @@ export function ChatLayout() {
 
   return (
     <div className="vx-chat">
+      {threads && pollsOpen && <CommunityPollDialog id={id} currentUserId={accountId}
+        canPost={!restricted} canManage={memberRole === 'owner' || memberRole === 'admin'} onClose={() => setPollsOpen(false)} />}
       {threads && threadRoot && <ThreadDialog key={threadRoot} conversationId={id} messageId={threadRoot}
         onClose={() => setThreadRoot(null)}
         onReply={restricted ? undefined : (message) => { chat.setReplyingTo(message); setThreadRoot(null); }} />}
@@ -84,6 +88,7 @@ export function ChatLayout() {
           detailsOpen={detailsOpen}
           onStartCall={direct && startCall ? (kind) => startCall(id, kind) : undefined}
           callDisabled={online === false || callBusy}
+          onOpenPolls={threads ? () => setPollsOpen(true) : undefined}
           onOpenSaved={savedEnabled ? () => setSavedAccount(accountId) : undefined}
           onGroupSettings={showGroupSettings && (() => showGroupSettings(chat.conversation))}
         />

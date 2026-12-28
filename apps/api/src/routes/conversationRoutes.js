@@ -1,4 +1,5 @@
 import express from 'express';
+import { closeCommunityPoll, createCommunityPoll, listCommunityPolls, requireCommunityPolls, voteCommunityPoll } from '../controllers/communityPollController.js';
 import { acceptGroupInvite, issueGroupInvite, requireGroupInvites, revokeGroupInvite } from '../controllers/groupInviteController.js';
 import { authLimiter } from '../middleware/rateLimiter.js';
 import { listConversationMedia } from '../controllers/conversationMediaController.js';
@@ -46,6 +47,10 @@ router.get('/', listConversationsRules, listConversations);
 
 // Conversation details & group management
 router.get('/:id', getConversationById);
+router.get('/:id/polls', requireCommunityPolls, listCommunityPolls);
+router.post('/:id/polls', requireCommunityPolls, authLimiter, createCommunityPoll);
+router.put('/:id/polls/:pollId/vote', requireCommunityPolls, voteCommunityPoll);
+router.post('/:id/polls/:pollId/close', requireCommunityPolls, authLimiter, closeCommunityPoll);
 router.get('/:id/presence', getDirectPresence);
 router.get('/:id/media', listConversationMedia);
 router.get('/:id/draft', requireDraftSync, getDraft);

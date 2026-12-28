@@ -151,3 +151,5 @@ Original `main`: `b0718d00850e33c9412ad7450c45e77bd5fa13d5`. This is an incremen
 - Phase 07 channel threads: the browser can open a one-level thread on a channel message, page through its direct replies, or send a reply through the original composer. The endpoint requires enrolled channel membership and redacts deleted messages. Replies still appear in the chat timeline; nested thread trees, inline attachments, subscriptions and separate read states are outside this checkpoint.
 
 - Phase 08 optional push registration: an opted-in Android client can enroll and revoke a Firebase Installation ID on its signed-in session. Only sealed identifiers are stored, and sign-out removes affected registrations while enabled. Kotlin and the local API work end to end with synthetic IDs. The FCM sender is an adapter with mock coverage only, not an enabled notification delivery worker.
+
+- Phase 07 channel polls: community members create distinct choices where posting is allowed, cast/change one vote each and see aggregate counts without a voter list. The author or a channel manager can close a poll. Results refresh on demand. Existing community flags remain off by default.

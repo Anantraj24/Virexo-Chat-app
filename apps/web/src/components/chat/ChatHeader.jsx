@@ -1,7 +1,7 @@
-import { Bookmark, Flag, PanelRight, Phone, Settings, Video } from 'lucide-react';
+import { BarChart3, Bookmark, Flag, PanelRight, Phone, Settings, Video } from 'lucide-react';
 import { Avatar } from '../ui/Avatar';
 
-export function ChatHeader({ conversation, recipient, formatLastSeen, onReportUser, onReportConversation, onToggleDetails, detailsOpen, onGroupSettings, onOpenSaved, onStartCall, callDisabled }) {
+export function ChatHeader({ conversation, recipient, formatLastSeen, onReportUser, onReportConversation, onToggleDetails, detailsOpen, onGroupSettings, onOpenSaved, onStartCall, callDisabled, onOpenPolls }) {
   const direct = conversation?.type === 'direct';
   const title = direct ? recipient?.displayName || recipient?.username || 'Direct message' : conversation?.name || 'Conversation';
   const count = conversation?.members?.length;
@@ -19,6 +19,7 @@ export function ChatHeader({ conversation, recipient, formatLastSeen, onReportUs
         <button type="button" className="vx-tool" aria-label="Start video call" title="Start video call"
           disabled={callDisabled} onClick={() => onStartCall('video')}><Video size={18} /></button>
       </>}
+      {onOpenPolls && <button type="button" className="vx-tool" aria-label="Channel polls" onClick={onOpenPolls}><BarChart3 size={18} /></button>}
       {onOpenSaved && <button type="button" className="vx-tool" aria-label="Saved messages" onClick={onOpenSaved}><Bookmark size={18} /></button>}
       {report && <button type="button" className="vx-tool" aria-label="Report" onClick={report}><Flag size={17} /></button>}
       {conversation?.id && <button type="button" className="vx-tool" aria-label="Conversation details" aria-expanded={detailsOpen} onClick={onToggleDetails}><PanelRight size={18} /></button>}

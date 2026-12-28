@@ -135,3 +135,5 @@ For Firebase hosting, use the [public hosting checklist](docs/hosting-release.md
 For channel threads, use a disposable local database, enable the community flags, join a channel, and select **View thread** from a message's action menu. **Reply in chat** sets the original message as the reply target. The thread only includes direct replies: there is no automatic nesting. Run `e2e/community-threads.spec.js` with the reconnect config.
 
 The [push staging notes](docs/push-staging.md) explain the optional Android installation registry. `npm run verify:android-transport` tests it against the disposable API with a generated test key, without live Firebase credentials, an SDK or a device.
+
+With the local community flags enabled, open **Channel polls** in a community channel. An account allowed to post can create a poll; an enrolled reader can vote even in an announcement channel. Refresh the dialog to retrieve current totals. Verify closure with `e2e/community-polls.spec.js` and the reconnect Playwright configuration.

@@ -8,6 +8,8 @@ datasource db {
 
 model User {
   communitySpaces CommunitySpaceMember[]
+  communityPolls CommunityPoll[]
+  communityVotes CommunityPollVote[]
   pushDevices PushDevice[]
   communityBans CommunityBan[]
   communityInvitesIssued CommunityInvite[] @relation("CommunityInviteIssuer")
@@ -101,6 +103,7 @@ model CommunitySpaceMember {
 model Conversation {
   groupModerationEvents GroupModerationEvent[]
   directCalls DirectCall[]
+  communityPolls CommunityPoll[]
   groupInvites GroupInvite[]
   id            String   @id @default(cuid())
   type          String
@@ -483,4 +486,42 @@ model PushDevice {
 
   @@unique([userId, familyId])
   @@index([updatedAt])
+}
+
+model CommunityPoll {
+  id String @id @default(cuid())
+  conversationId String
+  ownerId String?
+  question String
+  createdAt DateTime @default(now())
+  closedAt DateTime?
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  owner User? @relation(fields: [ownerId], references: [id], onDelete: SetNull)
+  options CommunityPollOption[]
+  votes CommunityPollVote[]
+
+  @@index([conversationId, id])
+}
+
+model CommunityPollOption {
+  id String @id @default(cuid())
+  pollId String
+  text String
+  position Int
+  poll CommunityPoll @relation(fields: [pollId], references: [id], onDelete: Cascade)
+  votes CommunityPollVote[]
+
+  @@unique([pollId, position])
+}
+
+model CommunityPollVote {
+  pollId String
+  userId String
+  optionId String
+  poll CommunityPoll @relation(fields: [pollId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  option CommunityPollOption @relation(fields: [optionId], references: [id], onDelete: Cascade)
+
+  @@id([pollId, userId])
+  @@index([optionId])
 }

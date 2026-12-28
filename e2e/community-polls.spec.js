@@ -1,0 +1,58 @@
+import { randomUUID } from 'node:crypto';
+import { expect, test } from '@playwright/test';
+
+const api = 'http://127.0.0.1:5589/api/v1';
+const web = 'http://127.0.0.1:4178';
+
+test('owner creates an announcement-channel poll, a member votes, and closing freezes results', async ({ browser }) => {
+  const contexts = await Promise.all([browser.newContext({ baseURL: web }), browser.newContext({ baseURL: web })]);
+  try {
+    const [owner, member] = contexts;
+    const post = async (ctx, path, data, headers = {}, status = 201) => {
+      const result = await ctx.request.post(api + path, { data, headers });
+      expect(result.status()).toBe(status);
+      return (await result.json()).data;
+    };
+    const login = async (ctx) => {
+      const name = `poll_${randomUUID().slice(0, 8)}`;
+      const { accessToken } = await post(ctx, '/auth/signup', {
+        username: name, email: `${name}@example.test`, password: 'PollFixtureOnly123!',
+      });
+      return { Authorization: `Bearer ${accessToken}` };
+    };
+    const [a, b] = await Promise.all(contexts.map(login));
+    const { community } = await post(owner, '/communities', { name: 'Debate fixture', visibility: 'public' }, a);
+    await post(member, `/communities/${community.id}/join`, {}, b, 200);
+    const { channel } = await post(owner, `/communities/${community.id}/channels`, { name: 'News', announcementOnly: true }, a);
+    await post(member, `/communities/${community.id}/channels/${channel.id}/join`, {}, b, 200);
+
+    const [creator, voter] = await Promise.all(contexts.map((context) => context.newPage()));
+    const errors = [];
+    for (const page of [creator, voter]) {
+      page.on('pageerror', (error) => errors.push(error.message));
+      await page.goto(`/channels/${channel.id}`);
+      await page.getByRole('button', { name: 'Channel polls', exact: true }).click();
+    }
+    const create = creator.getByRole('dialog', { name: 'Channel polls' });
+    const select = voter.getByRole('dialog', { name: 'Channel polls' });
+    await create.getByText('Create a poll', { exact: true }).click();
+    await create.getByLabel('Question', { exact: true }).fill('Next meeting?');
+    await create.getByLabel('Options (one per line)').fill('Monday\nFriday');
+    await create.getByRole('button', { name: 'Create poll', exact: true }).click();
+    await expect(create.getByRole('heading', { name: 'Next meeting?' })).toBeVisible();
+    await expect(select.getByText('Create a poll', { exact: true })).toHaveCount(0);
+    await select.getByRole('button', { name: 'Refresh polls' }).click();
+    await select.getByRole('button', { name: 'Friday 0 votes' }).click();
+    await expect(select.getByRole('button', { name: 'Friday 1 vote' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(select.getByRole('button', { name: 'Close voting' })).toHaveCount(0);
+
+    await create.getByRole('button', { name: 'Refresh polls' }).click();
+    await expect(create.getByRole('button', { name: 'Friday 1 vote' })).toBeVisible();
+    await create.getByRole('button', { name: 'Close voting' }).click();
+    await create.getByRole('button', { name: 'Confirm close' }).click();
+    await expect(create.getByText('Poll closed', { exact: true })).toBeVisible();
+    await select.getByRole('button', { name: 'Refresh polls' }).click();
+    await expect(select.getByRole('button', { name: 'Friday 1 vote' })).toBeDisabled();
+    expect(errors).toEqual([]);
+  } finally { await Promise.all(contexts.map((ctx) => ctx.close())); }
+});

@@ -426,3 +426,9 @@ A signed-in user can create a private or public space. Private entries are absen
 - The Kotlin verification passed with a real local API: upload a synthetic installation identifier, read just the registration state, explicitly revoke it and confirm absence. Unit checks exercise the FCM request shape without reaching Google or producing notifications.
 - The initial API run exposed misconfigured push/relay returning generic 500s; explicit safe 503 contracts were added and the suites passed without weakening assertions. Default-off flags stay off outside the guarded test runner.
 - No live Firebase project, credentials, delivery worker, installable APK, Android permission or real notification was verified. See docs/push-staging.md.
+
+## Channel polls
+
+- Local opt-in tests passed: 21 focused API cases across community checks, including one-vote-per-member concurrency, announcement posting restrictions, cross-poll option rejection and closing. The additive schema matched Prisma and synthetic private attachment bytes were preserved.
+- Two actual Chromium accounts tested owner creation in an announcement channel, member voting, count refresh and owner closure. Repository lint and the enabled Vite build passed locally. Votes are stored for uniqueness; member-facing results do not expose a voter list.
+- The poll dialog refreshes on request rather than using a separate realtime feed. No production changes or deployment followed this local check.
