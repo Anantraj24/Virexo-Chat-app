@@ -41,3 +41,13 @@ The reconnect suite also closes a Chromium process using an isolated temporary b
 ### Private local attachments
 
 For a disposable PostgreSQL test setup, enable `PRIVATE_MEDIA_LOCAL_ENABLED=true` on the API and `VITE_PRIVATE_MEDIA_LOCAL=true` for the web development server. Run the private attachment case in `playwright.reconnect.config.js`. The sender selects a synthetic file, the recipient uses the in-chat download button, and Playwright checks the returned bytes and filename. The frontend does not fall back to public upload when private mode is selected. Leave both opt-ins off in production.
+
+### Private cloud storage (provider double)
+
+On the same migrated disposable database, leave live credentials unset and run:
+
+```sh
+NODE_ENV=test npm run test -w apps/api -- src/__tests__/privateCloudRoutes.test.js src/__tests__/privateCloudStorage.test.js src/__tests__/privateCloudJobs.test.js
+```
+
+These tests exercise authenticated API delivery, expiry, and deletion retries with a provider double. They do not prove real Cloudinary delivery or enable a retention worker.

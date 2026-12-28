@@ -201,3 +201,8 @@
 
 - Provider-double integration on disposable PostgreSQL verified a committed reservation before upload, publication without revealing provider coordinates, scoped byte delivery, and revocation during an in-progress provider read. An uncertain upload result returned a sanitized 503 and left a deletion job instead of a publishable draft.
 - With synthetic settings, the installed Cloudinary SDK generated the expected authenticated URL paths offline. No real Cloudinary transfer, worker registration, production database operation or live deployment was verified. Cloud storage remains off by default.
+
+## Abandoned private cloud drafts
+
+- Thirty-two targeted API tests passed; API lint and build passed. The expiry test checked that an abandoned cloud upload entered the deletion queue, while an active draft and a published attachment were preserved.
+- The local CLI dry run returned without deletion. A separate invocation with production mode and synthetic cloud settings refused to run even against a disposable loopback database. No live cleanup or provider call was performed.

@@ -3,8 +3,8 @@ import { env } from '../config/env.js';
 import { BadRequestError } from '../utils/errors.js';
 import { cloudPrivateMediaEnabled } from './privateMediaProvider.js';
 
-export const privateMediaEnabled = () => cloudPrivateMediaEnabled()
-  || (env.PRIVATE_MEDIA_LOCAL_ENABLED && (env.isTest || env.isDevelopment));
+export const localPrivateMediaEnabled = () => env.PRIVATE_MEDIA_LOCAL_ENABLED && (env.isTest || env.isDevelopment);
+export const privateMediaEnabled = () => cloudPrivateMediaEnabled() || localPrivateMediaEnabled();
 
 export const privateStorageReadyFilter = () => cloudPrivateMediaEnabled()
   ? { OR: [{ cloudKey: null }, { cloudFormat: { not: null } }] }

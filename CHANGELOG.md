@@ -37,3 +37,4 @@
 - Add private cloud storage reservations and a transactional deletion queue without enabling cloud uploads.
 - Add a bounded private cloud deletion processor with dry-run default, concurrent leasing and retry backoff. No background worker is enabled.
 - Connect the private cloud adapter to draft upload and authenticated file delivery behind a disabled-by-default switch.
+- Add dry-run-first expiry for abandoned cloud drafts and keep the local cleanup command unavailable in production.

@@ -1,6 +1,8 @@
 # Known issues
 
-- Phase 01 is incremental; Android, calling, offline queues, Google/OTP, push, and communities are not supplied by the workspace change.
-- The initial Prisma migration is a baseline of existing tables, verified on isolated PostgreSQL. Production still requires backup and schema comparison before an operator decides whether to mark it applied.
-- Existing Firebase Hosting is documented as manually deployed. Render auto-deploy is configured; the linked live service and active deploy settings have not been verified.
-- Network-loss UI reflects browser connectivity; it does not preserve an offline message queue.
+- Authentication: password sessions and opt-in email-code login were exercised locally. Live email delivery and Google sign-in are not verified; Google sign-in is not exposed.
+- Offline messaging: an already-open chat can queue text and recover it after a persistent browser profile restarts and reconnects. Cold offline launch, draft synchronization, and queues outside the active room are not complete.
+- Private media: local private file and voice-note behavior was verified over the API and in Chromium. Cloudinary routes remain off by default; live media formats, storage cleanup, legacy public asset retention, and native mobile behavior are not verified.
+- Deployment: Firebase Hosting is documented as manual. Render auto-deploy is configured in source, but the public API health endpoint returned HTTP 404. No current production backend deployment is verified.
+- PostgreSQL: test migrations were run on disposable databases only. Existing installations require backup and schema comparison before an operator considers applying or marking migrations.
+- Android, calling, push notifications, and communities are outside the currently verified checkpoints.

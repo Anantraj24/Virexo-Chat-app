@@ -15,9 +15,9 @@ export async function deleteMessageAttachments(tx, messageId) {
   }
 }
 
-export async function pruneLocalPrivateUploads(prisma, { apply = false, now = new Date() } = {}) {
+async function pruneUnusedPrivateUploads(prisma, cloudKey, { apply = false, now = new Date() } = {}) {
   const eligible = {
-    cloudKey: null,
+    cloudKey,
     attachmentLink: null,
     OR: [{ expiresAt: { lte: now }, claimedAt: null }, { claimedAt: { not: null } }],
   };
@@ -32,4 +32,12 @@ export async function pruneLocalPrivateUploads(prisma, { apply = false, now = ne
     where: { ...eligible, id: { in: candidates.map(({ id }) => id) } },
   });
   return { eligible: candidates.length, deleted: count };
+}
+
+export function pruneLocalPrivateUploads(prisma, options) {
+  return pruneUnusedPrivateUploads(prisma, null, options);
+}
+
+export function pruneCloudPrivateUploads(prisma, options) {
+  return pruneUnusedPrivateUploads(prisma, { not: null }, options);
 }

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { processPrivateCloudDeletions } from '../services/privateCloudJobs.js';
+import { pruneCloudPrivateUploads } from '../services/privateMediaCleanup.js';
 import { assertDisposableDatabase } from './disposableDatabase.js';
 import { createConversation, createTestUser, prisma } from './testSetup.js';
 
@@ -78,6 +79,45 @@ describe('Private cloud deletion jobs on disposable PostgreSQL', () => {
       expect(remove).not.toHaveBeenCalled();
     } finally {
       await prisma.privateUpload.delete({ where: { id: draft.id } });
+    }
+  });
+  it('retires abandoned cloud drafts without removing active drafts or stage-linked files', async () => {
+    assertDisposableDatabase({ nodeEnv: process.env.NODE_ENV, databaseUrl: process.env.DATABASE_URL });
+    const owner = await createTestUser();
+    const room = await createConversation([{ userId: owner.user.id }]);
+    const fields = {
+      ownerId: owner.user.id, conversationId: room.id, filename: 'test.png', mimeType: 'image/png',
+      type: 'image', size: 1, cloudResourceType: 'image',
+    };
+    const [abandoned, active, published] = await Promise.all([
+      prisma.privateUpload.create({ data: { ...fields, cloudKey: key(), expiresAt: new Date(0) } }),
+      prisma.privateUpload.create({ data: { ...fields, cloudKey: key(), expiresAt: new Date(Date.now() + 60_000) } }),
+      prisma.privateUpload.create({
+        data: { ...fields, cloudKey: key(), cloudFormat: 'png', expiresAt: new Date(0), claimedAt: fixtureTime },
+      }),
+    ]);
+    for (const draft of [abandoned, active, published]) fixtures.add(draft.cloudKey);
+    const msg = await prisma.message.create({
+      data: {
+        conversationId: room.id, senderId: owner.user.id,
+        attachments: { create: {
+          url: '/fixture/replaced-by-application', type: 'image', filename: 'test.png', size: 1,
+          privateLink: { create: { draft: { connect: { id: published.id } } } },
+        } },
+      },
+      include: { attachments: { select: { id: true } } },
+    });
+    try {
+      expect(await pruneCloudPrivateUploads(prisma)).toEqual({ eligible: 1, deleted: 0 });
+      expect(await prisma.privateCloudDeletion.findUnique({ where: { key: abandoned.cloudKey } })).toBeNull();
+      expect(await pruneCloudPrivateUploads(prisma, { apply: true })).toEqual({ eligible: 1, deleted: 1 });
+      expect(await prisma.privateUpload.findUnique({ where: { id: abandoned.id } })).toBeNull();
+      expect(await prisma.privateUpload.findUnique({ where: { id: active.id } })).not.toBeNull();
+      expect(await prisma.privateUpload.findUnique({ where: { id: published.id } })).not.toBeNull();
+      expect(await prisma.privateCloudDeletion.findUnique({ where: { key: abandoned.cloudKey } })).not.toBeNull();
+    } finally {
+      await prisma.message.delete({ where: { id: msg.id } });
+      await prisma.conversation.delete({ where: { id: room.id } });
     }
   });
 });

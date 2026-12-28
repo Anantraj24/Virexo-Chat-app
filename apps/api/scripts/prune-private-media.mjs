@@ -2,7 +2,7 @@ import process from 'node:process';
 import { URL } from 'node:url';
 import { env } from '../src/config/env.js';
 import prisma from '../src/config/prisma.js';
-import { privateMediaEnabled } from '../src/services/privateAttachmentService.js';
+import { localPrivateMediaEnabled } from '../src/services/privateAttachmentService.js';
 import { pruneLocalPrivateUploads } from '../src/services/privateMediaCleanup.js';
 
 function isLocalDisposableDatabase(value) {
@@ -19,7 +19,7 @@ function isLocalDisposableDatabase(value) {
 
 const args = process.argv.slice(2);
 try {
-  if (!privateMediaEnabled() || !isLocalDisposableDatabase(env.DATABASE_URL)) {
+  if (!localPrivateMediaEnabled() || !isLocalDisposableDatabase(env.DATABASE_URL)) {
     throw new Error('Cleanup is available only in enabled local private-media mode on virexo_test or virexo_dev (loopback only).');
   }
   if (args.length > 1 || args.some((arg) => arg !== '--apply')) {
