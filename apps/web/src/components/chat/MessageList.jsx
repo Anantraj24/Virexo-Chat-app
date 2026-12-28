@@ -198,7 +198,7 @@ const MessageItem = memo(({
         </div>
 
         {/* Hover Action Menu */}
-        <div className={cn(
+        {message.status !== 'queued' && <div className={cn(
           'absolute top-1 opacity-0 group-hover:opacity-100 transition-opacity z-10',
           isSelf ? '-left-8' : '-right-8'
         )}>
@@ -215,7 +215,7 @@ const MessageItem = memo(({
             onForward={() => onForward?.(message)}
             onReport={() => onReport?.(message)}
           />
-        </div>
+        </div>}
       </div>
     </div>
   );

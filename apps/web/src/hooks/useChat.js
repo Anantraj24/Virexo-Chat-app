@@ -3,6 +3,7 @@ import { useAuthStore } from '../store/useAuthStore';
 import { useToast } from '../components/ui/Toast';
 import { useSocketStore } from '../store/useSocketStore';
 import { socketClientManager } from '../lib/socketClient';
+import { useTextOutbox } from './useTextOutbox';
 import { reconcileChatHistory } from '../lib/reconcileChatHistory';
 import { SOCKET_EVENTS } from '@virexo/shared';
 import {
@@ -25,7 +26,7 @@ const PAGE_SIZE = 50;
 const TYPING_TIMEOUT_MS = 2000;
 const SCROLL_THRESHOLD = 100;
 
-export function useChat(conversationId, jumpToMessageId = null) {
+export function useChat(conversationId, jumpToMessageId = null, { online = true } = {}) {
   const { user: currentUser } = useAuthStore();
   const { addToast } = useToast();
   const typingIndicatorsMap = useSocketStore((state) => state.typingIndicators[conversationId]);
@@ -36,20 +37,41 @@ export function useChat(conversationId, jumpToMessageId = null) {
 
   const [conversation, setConversation] = useState(null);
   const [messages, setMessages] = useState([]);
+  const onOutboxSent = useCallback((message) => {
+    setMessages((previous) => previous.some((item) => item.id === message.id) ? previous : [...previous, message]);
+  }, []);
+  const onOutboxError = useCallback((message) => addToast({ message, type: 'error' }), [addToast]);
+  const { entries: queuedTexts, queue: queueOfflineText } = useTextOutbox({
+    accountId: currentUser?.id, conversationId, online, ready: Boolean(conversationId && conversation?.id === conversationId),
+    onSent: onOutboxSent, onError: onOutboxError,
+  });
+  const timelineMessages = useMemo(() => {
+    if (!queuedTexts.length) return messages;
+    const knownKeys = new Set(messages.filter((message) => message.senderId === currentUser?.id).map((message) => message.idempotencyKey));
+    return [...messages, ...queuedTexts.filter((entry) => !knownKeys.has(entry.idempotencyKey)).map((entry) => ({
+      ...entry,
+      id: `queued-${entry.idempotencyKey}`,
+      senderId: entry.accountId,
+      sender: currentUser,
+      createdAt: new Date(entry.queuedAt).toISOString(),
+      status: 'queued',
+      attachments: [],
+    }))];
+  }, [messages, queuedTexts, currentUser]);
   const receiptMembers = useSocketStore((state) => state.receipts[conversationId]?.members);
   const visibleMessages = useMemo(() => {
-    if (!receiptMembers?.length || !currentUser?.id) return messages;
+    if (!receiptMembers?.length || !currentUser?.id) return timelineMessages;
     const others = receiptMembers.filter(({ userId }) => userId !== currentUser.id);
     const newestRead = Math.max(0, ...others.map(({ lastReadAt }) => Date.parse(lastReadAt) || 0));
     const newestDelivery = Math.max(0, ...others.map(({ lastDeliveredAt }) => Date.parse(lastDeliveredAt) || 0));
-    return messages.map((message) => {
-      if (message.senderId !== currentUser.id || message.status === 'sending' || message.status === 'read') return message;
+    return timelineMessages.map((message) => {
+      if (message.senderId !== currentUser.id || message.status === 'sending' || message.status === 'queued' || message.status === 'read') return message;
       const time = Date.parse(message.createdAt);
       if (time <= newestRead) return { ...message, status: 'read' };
       if (time <= newestDelivery && message.status !== 'delivered') return { ...message, status: 'delivered' };
       return message;
     });
-  }, [messages, receiptMembers, currentUser?.id]);
+  }, [timelineMessages, receiptMembers, currentUser?.id]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [inputText, setInputText] = useState('');
@@ -382,6 +404,10 @@ export function useChat(conversationId, jumpToMessageId = null) {
   }, []);
 
   const uploadAttachment = useCallback(async (file) => {
+    if (!online) {
+      addToast({ message: 'Reconnect before attaching a file.', type: 'error' });
+      return;
+    }
     const clientId = `upload_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
     const newPending = {
       clientId,
@@ -419,7 +445,7 @@ export function useChat(conversationId, jumpToMessageId = null) {
       );
       addToast({ message: 'Attachment upload failed', type: 'error' });
     }
-  }, [addToast]);
+  }, [addToast, online]);
 
   const transmitMessage = useCallback(async ({ payload, accountId }, isRetry) => {
     if (activeSendRef.current || accountIdRef.current !== accountId || conversationIdRef.current !== payload.conversationId) return;
@@ -482,13 +508,35 @@ export function useChat(conversationId, jumpToMessageId = null) {
     if (!content && !ready.length) return;
     const idempotencyKey = globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`;
     const payload = { conversationId: cid, content, idempotencyKey, replyTo: replyingTo?.id || null, attachments: ready.map((item) => item.attachment) };
+    if (!online) {
+      if (pendingAttachments.length || !content) {
+        addToast({ message: 'Only text can be queued offline. Remove the attachment or reconnect.', type: 'error' });
+        return;
+      }
+      if (sending || activeSendRef.current) return;
+      activeSendRef.current = idempotencyKey;
+      setSending(true);
+      try {
+        await queueOfflineText(payload);
+        if (conversationIdRef.current === cid && accountIdRef.current === currentUser.id) {
+          setInputText('');
+          setReplyingTo(null);
+        }
+      } catch (error) {
+        addToast({ message: error.message || 'Could not save the message offline.', type: 'error' });
+      } finally {
+        activeSendRef.current = null;
+        setSending(false);
+      }
+      return;
+    }
     const sentAttachmentIds = new Set(ready.map((item) => item.clientId));
     setPendingAttachments((prev) => prev.filter((item) => !sentAttachmentIds.has(item.clientId)));
     setInputText('');
     setReplyingTo(null);
     socketClientManager.getSocket()?.emit(SOCKET_EVENTS.TYPING_STOP, { conversationId: cid });
     await transmitMessage({ payload, accountId: currentUser.id }, false);
-  }, [inputText, currentUser, replyingTo, pendingAttachments, conversationId, transmitMessage]);
+  }, [inputText, currentUser, replyingTo, pendingAttachments, conversationId, transmitMessage, online, sending, queueOfflineText, addToast]);
 
   const handleRetryMessage = useCallback((failed) => transmitMessage(failed, true), [transmitMessage]);
 

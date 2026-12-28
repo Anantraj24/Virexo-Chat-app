@@ -26,3 +26,4 @@
 - Respect delivery/read receipt sharing preferences in chat responses and add a web settings control.
 - Rejoin the active chat room after a connection interruption and reconcile recent history without refreshing the page.
 - Add bounded, account-scoped IndexedDB storage for the offline text outbox; offline sending remains disabled until it is wired.
+- Queue text from an already-open web chat while offline and retry with the same key when it comes back online.

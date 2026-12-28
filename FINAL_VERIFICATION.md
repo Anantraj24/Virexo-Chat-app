@@ -132,3 +132,8 @@
 
 - Passed one Chromium test using real IndexedDB. Messages survived reload, identical client keys were isolated across accounts, the room filter stayed scoped, clearing one account preserved the other, and attachment payloads were rejected.
 - The storage helper is not connected to sending or logout yet. This checkpoint does not verify background replay, retry backoff or Android Room.
+
+## Offline text in the active web conversation
+
+- Passed 83 web tests after correcting a null-scope regression. A real two-browser Chromium test verified that a text sent while offline stayed local, then delivered after reconnect. The test deliberately lost the first HTTP response after the server committed the message; retry reused its client key and the database-backed history showed exactly one message.
+- This flow requires a signed-in browser and an already-open room. It is not cold-start offline access, background synchronization of all rooms, or native Android support. Attachments and voice notes still require a connection.

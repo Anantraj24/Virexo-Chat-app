@@ -77,3 +77,63 @@ test('recovers missed messages after a transport cut without refreshing either c
     await Promise.all([first.close(), second.close(), unrelated.close()]);
   }
 });
+
+test('queues text offline and replays the same send key after a lost response', async ({ browser }) => {
+  const first = await browser.newContext({ baseURL: 'http://127.0.0.1:4178' });
+  const second = await browser.newContext({ baseURL: 'http://127.0.0.1:4178' });
+  try {
+    const a = await signUp(first, 'offline_a');
+    const b = await signUp(second, 'offline_b');
+    const direct = await first.request.post(`${api}/conversations/direct`, {
+      headers: a.headers, data: { recipientId: b.user.id },
+    });
+    expect(direct.status()).toBe(201);
+    const { data: { conversation: { id } } } = await direct.json();
+    const sender = await first.newPage();
+    const receiver = await second.newPage();
+    const paths = [];
+    const errors = [];
+    sender.on('pageerror', (error) => errors.push(error.message));
+    receiver.on('pageerror', (error) => errors.push(error.message));
+    await sender.route('**/api/v1/messages', async (route) => {
+      if (route.request().method() !== 'POST') return route.continue();
+      const send = route.request().postDataJSON();
+      if (send.conversationId !== id) return route.continue();
+      const response = await route.fetch();
+      paths.push({ key: send.idempotencyKey, status: response.status() });
+      if (paths.length === 1) return route.abort('connectionreset');
+      return route.fulfill({ response });
+    });
+    await Promise.all([sender.goto('/'), receiver.goto('/')]);
+    await sender.getByRole('navigation', { name: 'Conversations' }).getByRole('link', { name: new RegExp(b.user.username) }).click();
+    await receiver.getByRole('navigation', { name: 'Conversations' }).getByRole('link', { name: new RegExp(a.user.username) }).click();
+    await expect(sender.getByRole('textbox', { name: 'Message' })).toBeEnabled();
+    await expect(receiver.getByRole('textbox', { name: 'Message' })).toBeVisible();
+    await first.setOffline(true);
+    await expect(sender.getByText(/Text sent in this open chat/)).toBeVisible();
+    await sender.getByRole('textbox', { name: 'Message' }).fill('Saved on device');
+    await sender.getByRole('textbox', { name: 'Message' }).press('Enter');
+    await expect(sender.getByText('Saved on device', { exact: true })).toHaveCount(1);
+    await expect(sender.getByRole('img', { name: 'Queued on this device' })).toHaveCount(1);
+    expect(paths).toEqual([]);
+    await expect(receiver.getByText('Saved on device', { exact: true })).toHaveCount(0);
+
+    await first.setOffline(false);
+    await expect.poll(() => paths.map(({ status }) => status)).toEqual([201, 200]);
+    expect(paths[0].key).toBe(paths[1].key);
+    await expect(receiver.getByText('Saved on device', { exact: true })).toHaveCount(1);
+    await expect(sender.getByText('Saved on device', { exact: true })).toHaveCount(1);
+    await expect.poll(() => sender.evaluate(async ({ account, conversation }) => {
+      const { listQueuedTexts } = await import('/src/lib/messageOutbox.js');
+      return (await listQueuedTexts(account, conversation)).length;
+    }, { account: a.user.id, conversation: id })).toBe(0);
+    const history = await first.request.get(`${api}/messages/conversation/${id}`, { headers: a.headers });
+    // The browser has already refreshed this account independently, but its original access token is still in the same session.
+    expect(history.status()).toBe(200);
+    const { data } = await history.json();
+    expect(data.messages.filter(({ idempotencyKey }) => idempotencyKey === paths[0].key)).toHaveLength(1);
+    expect(errors).toEqual([]);
+  } finally {
+    await Promise.all([first.close(), second.close()]);
+  }
+});

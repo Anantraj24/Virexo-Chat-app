@@ -113,7 +113,7 @@ export function AppLayout() {
         </div>
       </header>
       {user?.isEmailVerified === false && <div className="vx-banner"><AlertTriangle size={15} aria-hidden="true" /><span>Verify your email address.</span><button type="button" disabled={resending || !online} onClick={resend}>{resending ? 'Requesting…' : 'Resend'}</button></div>}
-      {!online || !connected ? <div className="vx-connection" role="status">{online ? 'Connecting to chat…' : 'You’re offline. New messages won’t sync until you reconnect.'}</div> : null}
+      {!online || !connected ? <div className="vx-connection" role="status">{online ? 'Connecting to chat…' : 'You’re offline. Text sent in this open chat will queue on this device.'}</div> : null}
       <div className="vx-workspace">
         <aside className="vx-inbox" aria-label="Inbox">
           <ConversationList conversations={conversations} currentUserId={user?.id} loading={loading} error={error} onRetry={load} onNewChat={() => setModal('dm')} onNewGroup={() => setModal('group')} />

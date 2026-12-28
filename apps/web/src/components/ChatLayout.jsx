@@ -18,7 +18,7 @@ export function ChatLayout() {
   const [reportTarget, setReportTarget] = useState(null);
   const [detailsOpen, setDetailsOpen] = useState(false);
   
-  const chat = useChat(id, jumpTo);
+  const chat = useChat(id, jumpTo, { online: online !== false });
   const [presence, setPresence] = useState(null);
   const direct = chat.conversation?.id === id && chat.conversation?.type === 'direct';
 
@@ -90,7 +90,8 @@ export function ChatLayout() {
           onInputChange={chat.handleInputChange}
           onSend={chat.handleSendMessage}
           sending={chat.sending}
-          disabled={!chat.conversation || online === false}
+          disabled={!chat.conversation || chat.conversation.id !== id}
+          offline={online === false}
           failedMessages={chat.failedMessages}
           onRetryFailed={chat.handleRetryFailed}
           replyingTo={chat.replyingTo}

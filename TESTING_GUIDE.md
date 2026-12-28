@@ -31,3 +31,7 @@ npx --no-install playwright test --config=playwright.reconnect.config.js
 ```
 
 Use installed Playwright Chromium, or set `VIREXO_CHROMIUM` to a compatible local executable. The test cuts only the receiver's socket, sends while that client is disconnected, then verifies that history catches it up before a subsequent live send. It does not cover a browser restart, expired credentials or the persistent offline outbox.
+
+### Active-room offline text
+
+In an already-open conversation, switch the browser offline and send text. The sender should show **Queued on this device**, and the receiver should not see the message yet. Bring the sender online with that room open to replay it. The reconnect suite also checks a lost response after the server accepted the message: the next request reuses the original send key and history contains one message. This does not make the full site launch offline or support offline attachments.

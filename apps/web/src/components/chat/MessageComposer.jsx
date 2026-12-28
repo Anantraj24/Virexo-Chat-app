@@ -18,6 +18,7 @@ export function MessageComposer({
   onInputChange,
   onSend,
   sending,
+  offline = false,
   failedMessages,
   onRetryFailed,
   disabled,
@@ -133,7 +134,7 @@ export function MessageComposer({
 
   const handleSubmit = (e) => {
     e.preventDefault();
-    if (disabled || sending || pendingAttachments.some((item) => item.uploading)) return;
+    if (disabled || sending || (offline && (editingMessage || pendingAttachments.length)) || pendingAttachments.some((item) => item.uploading)) return;
     if (editingMessage) {
       if (inputText.trim()) void onSubmitEdit(editingMessage.id, inputText.trim());
       return;
@@ -249,7 +250,7 @@ export function MessageComposer({
         <button
           type="button"
           onClick={() => fileInputRef.current?.click()}
-          disabled={sending || disabled || editingMessage}
+          disabled={sending || disabled || editingMessage || offline}
           className="w-8 h-8 rounded-full border border-slate-200 dark:border-zinc-700 flex items-center justify-center text-slate-500 dark:text-zinc-400 hover:text-slate-800 dark:hover:text-zinc-200 hover:bg-white dark:hover:bg-zinc-700 transition disabled:opacity-50 cursor-pointer shrink-0"
           title="Add attachment"
         >
@@ -287,7 +288,7 @@ export function MessageComposer({
               <button
                 type="button"
                 onClick={startRecording}
-                disabled={sending || disabled}
+                disabled={sending || disabled || offline}
                 className="p-1.5 hover:text-slate-700 dark:hover:text-zinc-200 rounded-lg hover:bg-slate-200/50 dark:hover:bg-zinc-700/50 transition disabled:opacity-50 cursor-pointer"
                 title="Voice Note"
               >
@@ -299,7 +300,7 @@ export function MessageComposer({
               {/* Blue Send Action Button */}
               <button
                 type="submit"
-                disabled={sending || disabled || pendingAttachments.some((item) => item.uploading) || (!inputText.trim() && (editingMessage || !pendingAttachments.some((item) => item.attachment && !item.error)))}
+                disabled={sending || disabled || (offline && (editingMessage || pendingAttachments.length > 0)) || pendingAttachments.some((item) => item.uploading) || (!inputText.trim() && (editingMessage || !pendingAttachments.some((item) => item.attachment && !item.error)))}
                 className="ml-1 p-2 bg-[#2563eb] hover:bg-blue-700 text-white rounded-xl transition flex items-center justify-center shadow-xs disabled:opacity-40 cursor-pointer"
                 title="Send message"
               >
