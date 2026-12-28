@@ -11,6 +11,7 @@ import {
 import { BadRequestError, NotFoundError, UnauthorizedError } from '../utils/errors.js';
 import { createApiResponse } from '@virexo/shared';
 import { env } from '../config/env.js';
+import { disconnectRevokedSession } from '../socket/socketServer.js';
 import { sendVerificationEmail, sendPasswordResetEmail } from '../services/emailService.js';
 import { createAuthenticatedRefreshSession, listRefreshSessions, rotateRefreshSession, revokeRefreshSessions, updatePasswordAndRevokeSessions } from '../services/refreshSessionService.js';
 
@@ -104,7 +105,7 @@ export async function signup(req, res, next) {
     sendVerificationEmail(user.email, user.username, rawVerificationToken);
 
     setRefreshTokenCookie(res, refreshToken, expiresInDays * DAY_MS);
-    const accessToken = generateAccessToken(user);
+    const accessToken = generateAccessToken(user, familyId);
 
     const safeUser = { ...user };
     delete safeUser.passwordHash;
@@ -157,7 +158,7 @@ export async function login(req, res, next) {
     if (!created) throw new UnauthorizedError('Invalid username/email or password', 'INVALID_CREDENTIALS');
 
     setRefreshTokenCookie(res, refreshToken, expiresInDays * DAY_MS);
-    const accessToken = generateAccessToken(user);
+    const accessToken = generateAccessToken(user, familyId);
 
     const safeUser = { ...user };
     delete safeUser.passwordHash;
@@ -193,6 +194,7 @@ export async function refresh(req, res, next) {
     const session = await rotateRefreshSession(decoded, rawRefreshToken);
     if (!session || session.error) {
       clearRefreshTokenCookie(res);
+      if (session?.error) disconnectRevokedSession(decoded.userId, decoded.familyId);
       const code = session?.error || 'USER_NOT_FOUND';
       const message = code === 'TOKEN_REUSE_DETECTED'
         ? 'This session was revoked. Please sign in again.'
@@ -201,7 +203,7 @@ export async function refresh(req, res, next) {
     }
 
     setRefreshTokenCookie(res, session.token, Math.max(0, session.expiresAt.getTime() - Date.now()));
-    const accessToken = generateAccessToken(session.user);
+    const accessToken = generateAccessToken(session.user, decoded.familyId);
 
     res.status(200).json(
       createApiResponse(true, {
@@ -222,6 +224,7 @@ export async function logout(req, res, next) {
       if (typeof decoded?.userId === 'string' && decoded.userId &&
           typeof decoded.familyId === 'string' && decoded.familyId) {
         await revokeRefreshSessions(decoded.userId, decoded.familyId);
+        disconnectRevokedSession(decoded.userId, decoded.familyId);
       }
     }
 
@@ -237,6 +240,7 @@ export async function logoutAll(req, res, next) {
   try {
     const userId = req.user.id || req.user.id;
     await revokeRefreshSessions(userId);
+    disconnectRevokedSession(userId);
 
     clearRefreshTokenCookie(res);
     res.status(200).json(createApiResponse(true, { message: 'Logged out of all active sessions' }));
@@ -268,6 +272,7 @@ export async function revokeLoginSession(req, res, next) {
     }
     const result = await revokeRefreshSessions(req.user.id, id);
     if (!result?.count) throw new NotFoundError('Login session not found', 'SESSION_NOT_FOUND');
+    disconnectRevokedSession(req.user.id, id);
 
     const claims = req.cookies?.refreshToken ? verifyRefreshToken(req.cookies.refreshToken) : null;
     if (claims?.userId === req.user.id && claims.familyId === id) clearRefreshTokenCookie(res);
@@ -423,6 +428,7 @@ export async function resetPassword(req, res, next) {
     const passwordHash = await hashPassword(password);
     const updated = await updatePasswordAndRevokeSessions({ userId: user.id, resetHash: hashedToken, passwordHash });
     if (!updated) throw new BadRequestError('Reset token is invalid or has expired', 'INVALID_RESET_TOKEN');
+    disconnectRevokedSession(user.id);
 
     res.status(200).json(
       createApiResponse(true, { message: 'Password reset successfully. Please log in with your new password.' })

@@ -19,12 +19,13 @@ export function hashToken(token) {
 }
 
 // JWT Token Generation
-export function generateAccessToken(user) {
+export function generateAccessToken(user, sessionFamilyId) {
   const payload = {
     userId: user.id || user.id,
     username: user.username,
     email: user.email,
     role: user.role,
+    ...(sessionFamilyId === undefined ? {} : { sid: sessionFamilyId }),
   };
   return jwt.sign(payload, env.JWT_ACCESS_SECRET, { expiresIn: '15m' });
 }

@@ -77,3 +77,10 @@
 - Individual revocation blocked the selected family from refreshing and did not affect the other signed-in family. A separate account could not list or revoke the owner’s session.
 - The settings panel is under Privacy & Security. No database schema or production configuration changed. This is refresh revocation only: access credentials and live sockets are not automatically terminated by this checkpoint.
 - Repository lint, Prisma Client generation, 31 targeted API checks and all 72 web unit tests passed locally. The web tests include rendering the current session, revoking a different session, and retry after a load failure. No physical-device browse-through was performed.
+
+## Session-bound HTTP and socket access checkpoint
+
+- Actual password sign-in and refresh now issue an access credential scoped to the same refresh family. In local PostgreSQL tests, revoking a selected login caused its existing bearer request to return 401, while the other login continued to use the API.
+- In a two-process Redis Socket.IO test, revocation sent on one API disconnected the selected socket on the other. The other login stayed connected and could still call the API. Revoked credentials could not initiate a new socket connection.
+- Cross-server socket disconnection remains best effort when the transport is unavailable; HTTP and socket authentication still verify the stored family. Existing unbound credentials retain their original expiry and previously connected unbound sockets are not targeted. No production configuration, schema or third-party login providers changed.
+- Repository lint, Prisma Client generation, and all 50 targeted API and Socket.IO tests passed, including the real disposable Redis/PostgreSQL cross-node test. There were no frontend code changes or physical-device tests in this checkpoint.

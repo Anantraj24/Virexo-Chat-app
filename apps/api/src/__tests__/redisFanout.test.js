@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { createServer } from 'node:net';
@@ -11,6 +12,7 @@ import { io } from 'socket.io-client';
 import { SOCKET_EVENTS } from '@virexo/shared';
 import { afterAll, expect, it } from 'vitest';
 import { env } from '../config/env.js';
+import { generateAccessToken, generateRefreshToken, hashToken } from '../utils/token.js';
 import { assertDisposableDatabase } from './disposableDatabase.js';
 import { createConversation, createTestUser, prisma } from './testSetup.js';
 
@@ -115,6 +117,15 @@ it.skipIf(!binary)('fans out between live API instances and recovers after stopp
     socket.connect();
     await connected;
     return socket;
+  }
+
+  async function boundLogin(user) {
+    const familyId = randomUUID();
+    const { token } = generateRefreshToken(user, familyId);
+    await prisma.refreshToken.create({ data: {
+      userId: user.id, familyId, hash: hashToken(token), expiresAt: new Date(Date.now() + 60_000),
+    } });
+    return { familyId, token: generateAccessToken(user, familyId) };
   }
 
   function send(base, sender, content) {
@@ -232,6 +243,24 @@ it.skipIf(!binary)('fans out between live API instances and recovers after stopp
     expect(receivedAfterRemoval).toEqual([]);
     receiver.close();
     await presence('offline');
+
+    const keep = await boundLogin(bob.user);
+    const revoke = await boundLogin(bob.user);
+    const keptSocket = await connect(a, keep);
+    const revokedSocket = await connect(b, revoke);
+    const disconnectedRemotely = once(revokedSocket, 'disconnect', { signal: AbortSignal.timeout(5000) });
+    disconnectedRemotely.catch(() => {});
+    const headers = { Authorization: `Bearer ${keep.token}` };
+    expect((await endpoint(a, `/api/v1/auth/sessions/${revoke.familyId}`, {
+      method: 'DELETE', headers,
+    })).status).toBe(200);
+    await disconnectedRemotely;
+    expect(keptSocket.connected).toBe(true);
+    expect((await endpoint(a, '/api/v1/auth/me', { headers })).status).toBe(200);
+    expect((await endpoint(b, '/api/v1/auth/me', {
+      headers: { Authorization: `Bearer ${revoke.token}` },
+    })).status).toBe(401);
+    await expect(connect(b, revoke)).rejects.toThrow('Login session has ended');
   } finally {
     for (const socket of sockets) socket.close();
     await Promise.allSettled(processes.map((proc) => proc.stop()));

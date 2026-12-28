@@ -1,5 +1,6 @@
 import { verifyAccessToken } from '../utils/token.js';
 import prisma from '../config/prisma.js';
+import { isAccessSessionActive } from '../services/refreshSessionService.js';
 
 export async function socketAuthMiddleware(socket, next) {
   try {
@@ -35,9 +36,14 @@ export async function socketAuthMiddleware(socket, next) {
       return next(new Error('Authentication failed: Account suspended'));
     }
 
+    if (!(await isAccessSessionActive(user.id, payload.sid))) {
+      return next(new Error('Authentication failed: Login session has ended'));
+    }
+
     // Attach user session to socket
     socket.userId = payload.userId;
     socket.user = user;
+    socket.sessionFamilyId = payload.sid;
 
     next();
   } catch {

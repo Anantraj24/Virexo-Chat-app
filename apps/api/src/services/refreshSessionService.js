@@ -113,3 +113,15 @@ export async function listRefreshSessions(userId, currentHash) {
   }
   return [...sessions.values()];
 }
+
+// Access credentials issued before session binding remain valid until their original expiry.
+export async function isAccessSessionActive(userId, familyId) {
+  if (familyId === undefined) return true;
+  if (typeof familyId !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(familyId)) {
+    return false;
+  }
+  return Boolean(await prisma.refreshToken.findFirst({
+    where: { userId, familyId, expiresAt: { gt: new Date() } },
+    select: { id: true },
+  }));
+}

@@ -46,6 +46,9 @@ describe('Account-scoped refresh sessions', () => {
 
     const removed = await authorized(request(app).delete(`/api/v1/auth/sessions/${other.id}`), firstToken).expect(200);
     expect(removed.body.data).toEqual({ id: other.id, revoked: true });
+    const ended = await authorized(request(app).get('/api/v1/auth/me'), second.body.data.accessToken).expect(401);
+    expect(ended.body.error.code).toBe('SESSION_REVOKED');
+    await authorized(request(app).get('/api/v1/auth/me'), firstToken).expect(200);
     await request(app).post('/api/v1/auth/refresh').set('Cookie', second.headers['set-cookie']).expect(401);
     await request(app).post('/api/v1/auth/refresh').set('Cookie', firstCookie).expect(200);
 

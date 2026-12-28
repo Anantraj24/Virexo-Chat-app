@@ -166,10 +166,16 @@ Login retains its existing one- or seven-day refresh lifetime, depending on Reme
 
 For a given account, password session creation, rotation, logout and password reset serialize via the account row. A request reusing a revoked cookie invalidates that refresh family only. A simultaneous refresh using the same cookie is deliberately treated as reuse after the first succeeds, so that device may be asked to sign in again; a different refresh family is unaffected. A signed previous cookie can still log out its own family.
 
-These controls concern refresh credentials. Already issued access tokens still expire separately, and this does not immediately revoke an existing WebSocket. Immediate device disconnection and Google/OTP login remain separate milestones.
+New access tokens also carry their refresh-session family ID. Older tokens from before this change keep the original compatibility behavior.
 
 ### Login-session controls
 
 - `GET /api/v1/auth/sessions` requires an access token and lists only unexpired refresh sessions for the authenticated account. Each entry contains `id`, `rotatedAt`, `expiresAt`, and `current`. The current flag requires that the request carry its live refresh cookie. No token, token hash, IP address, device fingerprint, or user agent is returned.
 - `DELETE /api/v1/auth/sessions/:id` revokes the specified account-owned refresh family. A missing or other-account ID returns 404; an invalid ID returns 400. The response is private and not cacheable. Revoking the current family clears the current cookie when present.
-- The web Settings panel under Privacy & Security provides the list and individual revoke action. Revoking blocks further refresh for the selected session; an existing access token is still valid until expiry, and a live WebSocket is not immediately disconnected by this endpoint. No browser or device name is inferred.
+- The web Settings panel under Privacy & Security provides the list and individual revoke action. Revoking blocks further refresh for the selected session and denies its session-bound HTTP credentials and socket handshakes. The API also signals active session-bound sockets to disconnect without targeting other families. No browser or device name is inferred.
+
+### Session-bound access transition
+
+New password sign-ins, signups and refreshes issue session-bound access credentials. Protected requests, socket handshakes and inbound events for those sockets check for an unexpired refresh family owned by the signed account. Individual revoke and logout target that family. Logout-all and password reset signal all session-bound sockets for the signed account.
+
+The active disconnect uses the existing Socket.IO adapter and is best effort during transport failure; the server still rejects later HTTP requests and socket handshakes for the revoked family. Pre-upgrade access credentials without a family remain accepted until their existing JWT expiration, and previously connected, unbound sockets are not included in targeted disconnection. This checkpoint does not add a global expiration timer for idle sockets or provision Google/OTP providers.

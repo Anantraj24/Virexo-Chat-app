@@ -2,6 +2,7 @@ import { Server } from 'socket.io';
 import { env, getAllowedOrigins } from '../config/env.js';
 import { logger } from '../utils/logger.js';
 import { socketAuthMiddleware } from './socketAuth.js';
+import { trackBoundSocket, closeBoundSockets } from './sessionRooms.js';
 import { setupSocketHandlers } from './socketHandler.js';
 import { configureSocketRedis, isSocketRedisReady } from './socketRedis.js';
 
@@ -37,6 +38,7 @@ export function initSocketServer(httpServer) {
 
   // Connection handler
   io.on('connection', (socket) => {
+    trackBoundSocket(socket);
     setupSocketHandlers(io, socket);
   });
 
@@ -49,4 +51,14 @@ export function getIO() {
     throw new Error('Socket.IO server has not been initialized');
   }
   return io;
+}
+
+
+export function disconnectRevokedSession(userId, familyId) {
+  if (!io) return;
+  try {
+    closeBoundSockets(io, userId, familyId);
+  } catch {
+    logger.warn('[Socket.IO] Could not notify sockets of a revoked login session.');
+  }
 }

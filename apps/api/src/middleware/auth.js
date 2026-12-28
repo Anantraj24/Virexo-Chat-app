@@ -1,6 +1,7 @@
 import { verifyAccessToken } from '../utils/token.js';
 import { UnauthorizedError, ForbiddenError } from '../utils/errors.js';
 import prisma from '../config/prisma.js';
+import { isAccessSessionActive } from '../services/refreshSessionService.js';
 
 export async function authenticate(req, res, next) {
   try {
@@ -26,6 +27,10 @@ export async function authenticate(req, res, next) {
 
     if (user.accountStatus === 'suspended') {
       throw new ForbiddenError('Your account has been suspended', 'ACCOUNT_SUSPENDED');
+    }
+
+    if (!(await isAccessSessionActive(user.id, decoded.sid))) {
+      throw new UnauthorizedError('Login session has ended', 'SESSION_REVOKED');
     }
 
     req.user = user;
