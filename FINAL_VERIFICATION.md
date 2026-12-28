@@ -122,3 +122,8 @@
 
 - Passed: 21 API tests on disposable PostgreSQL and all 80 web tests. The new privacy test turns sharing off, checks history, jump-to-message, conversation detail/list and reconnect snapshots from another member, then verifies the owner still sees their own read state and can turn sharing back on.
 - The web control is under Privacy & Security. Live network/provider tests and physical-device verification remain open. No production data, provider or schema changes were made.
+
+## Active-room transport reconnect checkpoint
+
+- Passed: all 83 web tests, lint, web build, and one real two-browser-context Chromium test backed by a disposable PostgreSQL API. While the receiver’s socket was cut, the sender sent a message that appeared once on reconnection without a page reload. A later message arrived live and an unrelated account’s history request returned 403.
+- The first browser run timed out waiting for the receiver’s composer in the shared test environment. The rerun waited for the receiver’s chat to render and verified the sender composer, actual live delivery, reconnection request and exact message counts. The test does not verify browser restart, credential expiry or a durable offline outbox.

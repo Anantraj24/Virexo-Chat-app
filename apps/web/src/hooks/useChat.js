@@ -3,6 +3,7 @@ import { useAuthStore } from '../store/useAuthStore';
 import { useToast } from '../components/ui/Toast';
 import { useSocketStore } from '../store/useSocketStore';
 import { socketClientManager } from '../lib/socketClient';
+import { reconcileChatHistory } from '../lib/reconcileChatHistory';
 import { SOCKET_EVENTS } from '@virexo/shared';
 import {
   getMessageHistoryRequest,
@@ -95,6 +96,8 @@ export function useChat(conversationId, jumpToMessageId = null) {
   const loadConversationData = useCallback(async () => {
     const cid = conversationId;
     const jid = jumpToMessageId;
+    const account = accountIdRef.current;
+    const stillCurrent = () => conversationIdRef.current === cid && accountIdRef.current === account;
     if (!cid) {
       setLoading(false);
       setConversation(null);
@@ -114,6 +117,7 @@ export function useChat(conversationId, jumpToMessageId = null) {
         historyRes = await getMessageHistoryRequest(cid, { limit: PAGE_SIZE });
       }
 
+      if (!stillCurrent()) return;
       setConversation(convRes.data.conversation);
       setMessages(historyRes.data.messages || []);
       setPagination(historyRes.data.pagination || { hasNextPage: false, nextCursor: null });
@@ -125,10 +129,11 @@ export function useChat(conversationId, jumpToMessageId = null) {
         socket.emit(SOCKET_EVENTS.MESSAGE_READ, { conversationId: cid });
       }
     } catch (err) {
+      if (!stillCurrent()) return;
       setError(err.message || 'Failed to load conversation');
       addToast({ message: err.message || 'Failed to load conversation', type: 'error' });
     } finally {
-      setLoading(false);
+      if (stillCurrent()) setLoading(false);
     }
   }, [conversationId, jumpToMessageId, addToast]);
 
@@ -161,9 +166,46 @@ export function useChat(conversationId, jumpToMessageId = null) {
     if (!socket) return;
 
     const cid = conversationId;
+    const account = accountIdRef.current;
+    let closed = false;
+    let needsRecovery = false;
+    let generation = 0;
+    let capture = null;
+    const currentRoom = () => !closed && conversationIdRef.current === cid && accountIdRef.current === account;
+    const remember = (id) => capture?.add(id);
+    const handleDisconnect = () => {
+      generation++;
+      needsRecovery = true;
+    };
+    const handleConnect = async () => {
+      if (!currentRoom() || !needsRecovery) return;
+      const run = ++generation;
+      const stillValid = () => currentRoom() && generation === run && socket.connected;
+      const changes = new Set();
+      capture = changes;
+      try {
+        const ack = await socket.timeout(5000).emitWithAck(SOCKET_EVENTS.JOIN_CONVERSATION, { conversationId: cid });
+        if (!stillValid() || !ack?.success) return;
+
+        const { data } = await getMessageHistoryRequest(cid, { limit: PAGE_SIZE });
+        if (!stillValid()) return;
+        const snapshot = data.messages || [];
+        setMessages((previous) => reconcileChatHistory(previous, snapshot, cid, changes));
+        setPagination(data.pagination || { hasNextPage: false, nextCursor: null });
+        setLoadError(null);
+        needsRecovery = false;
+        const latestIncoming = snapshot.findLast((message) => message.senderId !== account && !message.isDeleted);
+        if (latestIncoming) socket.emit(SOCKET_EVENTS.MESSAGE_DELIVERED, { conversationId: cid, messageId: latestIncoming.id });
+      } catch {
+        if (stillValid()) setLoadError('Could not sync recent messages. Reopen the chat to retry.');
+      } finally {
+        if (capture === changes) capture = null;
+      }
+    };
 
     const handleNewMessage = ({ message, conversationId: eventConvId }) => {
       if (eventConvId === cid) {
+        remember(message.id);
         setMessages((prev) => prev.some((item) => item.id === message.id) ? prev : [...prev, message]);
         socket.emit(SOCKET_EVENTS.MESSAGE_DELIVERED, { conversationId: cid, messageId: message.id });
         socket.emit(SOCKET_EVENTS.MESSAGE_READ, { conversationId: cid });
@@ -175,6 +217,7 @@ export function useChat(conversationId, jumpToMessageId = null) {
 
     const handleDeletedMessage = ({ messageId, conversationId: eventConvId }) => {
       if (eventConvId === cid) {
+        remember(messageId);
         setMessages((prev) =>
           prev.map((m) =>
             m.id === messageId
@@ -203,6 +246,7 @@ export function useChat(conversationId, jumpToMessageId = null) {
 
     const handleMessageEdited = ({ messageId, conversationId: eventConvId, content, isEdited, editedAt }) => {
       if (eventConvId === cid) {
+        remember(messageId);
         setMessages((prev) =>
           prev.map((m) =>
             m.id === messageId ? { ...m, content, isEdited, editedAt } : m
@@ -213,6 +257,7 @@ export function useChat(conversationId, jumpToMessageId = null) {
 
     const handleMessagePinned = ({ messageId, conversationId: eventConvId }) => {
       if (eventConvId === cid) {
+        remember(messageId);
         setMessages((prev) =>
           prev.map((m) => (m.id === messageId ? { ...m, isPinned: true } : m))
         );
@@ -221,6 +266,7 @@ export function useChat(conversationId, jumpToMessageId = null) {
 
     const handleMessageUnpinned = ({ messageId, conversationId: eventConvId }) => {
       if (eventConvId === cid) {
+        remember(messageId);
         setMessages((prev) =>
           prev.map((m) => (m.id === messageId ? { ...m, isPinned: false } : m))
         );
@@ -229,6 +275,7 @@ export function useChat(conversationId, jumpToMessageId = null) {
 
     const handleReactionAdded = ({ messageId, conversationId: eventConvId, emoji, userId }) => {
       if (eventConvId === cid) {
+        remember(messageId);
         setMessages((prev) =>
           prev.map((m) => {
             if (m.id !== messageId) return m;
@@ -246,6 +293,7 @@ export function useChat(conversationId, jumpToMessageId = null) {
 
     const handleReactionRemoved = ({ messageId, conversationId: eventConvId, emoji, userId }) => {
       if (eventConvId === cid) {
+        remember(messageId);
         setMessages((prev) =>
           prev.map((m) => {
             if (m.id !== messageId) return m;
@@ -266,6 +314,8 @@ export function useChat(conversationId, jumpToMessageId = null) {
       useSocketStore.getState().updateReceipt({ conversationId: eventConvId, userId, status, lastReadAt, lastDeliveredAt });
     };
 
+    socket.on('disconnect', handleDisconnect);
+    socket.on('connect', handleConnect);
     socket.on(SOCKET_EVENTS.MESSAGE_NEW, handleNewMessage);
     socket.on(SOCKET_EVENTS.MESSAGE_DELETED, handleDeletedMessage);
     socket.on(SOCKET_EVENTS.MESSAGE_DELIVERED, handleMessageDelivered);
@@ -278,6 +328,9 @@ export function useChat(conversationId, jumpToMessageId = null) {
     socket.on(SOCKET_EVENTS.RECEIPT_UPDATE, handleReceiptUpdate);
 
     return () => {
+      closed = true;
+      socket.off('disconnect', handleDisconnect);
+      socket.off('connect', handleConnect);
       socket.off(SOCKET_EVENTS.MESSAGE_NEW, handleNewMessage);
       socket.off(SOCKET_EVENTS.MESSAGE_DELETED, handleDeletedMessage);
       socket.off(SOCKET_EVENTS.MESSAGE_DELIVERED, handleMessageDelivered);

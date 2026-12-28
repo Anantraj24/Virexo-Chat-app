@@ -21,3 +21,13 @@ Use a separate local database for manual testing (not the disposable database th
 The workspace layout browser suite controls API responses in Playwright only; these fixtures are not shipped in the client and do not prove server, realtime or sync behavior. API or end-to-end results must be logged separately. There is no built Android APK or approved beta.
 
 Latest verified web checkpoint: `67e88118d4d866bb0103b338cd4507f8edfa804e`. See DEVELOPMENT_PROGRESS.md for newer work. API cleanup requires NODE_ENV=test plus a loopback connection URL ending in /virexo_test, with no URL options.
+
+## Browser reconnect check (isolated database)
+
+Use only a disposable PostgreSQL database at a loopback address, named `virexo_test`. Apply the tracked migrations before starting a test API. The reconnect test creates three synthetic accounts and uses a local web app, not a deployed service. With the local API on port `5589` and `CLIENT_URL=http://127.0.0.1:4178`, run:
+
+```sh
+npx --no-install playwright test --config=playwright.reconnect.config.js
+```
+
+Use installed Playwright Chromium, or set `VIREXO_CHROMIUM` to a compatible local executable. The test cuts only the receiver's socket, sends while that client is disconnected, then verifies that history catches it up before a subsequent live send. It does not cover a browser restart, expired credentials or the persistent offline outbox.

@@ -24,3 +24,4 @@
 - Retry failed web sends with their original reply, attachments and client key without replacing a newer draft.
 - Keep receipt timestamps from moving backwards across devices and update read/delivered indicators on outgoing web messages.
 - Respect delivery/read receipt sharing preferences in chat responses and add a web settings control.
+- Rejoin the active chat room after a connection interruption and reconcile recent history without refreshing the page.

@@ -1,0 +1,79 @@
+import { randomUUID } from 'node:crypto';
+import { expect, test } from '@playwright/test';
+
+const api = 'http://127.0.0.1:5589/api/v1';
+
+async function signUp(context, prefix) {
+  const username = `${prefix}_${randomUUID().slice(0, 8)}`;
+  const response = await context.request.post(`${api}/auth/signup`, {
+    data: { username, email: `${username}@example.test`, password: 'SyntheticPassword123!' },
+  });
+  expect(response.status()).toBe(201);
+  const { data } = await response.json();
+  return { user: data.user, headers: { Authorization: `Bearer ${data.accessToken}` } };
+}
+
+test('recovers missed messages after a transport cut without refreshing either client', async ({ browser }) => {
+  const first = await browser.newContext({ baseURL: 'http://127.0.0.1:4178' });
+  const second = await browser.newContext({ baseURL: 'http://127.0.0.1:4178' });
+  const unrelated = await browser.newContext({ baseURL: 'http://127.0.0.1:4178' });
+  try {
+    const a = await signUp(first, 'twouser_a');
+    const b = await signUp(second, 'twouser_b');
+    const c = await signUp(unrelated, 'twouser_c');
+    const direct = await first.request.post(`${api}/conversations/direct`, {
+      headers: a.headers, data: { recipientId: b.user.id },
+    });
+    expect(direct.status()).toBe(201);
+    const { data: { conversation: { id } } } = await direct.json();
+    const unrelatedHistory = await unrelated.request.get(`${api}/messages/conversation/${id}`, { headers: c.headers });
+    expect(unrelatedHistory.status()).toBe(403);
+
+    const sender = await first.newPage();
+    const receiver = await second.newPage();
+    let cut = false;
+    let transport;
+    await receiver.route('**/socket.io/**', (route) => route.abort());
+    await receiver.routeWebSocket('**/socket.io/**', (route) => {
+      if (cut) {
+        route.close({ code: 1012 });
+        return;
+      }
+      transport = route;
+      route.connectToServer();
+    });
+    const errors = [];
+    sender.on('pageerror', (error) => errors.push(error.message));
+    receiver.on('pageerror', (error) => errors.push(error.message));
+    await Promise.all([sender.goto('/'), receiver.goto('/')]);
+    await sender.getByRole('navigation', { name: 'Conversations' }).getByRole('link', { name: new RegExp(b.user.username) }).click();
+    await receiver.getByRole('navigation', { name: 'Conversations' }).getByRole('link', { name: new RegExp(a.user.username) }).click();
+    await expect(receiver.getByRole('textbox', { name: 'Message' })).toBeVisible();
+    await expect(sender.getByRole('textbox', { name: 'Message' })).toBeEnabled();
+    const send = async (content) => {
+      await sender.getByRole('textbox', { name: 'Message' }).fill(content);
+      await sender.getByRole('textbox', { name: 'Message' }).press('Enter');
+      await expect(sender.getByText(content, { exact: true })).toHaveCount(1);
+    };
+    await expect.poll(() => Boolean(transport)).toBe(true);
+    await send('Before the interruption');
+    await expect(receiver.getByText('Before the interruption', { exact: true })).toHaveCount(1);
+
+    const recovered = receiver.waitForRequest((entry) =>
+      new URL(entry.url()).pathname === `/api/v1/messages/conversation/${id}`
+    );
+    cut = true;
+    await transport.close({ code: 1012 });
+    await send('While receiver was disconnected');
+    await expect(receiver.getByText('While receiver was disconnected', { exact: true })).toHaveCount(0);
+    cut = false;
+    await recovered;
+    await expect(receiver.getByText('While receiver was disconnected', { exact: true })).toHaveCount(1);
+    await send('After recovery');
+    await expect(receiver.getByText('After recovery', { exact: true })).toHaveCount(1);
+    await expect(receiver.getByText('Before the interruption', { exact: true })).toHaveCount(1);
+    expect(errors).toEqual([]);
+  } finally {
+    await Promise.all([first.close(), second.close(), unrelated.close()]);
+  }
+});
