@@ -56,3 +56,11 @@ export const createApiResponse = (success, data = null, error = null) => ({
 });
 
 export { parseConversationId, parseDeliveryPayload } from "./socketPayload.js";
+
+export function createApiErrorResponse({ code, message, details, requestId }) {
+  const payload = createApiResponse(false, null, {
+    code, message, ...(details != null ? { details } : {}),
+  });
+  if (requestId) payload.requestId = requestId;
+  return payload;
+}

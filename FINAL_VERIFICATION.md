@@ -56,3 +56,10 @@
 - The test also verified that hiding online status returned a null snapshot, and a Redis outage returned null while PostgreSQL chat history remained available. The snapshot became valid again after Redis restarted and the peer reconnected.
 - Per-device leases expire after 36 seconds without renewal. The integration run verified normal disconnect and Redis restart, not a timed hard-kill expiry run. Distributed last-seen, group presence and production settings were not changed.
 - Lint, Prisma generation, 22 targeted API tests and all 70 web unit tests passed. No browser interaction or live Render deployment was verified by this run.
+
+## REST error contract checkpoint
+
+- Supertest exercised normal malformed JSON, oversized JSON and unapproved origins against the actual API, checked request-ID replacement and verified private request values did not appear in 404 responses or HTTP request logs.
+- Isolated Express fixtures verified internal exceptions become a generic 500, unique-record conflicts keep a stable 409, and the Redis rate-limit dependency continues to fail closed with 503. The test inputs were synthetic.
+- The existing password-account and refresh suite passed as a regression check; this checkpoint does not implement new login methods, device sessions or refresh-rotation changes.
+- Repository lint, Prisma Client generation, the production web build and all 38 targeted API tests passed against a disposable PostgreSQL database. This run did not retest cross-instance Redis messaging or change production configuration.

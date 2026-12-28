@@ -153,3 +153,9 @@ Reusable examples: [socket-v1.examples.json](../packages/shared/contracts/socket
 ## Direct-chat presence snapshot
 
 `GET /api/v1/conversations/:id/presence` requires membership in a direct conversation. It returns `data.status` as `online`, `offline`, or `null`. Null means the peer has hidden their status or Redis presence is unavailable; it is not an offline signal. The response is private and not cacheable. The web app polls only the active chat. Single-instance last-seen is returned only when allowed; fanout mode omits it pending a distributed last-seen policy.
+
+## Shared V1 REST errors
+
+The stable fixtures are [rest-v1.errors.json](../packages/shared/contracts/rest-v1.errors.json). Handled route, parser, upload and rate-limit failures carry `success: false`, `data: null`, `error.code`, `error.message`, `timestamp` and `requestId`. Use the code and HTTP status rather than matching wording. Known validation failures may include `error.details`; unexpected internal errors do not reveal upstream exception text. Readiness checks retain their existing dependency-specific fields.
+
+Each response has an `X-Request-ID` header. A supplied ID is preserved only when it is 1–64 characters using ASCII letters, numbers, dots, underscores or hyphens. Otherwise the server generates a new ID. HTTP logs carry operational metadata, not URLs, query strings, raw request bodies, exception messages or stack traces. This redaction covers the HTTP logging path only; it is not a claim about every provider’s logs.

@@ -9,7 +9,7 @@ import { isRateLimitReady } from './config/rateLimitRedis.js';
 import { isSocketRedisReady } from './socket/socketRedis.js';
 import { requestIdMiddleware } from './middleware/requestId.js';
 import { errorHandler } from './middleware/errorHandler.js';
-import { NotFoundError } from './utils/errors.js';
+import { ForbiddenError, NotFoundError } from './utils/errors.js';
 import { logger } from './utils/logger.js';
 import authRoutes from './routes/authRoutes.js';
 import userRoutes from './routes/userRoutes.js';
@@ -29,6 +29,18 @@ const app = express();
 
 // Security & Parsing Middleware Pipeline
 app.use(requestIdMiddleware);
+app.use((req, res, next) => {
+  const started = Date.now();
+  res.on('finish', () => {
+    logger.info('HTTP request finished', {
+      requestId: req.id,
+      method: req.method,
+      status: res.statusCode,
+      durationMs: Date.now() - started,
+    });
+  });
+  next();
+});
 app.use(helmet());
 app.use(
   cors({
@@ -45,7 +57,7 @@ app.use(
       if (!origin || allowed.includes(origin)) {
         callback(null, true);
       } else {
-        callback(new Error('Not allowed by CORS'));
+        callback(new ForbiddenError('This origin is not allowed', 'ORIGIN_NOT_ALLOWED'));
       }
     },
     credentials: true,
@@ -54,19 +66,6 @@ app.use(
 app.use(cookieParser());
 app.use(express.json({ limit: '100kb' }));
 app.use(express.urlencoded({ extended: true, limit: '100kb' }));
-
-// Request Logging Middleware
-app.use((req, res, next) => {
-  const start = Date.now();
-  res.on('finish', () => {
-    const duration = Date.now() - start;
-    logger.info(`${req.method} ${req.originalUrl} ${res.statusCode} ${duration}ms`, {
-      requestId: req.id,
-      ip: req.ip,
-    });
-  });
-  next();
-});
 
 // Liveness Endpoint (/health)
 app.get('/health', (req, res) => {
@@ -157,7 +156,7 @@ app.get('/', (req, res) => {
 
 // 404 Handler
 app.use((req, res, next) => {
-  next(new NotFoundError(`Cannot ${req.method} ${req.originalUrl}`, 'ROUTE_NOT_FOUND'));
+  next(new NotFoundError(`Cannot ${req.method} this route`, 'ROUTE_NOT_FOUND'));
 });
 
 // Centralized Error Handling Middleware

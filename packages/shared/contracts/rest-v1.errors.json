@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "cases": {
+    "invalidJson": { "status": 400, "code": "INVALID_JSON", "message": "Request body is not valid JSON" },
+    "payloadTooLarge": { "status": 413, "code": "PAYLOAD_TOO_LARGE", "message": "Request body is too large" },
+    "originRejected": { "status": 403, "code": "ORIGIN_NOT_ALLOWED", "message": "This origin is not allowed" },
+    "routeMissing": { "status": 404, "code": "ROUTE_NOT_FOUND", "message": "Cannot GET this route" },
+    "unexpected": { "status": 500, "code": "INTERNAL_SERVER_ERROR", "message": "An unexpected error occurred" },
+    "uniqueConflict": { "status": 409, "code": "UNIQUE_CONSTRAINT_FAILED", "message": "A record with this value already exists." },
+    "limiterUnavailable": { "status": 503, "code": "RATE_LIMIT_UNAVAILABLE", "message": "Temporarily unavailable. Please try again shortly." }
+  }
+}

@@ -1,7 +1,7 @@
 import { rateLimit } from 'express-rate-limit';
 import { env } from '../config/env.js';
 import { rateLimitStore } from '../config/rateLimitRedis.js';
-import { createApiResponse } from '@virexo/shared';
+import { createApiErrorResponse } from '@virexo/shared';
 
 export const authLimiter = rateLimit({
   store: rateLimitStore('auth'),
@@ -13,7 +13,8 @@ export const authLimiter = rateLimit({
   skip: () => env.isTest, // Skip rate limiting during Vitest integration runs
   handler: (req, res) => {
     res.status(429).json(
-      createApiResponse(false, null, {
+      createApiErrorResponse({
+        requestId: req.id,
         code: 'TOO_MANY_REQUESTS',
         message: 'Too many authentication attempts. Please try again after 15 minutes.',
       })
@@ -31,7 +32,8 @@ export const searchLimiter = rateLimit({
   skip: () => env.isTest,
   handler: (req, res) => {
     res.status(429).json(
-      createApiResponse(false, null, {
+      createApiErrorResponse({
+        requestId: req.id,
         code: 'TOO_MANY_REQUESTS',
         message: 'Too many search requests. Please try again after a minute.',
       })
@@ -49,7 +51,8 @@ export const apiLimiter = rateLimit({
   skip: () => env.isTest,
   handler: (req, res) => {
     res.status(429).json(
-      createApiResponse(false, null, {
+      createApiErrorResponse({
+        requestId: req.id,
         code: 'TOO_MANY_REQUESTS',
         message: 'Too many requests. Please try again later.',
       })
