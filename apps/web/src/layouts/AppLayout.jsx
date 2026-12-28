@@ -14,6 +14,7 @@ import { Avatar } from '../components/ui/Avatar';
 import { NewDMModal } from '../components/NewDMModal';
 import { CreateGroupModal } from '../components/CreateGroupModal';
 import { JoinGroupInviteModal } from '../components/JoinGroupInviteModal';
+import { CommunityDirectoryModal } from '../components/CommunityDirectoryModal';
 import { GroupSettingsModal } from '../components/GroupSettingsModal';
 import SearchModal from '../components/SearchModal';
 import { ConversationList } from '../components/chat/ConversationList';
@@ -145,6 +146,10 @@ export function AppLayout() {
       {!online || !connected ? <div className="vx-connection" role="status">{online ? 'Connecting to chat…' : 'You’re offline. Text sent in this open chat will queue on this device.'}</div> : null}
       <div className="vx-workspace">
         <aside className="vx-inbox" aria-label="Inbox">
+          {import.meta.env.VITE_COMMUNITIES_ENABLED === 'true' && (
+            <button type="button" disabled={!online} className="mx-4 min-h-11 text-sm underline"
+              onClick={() => setModal('communities')}>Communities</button>
+          )}
           {import.meta.env.VITE_GROUP_INVITES_ENABLED === 'true' && (
             <button type="button" disabled={!online} className="mx-4 min-h-11 text-sm underline"
               onClick={() => setModal('invite')}>Join with an invite</button>
@@ -163,6 +168,7 @@ export function AppLayout() {
       <SearchModal isOpen={modal === 'search'} onClose={() => setModal(null)} conversations={conversations} currentUserId={user?.id} />
       <NewDMModal isOpen={modal === 'dm'} onClose={() => setModal(null)} onCreated={openConversation} />
       <CreateGroupModal isOpen={modal === 'group'} onClose={() => setModal(null)} onGroupCreated={openConversation} />
+      {modal === 'communities' && <CommunityDirectoryModal onClose={() => setModal(null)} />}
       {modal === 'invite' && <JoinGroupInviteModal onClose={() => setModal(null)} onJoined={(roomId) => {
         setModal(null);
         navigate('/channels/' + encodeURIComponent(roomId));

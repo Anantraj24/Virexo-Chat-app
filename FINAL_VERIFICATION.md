@@ -340,3 +340,6 @@ Existing groups default to normal chat. Their owner can switch to announcements;
 
 ### Phase 08: Kotlin transport checkpoint
 A Gradle 8.13 Kotlin/JVM build passed three tests (none skipped). Two synthetic HTTP tests cover origin policy, refresh rotation, logout and stable retry keys. A separate test used a real local Virexo API and disposable PostgreSQL for sign-in, inbox, idempotent text send, history and sign-out. This is not a Compose build, emulator, APK, Socket.IO, offline persistence or FCM check. See apps/android/README.md.
+
+### Phase 07: community directory and public membership
+A signed-in user can create a private or public space. Private entries are absent from other users’ discovery, details and join responses. Public membership is idempotent under concurrent joins. Twelve API tests passed on disposable PostgreSQL; a real Chromium journey created and joined a public space while keeping a private entry out of the other account’s list. The accessible modal and web build passed. API and web flags remain off by default. This checkpoint does not create community channels or private join approval workflows.

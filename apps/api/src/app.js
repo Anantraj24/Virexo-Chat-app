@@ -1,3 +1,4 @@
+import communityRoutes from './routes/communityRoutes.js';
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
@@ -131,6 +132,7 @@ app.use('/api/v1', apiLimiter);
 
 app.use('/api/v1/users', userRoutes);
 app.use('/api/v1/conversations', conversationRoutes);
+app.use('/api/v1/communities', communityRoutes);
 app.use('/api/v1/messages', messageRoutes);
 app.use('/api/v1/media', mediaRoutes);
 app.use('/api/v1/notifications', notificationRoutes);

@@ -905,3 +905,38 @@ test('owner can change a live group to announcements and members cannot compose'
     await Promise.all([admin.close(), member.close()]);
   }
 });
+
+test('community directory can create, discover and join a public space without exposing a private one', async ({ browser }) => {
+  test.skip(process.env.VITE_COMMUNITIES_ENABLED !== 'true', 'Requires the optional community directory.');
+  const baseURL = 'http://127.0.0.1:4178';
+  const creator = await browser.newContext({ baseURL });
+  const outsider = await browser.newContext({ baseURL });
+  try {
+    const [owner] = await Promise.all([signUp(creator, 'spaces_owner'), signUp(outsider, 'spaces_viewer')]);
+    const hidden = await creator.request.post(`${api}/communities`, {
+      headers: owner.headers, data: { name: 'Not in public discovery' },
+    });
+    expect(hidden.status()).toBe(201);
+    const page = await creator.newPage();
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Communities', exact: true }).click();
+    const directory = page.getByRole('dialog', { name: 'Community directory' });
+    await expect(directory.getByText('Not in public discovery')).toBeVisible();
+    await directory.getByText('Create a community', { exact: true }).click();
+    await directory.getByLabel('Community name').fill('Public engineering club');
+    await directory.getByLabel('Visibility').selectOption('public');
+    await directory.getByRole('button', { name: 'Create community', exact: true }).click();
+    await expect(directory.getByText('Public engineering club', { exact: true })).toBeVisible();
+
+    const other = await outsider.newPage();
+    await other.goto('/');
+    await other.getByRole('button', { name: 'Communities', exact: true }).click();
+    const list = other.getByRole('dialog', { name: 'Community directory' });
+    await expect(list.getByText('Public engineering club', { exact: true })).toBeVisible();
+    await expect(list.getByText('Not in public discovery')).toHaveCount(0);
+    await list.getByRole('button', { name: 'Join Public engineering club', exact: true }).click();
+    await expect(list.getByText('Public · member', { exact: true })).toBeVisible();
+  } finally {
+    await Promise.all([creator.close(), outsider.close()]);
+  }
+});
