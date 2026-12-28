@@ -22,6 +22,9 @@ function classify(err) {
   if (err instanceof AppError && err.code === 'RATE_LIMIT_UNAVAILABLE') {
     return { status: 503, code: err.code, message: 'Temporarily unavailable. Please try again shortly.' };
   }
+  if (err instanceof AppError && err.code === 'PRIVATE_STORAGE_UNAVAILABLE') {
+    return { status: 503, code: err.code, message: 'Private storage is temporarily unavailable.' };
+  }
   const bodyError = bodyErrors.get(err?.type);
   if (bodyError) return bodyError;
 

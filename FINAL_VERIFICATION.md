@@ -195,3 +195,9 @@
 
 - Twenty-one media, private upload, adapter and deletion-queue tests passed. Four queue tests used disposable PostgreSQL with a storage double: no calls in dry-run mode, one successful claim across competing workers, delayed retry after provider failure, and no deletion when a draft still references the key.
 - API lint and build passed. No recurring job, CLI for live deletion, production database activity, or provider calls were enabled.
+
+## Opt-in private cloud routes
+- 31 targeted API tests across seven suites passed, including REST error regressions, along with API lint and build.
+
+- Provider-double integration on disposable PostgreSQL verified a committed reservation before upload, publication without revealing provider coordinates, scoped byte delivery, and revocation during an in-progress provider read. An uncertain upload result returned a sanitized 503 and left a deletion job instead of a publishable draft.
+- With synthetic settings, the installed Cloudinary SDK generated the expected authenticated URL paths offline. No real Cloudinary transfer, worker registration, production database operation or live deployment was verified. Cloud storage remains off by default.

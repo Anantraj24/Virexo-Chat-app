@@ -18,6 +18,7 @@ export const env = {
   JWT_ACCESS_SECRET: process.env.JWT_ACCESS_SECRET || 'development_access_token_secret_32chars_min',
   JWT_REFRESH_SECRET: process.env.JWT_REFRESH_SECRET || 'development_refresh_token_secret_32chars_min',
   EMAIL_PROVIDER: process.env.EMAIL_PROVIDER || 'console',
+  PRIVATE_MEDIA_CLOUD_ENABLED: process.env.PRIVATE_MEDIA_CLOUD_ENABLED === 'true',
   PRIVATE_MEDIA_LOCAL_ENABLED: process.env.PRIVATE_MEDIA_LOCAL_ENABLED === 'true',
   EMAIL_OTP_ENABLED: process.env.EMAIL_OTP_ENABLED === 'true',
   EMAIL_OTP_SECRET: process.env.EMAIL_OTP_SECRET || '',
@@ -43,6 +44,10 @@ export function validateEnv() {
       // Do not expose credentials in a malformed URL.
     }
     if (!valid) throw new Error(`[Env Check Failed] ${key} must be a redis:// or rediss:// connection URL`);
+  }
+  if (env.PRIVATE_MEDIA_CLOUD_ENABLED &&
+      (!env.CLOUDINARY_CLOUD_NAME || !env.CLOUDINARY_API_KEY || !env.CLOUDINARY_API_SECRET)) {
+    throw new Error('[Env Check Failed] Private cloud media requires Cloudinary credentials');
   }
   const requiredInProd = ['DATABASE_URL', 'JWT_ACCESS_SECRET', 'JWT_REFRESH_SECRET', 'CLIENT_URL'];
   if (env.isProduction) {

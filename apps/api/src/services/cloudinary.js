@@ -7,6 +7,8 @@ cloudinary.config({
   api_secret: env.CLOUDINARY_API_SECRET,
 });
 
+export { cloudinary as cloudinaryClient };
+
 export const uploadStream = (buffer, resourceType = 'auto') => {
   return new Promise((resolve, reject) => {
     // Check if keys exist

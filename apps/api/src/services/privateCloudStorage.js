@@ -12,6 +12,8 @@ function unavailable() {
   return new AppError('Private storage is temporarily unavailable.', 503, 'PRIVATE_STORAGE_UNAVAILABLE');
 }
 
+export const allocatePrivateCloudKey = () => NAMESPACE + randomUUID();
+
 function validKey(key) {
   return typeof key === 'string' && /^virexo_private\/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(key);
 }
@@ -63,9 +65,8 @@ async function readBoundedBytes(response, expected) {
 export function createPrivateCloudStorage({ client, cloudName, fetchImpl = fetch }) {
   if (!client || !/^[a-z0-9_-]{1,64}$/i.test(cloudName ?? '')) throw unavailable();
 
-  async function put(buffer, resourceType) {
-    if (!Buffer.isBuffer(buffer) || !validSize(buffer.length) || !resources.has(resourceType)) throw unavailable();
-    const key = NAMESPACE + randomUUID();
+  async function put(buffer, resourceType, key = allocatePrivateCloudKey()) {
+    if (!Buffer.isBuffer(buffer) || !validSize(buffer.length) || !resources.has(resourceType) || !validKey(key)) throw unavailable();
     try {
       const result = await new Promise((resolve, reject) => {
         const stream = client.uploader.upload_stream({

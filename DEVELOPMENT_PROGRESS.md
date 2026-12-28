@@ -80,6 +80,8 @@ Original `main`: `b0718d00850e33c9412ad7450c45e77bd5fa13d5`. This is an incremen
 
 - Phase 06 cloud deletion processor: a bounded, dry-run-first batch with per-job leasing and backoff. Verified with real disposable database state and a storage double, not an installed background worker.
 
+- Phase 06 cloud route integration: default-off cloud uploads reserve before provider I/O, then use opaque Virexo download URLs with current membership checks. Provider behavior is mocked in tests; staging verification and scheduled retention are pending.
+
 ## Resume
 
 1. Check `git status`, `git log` and `git ls-remote origin refs/heads/main`. Never force-push or start a new branch.

@@ -1,8 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import { env } from '../config/env.js';
 import { BadRequestError } from '../utils/errors.js';
+import { cloudPrivateMediaEnabled } from './privateMediaProvider.js';
 
-export const privateMediaEnabled = () => env.PRIVATE_MEDIA_LOCAL_ENABLED && (env.isTest || env.isDevelopment);
+export const privateMediaEnabled = () => cloudPrivateMediaEnabled()
+  || (env.PRIVATE_MEDIA_LOCAL_ENABLED && (env.isTest || env.isDevelopment));
+
+export const privateStorageReadyFilter = () => cloudPrivateMediaEnabled()
+  ? { OR: [{ cloudKey: null }, { cloudFormat: { not: null } }] }
+  : { cloudKey: null };
 const linkPrefix = '/api/v1/media/attachments/';
 export const isPrivateAttachment = (attachment) => attachment.url?.startsWith(linkPrefix) === true;
 
@@ -16,7 +22,7 @@ export async function claimPrivateDrafts(tx, { attachments, ownerId, conversatio
   }
   const available = {
     id: { in: ids }, ownerId, conversationId, claimedAt: null, expiresAt: { gt: now },
-    cloudKey: null,
+    ...privateStorageReadyFilter(),
   };
   const updated = await tx.privateUpload.updateMany({ where: available, data: { claimedAt: now } });
   if (updated.count !== ids.length) {
