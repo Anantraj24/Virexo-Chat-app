@@ -1,0 +1,158 @@
+package com.virexo.transport
+
+import kotlinx.serialization.json.*
+import java.io.ByteArrayOutputStream
+import java.net.HttpURLConnection
+import java.net.URI
+import java.net.URL
+import java.util.UUID
+
+data class Identity(val id: String, val username: String, val displayName: String)
+data class Chat(val id: String, val name: String, val announcementOnly: Boolean)
+data class ChatMessage(val id: String, val senderId: String, val content: String, val deleted: Boolean)
+
+class ApiFailure(val status: Int, val code: String) : Exception("Virexo API request failed: $code")
+
+private data class Session(val accessToken: String, val refreshCookie: String?, val generation: UUID)
+
+/** Blocking API transport. Call from Dispatchers.IO in Android. Tokens stay in memory. */
+class VirexoApi(baseUrl: String, allowLocalHttp: Boolean = false) {
+    private val origin: URI = URI(baseUrl).also {
+        require(it.host != null && it.rawUserInfo == null && it.rawQuery == null && it.fragment == null)
+        require(it.path.isNullOrEmpty() || it.path == "/")
+        val loopback = it.host in setOf("localhost", "127.0.0.1", "10.0.2.2", "[::1]")
+        require(it.scheme == "https" || (allowLocalHttp && it.scheme == "http" && loopback)) {
+            "The API requires HTTPS except for an explicitly enabled local debug host."
+        }
+    }
+    @Volatile private var session: Session? = null
+
+    @Synchronized
+    fun login(identifier: String, password: String): Identity {
+        val result = request("POST", "/auth/login", buildJsonObject {
+            put("identifier", identifier)
+            put("password", password)
+            put("rememberMe", false)
+        })
+        val identity = result.data.getValue("user").jsonObject.run {
+            Identity(required("id"), required("username"), string("displayName").orEmpty())
+        }
+        session = Session(result.data.required("accessToken"), result.refreshCookie, UUID.randomUUID())
+        return identity
+    }
+
+    @Synchronized
+    fun logout() {
+        val current = session ?: return
+        try {
+            request("POST", "/auth/logout", auth = current, sendCookie = true)
+        } finally {
+            session = null
+        }
+    }
+
+    fun conversations(): List<Chat> = authenticated("GET", "/conversations?limit=40").array("conversations").map { entry ->
+        entry.jsonObject.run {
+            val id = required("id")
+            val label = string("name")?.takeIf(String::isNotBlank) ?: "Direct conversation"
+            Chat(id, label, this["announcementOnly"]?.jsonPrimitive?.booleanOrNull == true)
+        }
+    }
+
+    fun recentMessages(chatId: String): List<ChatMessage> =
+        authenticated("GET", "/messages/conversation/${pathId(chatId)}?limit=40").array("messages").map { entry ->
+            entry.jsonObject.run {
+                val deleted = this["isDeleted"]?.jsonPrimitive?.booleanOrNull == true
+                ChatMessage(required("id"), required("senderId"), if (deleted) "" else string("content").orEmpty(), deleted)
+            }
+        }
+
+    /** Generate the send key once per draft; pass the same key explicitly when retrying it. */
+    fun sendText(chatId: String, text: String, sendKey: String): String {
+        require(text.isNotBlank() && text.length <= 2000)
+        require(sendKey.isNotBlank() && sendKey.length <= 128)
+        return authenticated("POST", "/messages", buildJsonObject {
+            put("conversationId", pathId(chatId))
+            put("content", text)
+            put("idempotencyKey", sendKey)
+        }).getValue("message").jsonObject.required("id")
+    }
+
+    private fun authenticated(method: String, path: String, payload: JsonObject? = null): JsonObject {
+        val current = session ?: throw ApiFailure(401, "SIGN_IN_REQUIRED")
+        val response = try {
+            request(method, path, payload, current).data
+        } catch (issue: ApiFailure) {
+            if (issue.status != 401 || current.refreshCookie == null) throw issue
+            request(method, path, payload, refresh(current)).data
+        }
+        if (session?.generation != current.generation) throw ApiFailure(401, "SESSION_CHANGED")
+        return response
+    }
+
+    @Synchronized
+    private fun refresh(previous: Session): Session {
+        val latest = session ?: throw ApiFailure(401, "SIGN_IN_REQUIRED")
+        if (latest.generation != previous.generation) throw ApiFailure(401, "SESSION_CHANGED")
+        if (latest !== previous) return latest
+        val result = try {
+            request("POST", "/auth/refresh", auth = previous, sendCookie = true)
+        } catch (issue: ApiFailure) {
+            if (issue.status == 401 || issue.status == 403) session = null
+            throw issue
+        }
+        val updated = Session(result.data.required("accessToken"), result.refreshCookie ?: previous.refreshCookie, previous.generation)
+        session = updated
+        return updated
+    }
+
+    private data class Result(val data: JsonObject, val refreshCookie: String?)
+
+    private fun request(method: String, path: String, payload: JsonObject? = null, auth: Session? = null, sendCookie: Boolean = false): Result {
+        val url = URL(origin.scheme, origin.host, origin.port, "/api/v1$path")
+        val conn = url.openConnection() as HttpURLConnection
+        conn.connectTimeout = 8_000
+        conn.readTimeout = 12_000
+        conn.instanceFollowRedirects = false
+        conn.requestMethod = method
+        conn.setRequestProperty("Accept", "application/json")
+        conn.setRequestProperty("X-Request-ID", UUID.randomUUID().toString())
+        if (sendCookie) auth?.refreshCookie?.let { conn.setRequestProperty("Cookie", it) }
+        else auth?.let { conn.setRequestProperty("Authorization", "Bearer ${it.accessToken}") }
+
+        try {
+            if (payload != null) {
+                conn.doOutput = true
+                conn.setRequestProperty("Content-Type", "application/json")
+                conn.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
+            }
+            val status = conn.responseCode
+            val success = status in 200..299
+            val stream = if (success) conn.inputStream else conn.errorStream
+            val content = stream?.use { input ->
+                val bytes = ByteArrayOutputStream()
+                val buffer = ByteArray(8192)
+                while (true) {
+                    val length = input.read(buffer)
+                    if (length < 0) break
+                    if (bytes.size() + length > 2 * 1024 * 1024) throw ApiFailure(status, "RESPONSE_TOO_LARGE")
+                    bytes.write(buffer, 0, length)
+                }
+                bytes.toByteArray().toString(Charsets.UTF_8)
+            }.orEmpty()
+            val body = runCatching { Json.parseToJsonElement(content).jsonObject }.getOrNull()
+            if (!success) throw ApiFailure(status, (body?.get("error") as? JsonObject)?.string("code") ?: "REQUEST_FAILED")
+            val data = body?.get("data") as? JsonObject ?: throw ApiFailure(status, "INVALID_RESPONSE")
+            val cookie = conn.headerFields.entries.firstOrNull { it.key.equals("Set-Cookie", ignoreCase = true) }
+                ?.value?.map { it.substringBefore(';') }?.firstOrNull { it.startsWith("refreshToken=") && it.length > 13 }
+            return Result(data, cookie)
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    private fun pathId(value: String): String = value.also { require(it.matches(Regex("[a-zA-Z0-9_-]{1,128}"))) }
+    private fun JsonObject.string(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull
+    private fun JsonObject.required(key: String): String = string(key) ?: throw ApiFailure(0, "INVALID_RESPONSE")
+    private fun JsonObject.array(key: String): JsonArray = this[key] as? JsonArray ?: throw ApiFailure(0, "INVALID_RESPONSE")
+}
