@@ -223,3 +223,8 @@
 - One real Chromium scenario with disposable PostgreSQL passed: two signed-in sessions for the same account shared a draft, a stale save preserved the current composer, and another conversation member could not see it. Clearing the synced draft did not erase unsent local text.
 - Targeted lint passed. All 86 existing web tests passed in a limited-worker rerun after a timeout in an unrelated email-code test when Chromium ran concurrently. The new controls are off by default and require explicit save/load actions; automatic saving, cold offline launch, and live deployments were not tested.
 - Production web builds passed both with draft sync off and with the draft controls included.
+
+## Google identity verification boundary
+
+- Seven targeted API tests passed, including four Google adapter cases. An ephemeral synthetic RSA fixture passed through the pinned Google SDK with an injected certificate fetch, and a token for a different audience was rejected. Nonce mismatches and invalid responses returned sanitized errors. API lint and build passed.
+- No requests to Google, account linking, browser challenge, sign-in route, live credentials or deployment were used.

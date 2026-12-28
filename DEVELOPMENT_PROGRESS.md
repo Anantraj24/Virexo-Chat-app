@@ -90,6 +90,8 @@ Original `main`: `b0718d00850e33c9412ad7450c45e77bd5fa13d5`. This is an incremen
 
 - Phase 05 web draft controls: explicitly save, restore and clear private text across devices. Conflict messages preserve text in the active composer. The server and web flags are both off by default; automatic saving is not part of this slice.
 
+- Phase 03 Google identity adapter: uses the official SDK to verify ID tokens and checks the server nonce before returning the stable subject. No browser challenge, account linking or sign-in route is exposed in this checkpoint.
+
 ## Resume
 
 1. Check `git status`, `git log` and `git ls-remote origin refs/heads/main`. Never force-push or start a new branch.

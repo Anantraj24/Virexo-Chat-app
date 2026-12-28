@@ -41,3 +41,4 @@
 - Replay queued text from other conversations at signed-in workspace reconnect, without requiring the user to open those chats.
 - Add a versioned, private draft API with conflict detection, behind a disabled-by-default flag.
 - Add opt-in web controls to save, use and clear a private draft without silently replacing typed text.
+- Add an offline-tested Google ID token verification adapter. No sign-in endpoint is enabled yet.
