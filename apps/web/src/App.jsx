@@ -32,6 +32,20 @@ import { AppLayout } from './layouts/AppLayout';
 import { PublicLayout } from './layouts/PublicLayout';
 import { Spinner } from './components/ui/Spinner';
 
+let restoringSession;
+
+function restoreSession() {
+  if (!restoringSession) {
+    restoringSession = (async () => {
+      const refresh = await refreshRequest();
+      const token = refresh.data.accessToken;
+      const profile = await getMeRequest(token);
+      return { user: profile.data.user, token };
+    })().finally(() => { restoringSession = undefined; });
+  }
+  return restoringSession;
+}
+
 function AuthInitializer({ children }) {
   const { setAuth, clearAuth, setInitializing } = useAuthStore();
 
@@ -40,13 +54,7 @@ function AuthInitializer({ children }) {
 
     async function initAuth() {
       try {
-        // Attempt silent refresh using HttpOnly cookie
-        const refreshRes = await refreshRequest();
-        const accessToken = refreshRes.data.accessToken;
-
-        // Fetch current user profile with the new access token
-        const meRes = await getMeRequest();
-        const user = meRes.data.user;
+        const { user, token: accessToken } = await restoreSession();
 
         if (isMounted) {
           setAuth(user, accessToken);

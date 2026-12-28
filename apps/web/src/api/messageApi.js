@@ -3,7 +3,7 @@ import { apiClient } from './axiosClient.js';
 const MSG_BASE = '/api/v1/messages';
 
 export const sendMessageRequest = ({ conversationId, content, idempotencyKey, attachments = [], replyTo, forwardedFrom }) =>
-  apiClient.post(MSG_BASE, { conversationId, content, idempotencyKey, attachments, replyTo, forwardedFrom });
+  apiClient.post(MSG_BASE, { conversationId, content, idempotencyKey, attachments, ...(replyTo ? { replyTo } : {}), ...(forwardedFrom ? { forwardedFrom } : {}) });
 
 export const getMessageHistoryRequest = (conversationId, { cursor, limit = 50 } = {}) => {
   const query = new URLSearchParams();

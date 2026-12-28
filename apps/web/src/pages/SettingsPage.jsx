@@ -1,4 +1,6 @@
 import { useState, useEffect } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { logoutRequest, logoutAllRequest } from '../api/authApi';
 import { useAuthStore } from '../store/useAuthStore';
 import { usePreferencesStore } from '../store/usePreferencesStore';
 import { useToast } from '../components/ui/Toast';
@@ -29,9 +31,24 @@ import {
 } from 'lucide-react';
 
 export function SettingsPage() {
-  const { user, setUser } = useAuthStore();
+  const { user, setUser, clearAuth } = useAuthStore();
   const { theme, setTheme, reducedMotion, setReducedMotion } = usePreferencesStore();
   const { addToast } = useToast();
+  const navigate = useNavigate();
+  const [signingOut, setSigningOut] = useState(false);
+
+  async function signOut(all) {
+    setSigningOut(true);
+    try {
+      await (all ? logoutAllRequest() : logoutRequest());
+      clearAuth();
+      navigate('/login', { replace: true });
+    } catch {
+      addToast({ message: 'Could not end the session. Check your connection and try again.', type: 'error' });
+    } finally {
+      setSigningOut(false);
+    }
+  }
 
   const [activeTab, setActiveTab] = useState('profile'); // profile | appearance | privacy | notifications
 
@@ -186,15 +203,20 @@ export function SettingsPage() {
   };
 
   return (
-    <div className="max-w-4xl mx-auto space-y-6">
+    <div className="vx-settings">
       {/* Header */}
       <div className="border-b border-zinc-800/80 pb-4">
-        <h2 className="text-xl font-bold text-white tracking-tight">Account & Preferences</h2>
+        <h2 className="text-xl font-bold tracking-tight">Account & Preferences</h2>
         <p className="text-xs text-zinc-400 mt-1">
           Manage your public profile, appearance, privacy, and notification settings.
         </p>
       </div>
 
+      <div className="vx-account-actions">
+        <button type="button" disabled={signingOut} onClick={() => signOut(false)}>Sign out</button>
+        <button type="button" disabled={signingOut} onClick={() => signOut(true)}>Sign out all devices</button>
+        {user?.role === 'admin' && <Link to="/admin">Admin dashboard</Link>}
+      </div>
       {/* Navigation Tabs */}
       <div className="flex border-b border-zinc-800/80 space-x-2 overflow-x-auto pb-1 scrollbar-none">
         <button

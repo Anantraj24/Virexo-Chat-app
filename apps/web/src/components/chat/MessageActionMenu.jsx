@@ -40,8 +40,9 @@ export function MessageActionMenu({ message, currentUser, onEdit, onDelete, onDe
           setIsOpen(!isOpen);
           setShowReactions(false);
         }}
-        className="opacity-0 group-hover:opacity-100 p-1 text-zinc-500 hover:text-white transition cursor-pointer"
-        title="Message actions"
+        className="p-1 md:opacity-0 md:group-hover:opacity-100 md:focus-visible:opacity-100 text-zinc-500 hover:text-white transition cursor-pointer"
+        aria-label="Message actions"
+        aria-expanded={isOpen}
       >
         <MoreVertical className="w-3.5 h-3.5" />
       </button>

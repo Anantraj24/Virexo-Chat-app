@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo } from 'react';
 import { useAuthStore } from '../store/useAuthStore';
 import { useToast } from '../components/ui/Toast';
 import { useSocketStore } from '../store/useSocketStore';
@@ -118,33 +118,35 @@ export function useChat(conversationId, jumpToMessageId = null) {
     loadConversationData();
   }, [loadConversationData]);
 
-  useEffect(() => {
-    if (!loading && messages.length > 0) {
-      if (jumpToMessageIdRef.current) {
-        // Find the message element and scroll to it
-        setTimeout(() => {
-          const el = document.getElementById(`message-${jumpToMessageIdRef.current}`);
-          if (el) {
-            el.scrollIntoView({ behavior: 'auto', block: 'center' });
-            el.classList.add('bg-primary/10', 'transition-colors', 'duration-1000');
-            setTimeout(() => el.classList.remove('bg-primary/10'), 2000);
-          }
-        }, 100);
-      } else {
-        scrollToBottom('auto');
-      }
+  useLayoutEffect(() => {
+    if (loading || messages.length === 0) return;
+    const viewport = containerRef.current;
+    if (viewport && prevScrollHeightRef.current > 0) {
+      viewport.scrollTop += viewport.scrollHeight - prevScrollHeightRef.current;
+      prevScrollHeightRef.current = 0;
+      return;
     }
+    if (jumpToMessageIdRef.current) {
+      const target = document.getElementById(`message-${jumpToMessageIdRef.current}`);
+      if (target) {
+        target.scrollIntoView({ behavior: 'auto', block: 'center' });
+        jumpToMessageIdRef.current = null;
+      }
+      return;
+    }
+    if (isNearBottomRef.current) scrollToBottom('auto');
   }, [loading, messages.length, scrollToBottom]);
 
   useEffect(() => {
-    const socket = socketClientManager.getSocket();
-    if (!socket || !conversationId) return;
+    if (!conversationId) return;
+    const socket = socketClientManager.connect();
+    if (!socket) return;
 
     const cid = conversationId;
 
     const handleNewMessage = ({ message, conversationId: eventConvId }) => {
       if (eventConvId === cid) {
-        setMessages((prev) => [...prev, message]);
+        setMessages((prev) => prev.some((item) => item.id === message.id) ? prev : [...prev, message]);
         socket.emit(SOCKET_EVENTS.MESSAGE_DELIVERED, { conversationId: cid, messageId: message.id });
         socket.emit(SOCKET_EVENTS.MESSAGE_READ, { conversationId: cid });
         if (checkIfNearBottom()) {
@@ -279,9 +281,6 @@ export function useChat(conversationId, jumpToMessageId = null) {
     setLoadingMore(true);
     setLoadError(null);
 
-    const wasNearBottom = checkIfNearBottom();
-    prevScrollHeightRef.current = containerRef.current?.scrollHeight || 0;
-
     try {
       const res = await getMessageHistoryRequest(cid, {
         cursor: pagination.nextCursor,
@@ -289,23 +288,19 @@ export function useChat(conversationId, jumpToMessageId = null) {
       });
       const earlierMessages = res.data.messages || [];
 
-      setMessages((prev) => [...earlierMessages, ...prev]);
+      if (earlierMessages.length) {
+        prevScrollHeightRef.current = containerRef.current?.scrollHeight || 0;
+        setMessages((prev) => [...earlierMessages, ...prev]);
+      }
       setPagination(res.data.pagination || { hasNextPage: false, nextCursor: null });
 
-      if (wasNearBottom) {
-        requestAnimationFrame(() => scrollToBottom('auto'));
-      } else if (containerRef.current && prevScrollHeightRef.current > 0) {
-        const newScrollHeight = containerRef.current.scrollHeight;
-        const scrollOffset = newScrollHeight - prevScrollHeightRef.current;
-        containerRef.current.scrollTop += scrollOffset;
-      }
     } catch (err) {
       setLoadError(err.message || 'Failed to load earlier messages');
       addToast({ message: err.message || 'Failed to load earlier messages', type: 'error' });
     } finally {
       setLoadingMore(false);
     }
-  }, [pagination.nextCursor, loadingMore, checkIfNearBottom, scrollToBottom, addToast]);
+  }, [pagination.nextCursor, loadingMore, addToast]);
 
   const removePendingAttachment = useCallback((clientId) => {
     setPendingAttachments((prev) => prev.filter((a) => a.clientId !== clientId));
@@ -410,7 +405,7 @@ export function useChat(conversationId, jumpToMessageId = null) {
       setPendingAttachments([]);
 
       const newMsg = res.data.message;
-      setMessages((prev) => prev.map((m) => (m.id === tempId ? newMsg : m)));
+      setMessages((prev) => prev.some((m) => m.id === newMsg.id) ? prev.filter((m) => m.id !== tempId) : prev.map((m) => m.id === tempId ? newMsg : m));
       setOptimisticMessages((prev) => prev.filter((m) => m.id !== tempId));
       setTimeout(scrollToBottom, 50);
     } catch (err) {
@@ -460,7 +455,7 @@ export function useChat(conversationId, jumpToMessageId = null) {
       });
 
       const newMsg = res.data.message;
-      setMessages((prev) => prev.map((m) => (m.id === tempId ? newMsg : m)));
+      setMessages((prev) => prev.some((m) => m.id === newMsg.id) ? prev.filter((m) => m.id !== tempId) : prev.map((m) => m.id === tempId ? newMsg : m));
       setOptimisticMessages((prev) => prev.filter((m) => m.id !== tempId));
       setTimeout(scrollToBottom, 50);
     } catch (err) {

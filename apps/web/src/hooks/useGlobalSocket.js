@@ -7,7 +7,16 @@ import { playNotificationSound, showDesktopNotification } from '../lib/notificat
 
 export function useGlobalSocket() {
   const { user } = useAuthStore();
+  const accountId = user?.id;
   const { addNotification } = useNotificationStore();
+
+  useEffect(() => {
+    if (!accountId) return;
+    return () => {
+      socketClientManager.disconnect();
+      useNotificationStore.getState().clearNotifications();
+    };
+  }, [accountId]);
 
   useEffect(() => {
     if (!user) return;

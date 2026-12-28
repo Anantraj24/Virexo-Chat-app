@@ -23,7 +23,7 @@ apiClient.interceptors.request.use(
 
     // Attach in-memory access token (never from localStorage)
     const token = useAuthStore.getState().accessToken;
-    if (token) {
+    if (token && !config.headers.Authorization) {
       config.headers.Authorization = `Bearer ${token}`;
     }
 

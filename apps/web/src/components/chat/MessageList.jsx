@@ -73,7 +73,7 @@ const MessageAttachment = memo(({ attachment }) => {
       </div>
       <div className="flex-1 min-w-0">
         <div className="text-xs font-medium text-slate-800 dark:text-zinc-200 truncate">{attachment.filename || 'Document.pdf'}</div>
-        <div className="text-[10px] text-slate-400">PDF Document</div>
+        <div className="text-[10px] text-slate-400">Document</div>
       </div>
       <a
         href={attachment.url}
@@ -148,10 +148,10 @@ const MessageItem = memo(({
       <div className="relative max-w-[85%] sm:max-w-[70%]">
         <div
           className={cn(
-            'px-4 py-3 rounded-2xl text-xs leading-relaxed select-text shadow-xs relative',
+            'vx-bubble relative',
             isSelf 
-              ? 'bg-[#ebf4ff] dark:bg-indigo-950/40 text-slate-800 dark:text-blue-100 border border-blue-100/90 dark:border-indigo-900/40 rounded-tr-xs' 
-              : 'bg-slate-100 dark:bg-zinc-800 text-slate-800 dark:text-zinc-100 border border-slate-200/60 dark:border-zinc-700/60 rounded-tl-xs'
+              ? 'vx-bubble-own'
+              : ''
           )}
         >
           {/* Reply Context */}
@@ -290,52 +290,17 @@ export function MessageList({
     );
   }
 
-  // Provide realistic messages if conversation is empty
-  const displayMessages = messages.length > 0 ? messages : [
-    {
-      id: 'demo-1',
-      sender: { displayName: 'Matthew Anderson', username: 'matthew', avatarUrl: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100' },
-      content: "Hey there! 👋 I'm new here and I'm really interested in the concept of tokenized real estate. Can anyone explain how it works?",
-      createdAt: new Date(Date.now() - 3600000).toISOString(),
-      status: 'read'
-    },
-    {
-      id: 'demo-2',
-      sender: { displayName: currentUser?.displayName || currentUser?.username || 'John Wilson', username: currentUser?.username || 'john', id: currentUser?.id },
-      senderId: currentUser?.id,
-      content: "Hey Matthew, welcome! Tokenized real estate is a way to represent ownership in real estate properties using blockchain technology. Each property is divided into tokens, and each token represents a certain fraction of ownership in that property.",
-      createdAt: new Date(Date.now() - 2400000).toISOString(),
-      status: 'read',
-      reactions: [{ emoji: '👍', userId: 'matthew-1' }]
-    },
-    {
-      id: 'demo-3',
-      sender: { displayName: 'Matthew Anderson', username: 'matthew', avatarUrl: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100' },
-      content: "That sounds fascinating! So, does that mean I can invest in real estate without actually buying a whole property? I found an option, what do you think? 🔥",
-      createdAt: new Date(Date.now() - 1800000).toISOString(),
-      status: 'read'
-    },
-    {
-      id: 'demo-4',
-      sender: { displayName: currentUser?.displayName || currentUser?.username || 'John Wilson', username: currentUser?.username || 'john', id: currentUser?.id },
-      senderId: currentUser?.id,
-      content: "Exactly! By owning tokens, you can invest in different properties without the need to purchase an entire property. It provides more flexibility and accessibility to the real estate market.",
-      createdAt: new Date(Date.now() - 600000).toISOString(),
-      status: 'delivered'
-    }
-  ];
-
   return (
     <div
       ref={handleContainerRef}
       onScroll={onScroll}
-      className="flex-1 overflow-y-auto bg-white dark:bg-zinc-900/40 relative py-4"
+      className="vx-timeline"
     >
       <div aria-live="polite" aria-atomic="true" className="sr-only">
         {announcement}
       </div>
 
-      {pagination?.hasMore && (
+      {pagination?.hasNextPage && (
         <div className="flex justify-center py-2">
           <button
             onClick={onLoadEarlier}
@@ -348,22 +313,17 @@ export function MessageList({
         </div>
       )}
 
-      {/* Date badge pill */}
-      <div className="flex justify-center my-3">
-        <span className="px-4 py-1 rounded-full text-[11px] font-medium bg-slate-100 dark:bg-zinc-800 text-slate-500 dark:text-zinc-400 border border-slate-200/50 dark:border-zinc-700/50 shadow-2xs">
-          Today, Jun 20
-        </span>
-      </div>
+      {messages.length === 0 && <div className="vx-list-state vx-thread-empty">No messages yet. Say hello.</div>}
 
       {/* Messages Render */}
-      {displayMessages.map((msg, index) => {
-        const prevMsg = index > 0 ? displayMessages[index - 1] : null;
-        const showSeparator = index > 0 && shouldShowDateSeparator(msg, prevMsg);
+      {messages.map((msg, index) => {
+        const prevMsg = index > 0 ? messages[index - 1] : null;
+        const showSeparator = shouldShowDateSeparator(msg, prevMsg);
         const msgSenderId = msg.sender?.id || (typeof msg.senderId === 'object' ? msg.senderId?.id : msg.senderId);
         const isSelf = currentUser && msgSenderId === currentUser.id;
 
         return (
-          <div key={msg.id || index}>
+          <div key={msg.id || index} id={msg.id ? `message-${msg.id}` : undefined}>
             {showSeparator && (
               <DateSeparator date={msg.createdAt} formatDate={formatDateSeparator} />
             )}
@@ -372,7 +332,7 @@ export function MessageList({
               isSelf={isSelf}
               formatTime={formatTime}
               currentUser={currentUser}
-              allMessages={displayMessages}
+              allMessages={messages}
               onEdit={onEdit}
               onDelete={onDelete}
               onDeleteForEveryone={onDeleteForEveryone}

@@ -129,3 +129,7 @@ To maintain clean system boundaries and optimize server resources, Virexo strict
 1. **In-Memory Upload Streaming**: Render free instances lack persistent disk storage. Uploads process via `multer.memoryStorage()`, passing binary streams straight to Cloudinary.
 2. **Database Connection Pooling**: Prisma configures connection pooling to prevent exhausting Neon PostgreSQL's free-tier connection ceiling.
 3. **Graceful Socket Reconnections**: React Socket client utilizes exponential backoff reconnection strategies to handle automatic server restarts or cold spins on Render.
+
+## Virexo 2.0 workspace checkpoint
+
+The inbox is the primary authenticated navigation. At phone widths only the inbox or route-selected conversation is rendered visually, while the desktop shell keeps inbox and content side by side. Existing account, conversation, notification and message routes remain in use. Use semantic links for thread navigation and a native dialog for the detail sheet; the browser owns history and Escape behavior. Test fixture data lives only in the test suite.

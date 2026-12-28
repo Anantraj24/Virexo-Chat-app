@@ -10,8 +10,7 @@ import {
   Film, 
   Mic, 
   Square, 
-  Trash2, 
-  Video
+  Trash2
 } from 'lucide-react';
 
 export function MessageComposer({
@@ -27,6 +26,7 @@ export function MessageComposer({
   onCancelReply,
   editingMessage,
   onCancelEdit,
+  onSubmitEdit,
   pendingAttachments = [],
   uploadAttachment,
   removePendingAttachment,
@@ -36,6 +36,7 @@ export function MessageComposer({
   const mediaRecorderRef = useRef(null);
   const audioChunksRef = useRef([]);
 
+  const [recordingError, setRecordingError] = useState('');
   const [isRecording, setIsRecording] = useState(false);
   const [recordingDuration, setRecordingDuration] = useState(0);
   const recordingTimerRef = useRef(null);
@@ -71,8 +72,10 @@ export function MessageComposer({
   };
 
   const startRecording = async () => {
+    let stream;
+    setRecordingError('');
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       const mediaRecorder = new MediaRecorder(stream);
       mediaRecorderRef.current = mediaRecorder;
       audioChunksRef.current = [];
@@ -103,8 +106,9 @@ export function MessageComposer({
       recordingTimerRef.current = setInterval(() => {
         setRecordingDuration((prev) => prev + 1);
       }, 1000);
-    } catch (err) {
-      console.error('Microphone access denied or error:', err);
+    } catch {
+      stream?.getTracks().forEach((track) => track.stop());
+      setRecordingError('Couldn’t access your microphone. Check browser permissions and try again.');
     }
   };
 
@@ -129,12 +133,18 @@ export function MessageComposer({
 
   const handleSubmit = (e) => {
     e.preventDefault();
+    if (disabled || sending || pendingAttachments.some((item) => item.uploading)) return;
+    if (editingMessage) {
+      if (inputText.trim()) void onSubmitEdit(editingMessage.id, inputText.trim());
+      return;
+    }
     if (!inputText.trim() && pendingAttachments.length === 0) return;
     onSend(e);
   };
 
   return (
-    <div className="p-4 bg-white dark:bg-zinc-900 border-t border-slate-100 dark:border-zinc-800/80">
+    <div className="vx-composer">
+      {recordingError && <p className="vx-list-state" role="alert">{recordingError}</p>}
       {/* Reply Banner */}
       {replyingTo && (
         <div className="flex items-center justify-between px-3.5 py-2 bg-indigo-50/70 dark:bg-indigo-950/40 border-l-4 border-indigo-500 rounded-lg mb-2">
@@ -258,30 +268,19 @@ export function MessageComposer({
             <input
               ref={inputRef}
               type="text"
+              aria-label="Message"
               value={inputText}
               onChange={onInputChange}
               disabled={sending || disabled}
               placeholder={placeholder}
-              className="flex-1 bg-transparent border-none text-xs text-slate-800 dark:text-zinc-100 placeholder-slate-400 dark:placeholder-zinc-500 focus:outline-none px-2 py-2"
+              className="flex-1 min-w-0 bg-transparent border-none text-base text-slate-800 dark:text-zinc-100 placeholder-slate-400 dark:placeholder-zinc-500 focus:outline-none px-2 py-2"
             />
 
             {/* Right icons inside composer bar matching screenshot */}
             <div className="flex items-center space-x-1 text-slate-400 dark:text-zinc-400 shrink-0">
-              <button
-                type="button"
-                className="p-1.5 hover:text-slate-700 dark:hover:text-zinc-200 rounded-lg hover:bg-slate-200/50 dark:hover:bg-zinc-700/50 transition cursor-pointer"
-                title="Formatting"
-              >
-                <span className="text-xs font-semibold px-0.5">Aa</span>
-              </button>
 
-              <button
-                type="button"
-                className="p-1.5 hover:text-slate-700 dark:hover:text-zinc-200 rounded-lg hover:bg-slate-200/50 dark:hover:bg-zinc-700/50 transition cursor-pointer"
-                title="Video"
-              >
-                <Video className="w-4 h-4" />
-              </button>
+
+
 
               <button
                 type="button"
@@ -293,18 +292,12 @@ export function MessageComposer({
                 <Mic className="w-4 h-4" />
               </button>
 
-              <button
-                type="button"
-                className="p-1.5 hover:text-slate-700 dark:hover:text-zinc-200 rounded-lg hover:bg-slate-200/50 dark:hover:bg-zinc-700/50 transition cursor-pointer"
-                title="Templates"
-              >
-                <FileText className="w-4 h-4" />
-              </button>
+
 
               {/* Blue Send Action Button */}
               <button
                 type="submit"
-                disabled={sending || disabled || (!inputText.trim() && pendingAttachments.length === 0 && !editingMessage)}
+                disabled={sending || disabled || pendingAttachments.some((item) => item.uploading) || (!inputText.trim() && (editingMessage || !pendingAttachments.some((item) => item.attachment && !item.error)))}
                 className="ml-1 p-2 bg-[#2563eb] hover:bg-blue-700 text-white rounded-xl transition flex items-center justify-center shadow-xs disabled:opacity-40 cursor-pointer"
                 title="Send message"
               >
@@ -331,7 +324,7 @@ export function MessageComposer({
                 type="button"
                 onClick={stopRecording}
                 className="p-1.5 bg-rose-500 text-white hover:bg-rose-600 rounded-full transition"
-                title="Stop & Send"
+                title="Finish recording"
               >
                 <Square className="w-3.5 h-3.5" fill="currentColor" />
               </button>

@@ -19,10 +19,12 @@
     "test:web": "npm test -w apps/web",
     "test:e2e": "npx playwright test",
     "test:ci": "npm run test:api && npm run test:web && npm run build -w apps/web",
-    "deploy:firebase": "npm run build -w apps/web && firebase deploy --only hosting"
+    "deploy:firebase": "npm run build -w apps/web && firebase deploy --only hosting",
+    "test:workspace": "playwright test --config=playwright.workspace.config.js"
   },
   "devDependencies": {
     "@eslint/js": "^9.20.0",
+    "@playwright/test": "1.66.1",
     "concurrently": "^9.1.2",
     "eslint": "^9.20.1",
     "eslint-plugin-react": "^7.37.4",

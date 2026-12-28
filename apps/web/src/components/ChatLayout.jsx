@@ -6,22 +6,23 @@ import { TypingIndicator } from './chat/TypingIndicator';
 import { ForwardMessageModal } from './chat/ForwardMessageModal';
 import { ContactDetailsSidebar } from './chat/ContactDetailsSidebar';
 import { ReportModal } from './modals/ReportModal';
-import { useParams, useSearchParams } from 'react-router-dom';
+import { useOutletContext, useParams, useSearchParams } from 'react-router-dom';
 import { useState } from 'react';
 
 export function ChatLayout() {
   const { id } = useParams();
+  const { showGroupSettings, online } = useOutletContext() ?? {};
   const [searchParams] = useSearchParams();
   const jumpTo = searchParams.get('jumpTo');
   const [reportTarget, setReportTarget] = useState(null);
-  const [detailsOpen, setDetailsOpen] = useState(true);
+  const [detailsOpen, setDetailsOpen] = useState(false);
   
   const chat = useChat(id, jumpTo);
 
   return (
-    <div className="flex-1 flex h-full overflow-hidden bg-white dark:bg-zinc-900">
+    <div className="vx-chat">
       {/* Center Chat Timeline Column */}
-      <div className="flex-1 flex flex-col min-w-0 h-full border-r border-slate-100 dark:border-zinc-800/80">
+      <div className="vx-chat-flow">
         <ChatHeader
           conversation={chat.conversation}
           recipient={chat.getRecipient()}
@@ -30,13 +31,14 @@ export function ChatLayout() {
           onReportConversation={() => setReportTarget({ type: 'conversation', id: chat.conversation?.id, name: chat.conversation?.name })}
           onToggleDetails={() => setDetailsOpen((prev) => !prev)}
           detailsOpen={detailsOpen}
+          onGroupSettings={showGroupSettings && (() => showGroupSettings(chat.conversation))}
         />
 
         <MessageList
           messages={chat.messages}
           loading={chat.loading}
           loadingMore={chat.loadingMore}
-          loadError={chat.loadError}
+          loadError={chat.loadError || chat.error}
           pagination={chat.pagination}
           onLoadEarlier={chat.handleLoadEarlier}
           formatDateSeparator={chat.formatDateSeparator}
@@ -63,6 +65,7 @@ export function ChatLayout() {
           onInputChange={chat.handleInputChange}
           onSend={chat.handleSendMessage}
           sending={chat.sending}
+          disabled={!chat.conversation || online === false}
           failedMessages={chat.failedMessages}
           onRetryFailed={chat.handleRetryFailed}
           replyingTo={chat.replyingTo}

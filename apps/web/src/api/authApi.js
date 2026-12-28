@@ -17,8 +17,8 @@ export const logoutRequest = () =>
 export const logoutAllRequest = () =>
   apiClient.post(`${AUTH_BASE}/logout-all`);
 
-export const getMeRequest = () =>
-  apiClient.get(`${AUTH_BASE}/me`);
+export const getMeRequest = (accessToken) =>
+  apiClient.get(`${AUTH_BASE}/me`, accessToken ? { headers: { Authorization: `Bearer ${accessToken}` } } : undefined);
 
 export const verifyEmailRequest = ({ token }) =>
   apiClient.post(`${AUTH_BASE}/verify-email`, { token });

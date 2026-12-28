@@ -1,0 +1,72 @@
+import { expect, test } from '@playwright/test';
+
+const self = { id: 'test-self', username: 'maya', displayName: 'Maya', isEmailVerified: true };
+const contact = { id: 'test-contact', username: 'neel', displayName: 'Neel Singh', bio: 'Weekend cycling' };
+const conversation = { id: 'test-thread', type: 'direct', members: [{ user: self }, { user: contact }] };
+
+test.beforeEach(async ({ page }) => {
+  // Fixtures are only used to exercise the rendering contract. Server behavior has separate tests.
+  await page.route('**/api/v1/**', async (route) => {
+    const incoming = route.request();
+    const path = new URL(incoming.url()).pathname;
+    const headers = {
+      'access-control-allow-origin': new URL(page.url()).origin,
+      'access-control-allow-credentials': 'true',
+      'access-control-allow-methods': 'GET, POST, OPTIONS',
+      'access-control-allow-headers': 'authorization, content-type, x-request-id',
+    };
+    if (incoming.method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
+    if (path.endsWith('/auth/me') && incoming.headers().authorization !== 'Bearer ui-fixture') {
+      return route.fulfill({ status: 401, headers, json: { success: false } });
+    }
+    const data = path.endsWith('/auth/refresh') ? { accessToken: 'ui-fixture' }
+      : path.endsWith('/auth/me') ? { user: self }
+      : path.endsWith('/conversations') ? { conversations: [conversation] }
+      : path.endsWith('/conversations/test-thread') ? { conversation }
+      : path.endsWith('/messages/conversation/test-thread') ? {
+        messages: [{
+          id: 'test-long', senderId: contact.id, sender: contact,
+          content: 'नमस्ते Maya 👋 https://example.test/' + 'long-segment'.repeat(20),
+          createdAt: '2026-10-03T10:00:00.000Z', attachments: [],
+        }], pagination: { hasNextPage: false },
+      }
+      : path.endsWith('/notifications') ? { notifications: [], pagination: {} } : {};
+    await route.fulfill({ headers, json: { success: true, data } });
+  });
+  await page.route('**/socket.io/**', (route) => route.abort());
+});
+
+for (const [width, height] of [[360, 800], [390, 844], [768, 1024], [1440, 900]]) {
+  for (const theme of ['light', 'dark']) {
+    test(`inbox, thread, details and Back at ${width}px in ${theme}`, async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      await page.addInitScript((value) => localStorage.setItem('virexo-theme', value), theme);
+      const errors = [];
+      page.on('pageerror', (error) => errors.push(error.message));
+      await page.goto('/');
+      const inbox = page.getByRole('navigation', { name: 'Conversations' });
+      await expect(inbox.getByRole('link', { name: /Neel Singh/ })).toBeVisible();
+      await expect(page.getByText(/Matthew Anderson/)).toHaveCount(0);
+      await page.getByRole('button', { name: 'Notifications' }).click();
+      await expect(page.getByText('No notifications')).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('region', { name: 'Recent notifications' })).toHaveCount(0);
+      await inbox.getByRole('link', { name: /Neel Singh/ }).click();
+      await expect(page.getByRole('textbox', { name: 'Message' })).toBeVisible();
+      if (width < 768) await expect(inbox).not.toBeVisible();
+      await expect(page.locator('.vx-bubble').getByText(/नमस्ते Maya/)).toBeVisible();
+      await page.getByRole('button', { name: 'Conversation details' }).click();
+      await expect(page.getByRole('dialog')).toContainText('Weekend cycling');
+      await expect(page.getByRole('dialog')).toContainText('No shared files');
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+      expect(await page.locator('html').evaluate((element) => element.scrollWidth)).toBeLessThanOrEqual(width);
+      if (process.env.VIREXO_SCREENSHOTS) {
+        await page.screenshot({ path: `${process.env.VIREXO_SCREENSHOTS}/thread-${width}-${theme}.png` });
+      }
+      await page.goBack();
+      await expect(inbox.getByRole('link', { name: /Neel Singh/ })).toBeVisible();
+      expect(errors).toEqual([]);
+    });
+  }
+}
