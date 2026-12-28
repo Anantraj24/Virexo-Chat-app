@@ -444,3 +444,9 @@ A signed-in user can create a private or public space. Private entries are absen
 - The direct-message Android wake-queue checkpoint c1199277009626410c085958e85e3b24e4683e03 passed 278 API tests with one optional Redis case skipped, 94 web tests, 14 default Chromium tests, repository lint and the Vite build. These ran locally; queue delivery used a fake sender.
 - The new `npm run verify:chat-products` lane ran against a fresh disposable PostgreSQL instance using tracked migrations. The first run found a selector that matched both a community title and the newer action buttons. The locator now checks the exact title for the owner; the outsider exclusion assertion still rejects any matching visible text. All **21 Chromium cases** passed on rerun with all test assertions present, covering private media, offline resume, community discovery, invitations, moderation, polls and threads.
 - The local environment guard passed both tests, including rejecting non-disposable databases and overriding inherited private-media and provider flags. No outside storage provider, Web Push provider, device, or production deployment was used for the new lane. The hosted result must be checked on the resulting commit.
+
+## Browser push subscription registry
+
+- Verified 14 focused PostgreSQL tests across browser/Android registration and Android queue. Browser cases cover default-off gating, expired and unsupported subscriptions, public-key validation, opaque account/session-bound storage, concurrent account ownership, redacted reads and revocation on actual logout.
+- The browser seal cannot be opened as an Android installation even using the same test key. The additive migration matched Prisma, and pre-existing synthetic attachment bytes were preserved.
+- Registration does not request a browser permission, deliver a notification or activate a provider. Browser UI and delivery queue are a separate checkpoint.

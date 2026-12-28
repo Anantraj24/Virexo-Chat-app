@@ -78,6 +78,7 @@ export async function rotateRefreshSession({ userId, familyId, exp }, rawToken) 
 
 async function clearRevokedSessions(tx, where) {
   const result = await tx.refreshToken.deleteMany({ where });
+  if (env.WEB_PUSH_REGISTRATION_ENABLED) await tx.webPushSubscription.deleteMany({ where });
   if (env.PUSH_DEVICE_REGISTRATION_ENABLED) await tx.pushDevice.deleteMany({ where });
   return result;
 }

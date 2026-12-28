@@ -11,6 +11,7 @@ model User {
   communityPolls CommunityPoll[]
   communityVotes CommunityPollVote[]
   pushDevices PushDevice[]
+  webPushSubscriptions WebPushSubscription[]
   communityBans CommunityBan[]
   communityInvitesIssued CommunityInvite[] @relation("CommunityInviteIssuer")
   communityInvitesReceived CommunityInvite[] @relation("CommunityInviteRecipient")
@@ -545,4 +546,18 @@ model PushWake {
   @@index([retryAt])
   @@index([expiresAt])
   @@index([messageId])
+}
+
+model WebPushSubscription {
+  id String @id @default(cuid())
+  userId String
+  familyId String
+  endpointHash String @unique
+  sealedSubscription Bytes
+  expiresAt DateTime?
+  updatedAt DateTime @updatedAt
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, familyId])
+  @@index([updatedAt])
 }

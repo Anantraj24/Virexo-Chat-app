@@ -1,4 +1,5 @@
 import communityRoutes from './routes/communityRoutes.js';
+import webPushRoutes from './routes/webPushRoutes.js';
 import pushDeviceRoutes from './routes/pushDeviceRoutes.js';
 import directCallRoutes from './routes/directCallRoutes.js';
 import express from 'express';
@@ -136,6 +137,7 @@ app.use('/api/v1/users', userRoutes);
 app.use('/api/v1/conversations', conversationRoutes);
 app.use('/api/v1/communities', communityRoutes);
 app.use('/api/v1/push/devices', pushDeviceRoutes);
+app.use('/api/v1/push/web', webPushRoutes);
 app.use('/api/v1/calls', directCallRoutes);
 app.use('/api/v1/messages', messageRoutes);
 app.use('/api/v1/media', mediaRoutes);

@@ -54,3 +54,5 @@
 - Add in-chat camera capture, bounded JPEG sizing, and an explicit retry for failed attachment uploads.
 
 - Add a guarded Chromium CI lane for local private media, reconnect, private invitations, moderation, channel threads and polls.
+
+- Add an off-by-default browser notification subscription registry that isolates each login and clears it on session revocation.
