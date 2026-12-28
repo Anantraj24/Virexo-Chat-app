@@ -284,3 +284,8 @@
 
 - Forty-two targeted API tests passed, including a concurrent smoke across five independent rooms and ten synthetic members. Fifty overlapping send attempts produced 25 messages and 25 audit records. Recipients retrieved the correct room’s messages in order, and a different room’s account could not read them.
 - This was a bounded functional check against disposable PostgreSQL. It is not a production capacity or throughput benchmark.
+
+## Camera and attachment retry
+
+- All 92 web tests, targeted lint, and the production Vite build passed. One real Chromium test with synthetic camera input and disposable PostgreSQL passed: capture staged a JPEG no larger than 1,280 pixels per side, disposed the camera track, retained a failed upload for retry, and delivered the decoded private preview after retry.
+- The same test simulated denied camera access and confirmed the ordinary attachment picker remained available. No physical camera, personal image, live provider or deployment was used.

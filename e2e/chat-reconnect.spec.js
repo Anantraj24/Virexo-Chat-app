@@ -361,3 +361,72 @@ test('sends and downloads a private attachment with the local provider', async (
     await Promise.all([first.close(), second.close()]);
   }
 });
+
+test('captures a synthetic camera photo, retries a failed upload, and handles denied access', async ({ browser }) => {
+  test.skip(process.env.VITE_PRIVATE_MEDIA_LOCAL !== 'true', 'Requires the opt-in local private-media API and synthetic camera.');
+  const baseURL = 'http://127.0.0.1:4178';
+  const first = await browser.newContext({ baseURL });
+  const second = await browser.newContext({ baseURL });
+  try {
+    await first.grantPermissions(['camera']);
+    await first.addInitScript(() => {
+      const source = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+      navigator.mediaDevices.getUserMedia = async (constraints) => {
+        if (window.__denyTestCamera) throw new DOMException('Synthetic denial', 'NotAllowedError');
+        const stream = await source(constraints);
+        if (constraints.video) window.__lastTestCamera = stream;
+        return stream;
+      };
+    });
+    const [a, b] = await Promise.all([signUp(first, 'camera_a'), signUp(second, 'camera_b')]);
+    const created = await first.request.post(`${api}/conversations/direct`, {
+      headers: a.headers, data: { recipientId: b.user.id },
+    });
+    expect(created.status()).toBe(201);
+    const { data: { conversation: { id } } } = await created.json();
+    const sender = await first.newPage();
+    const receiver = await second.newPage();
+    await Promise.all([sender.goto(`/dms/${id}`), receiver.goto(`/dms/${id}`)]);
+    await expect(receiver.getByRole('textbox', { name: 'Message' })).toBeVisible();
+    let wantedFailure = true;
+    await sender.route(`**/conversations/${id}/drafts`, (route) => {
+      if (route.request().method() === 'POST' && wantedFailure) {
+        wantedFailure = false;
+        return route.fulfill({ status: 503, json: { success: false, error: { code: 'FIXTURE_UNAVAILABLE', message: 'Synthetic interrupted upload' } } });
+      }
+      return route.continue();
+    });
+    await sender.getByRole('button', { name: 'Take a photo' }).click();
+    const camera = sender.getByRole('dialog', { name: 'Camera photo' });
+    await camera.getByRole('button', { name: 'Start camera' }).click();
+    await expect(camera.getByRole('button', { name: 'Capture photo' })).toBeEnabled();
+    await camera.getByRole('button', { name: 'Capture photo' }).click();
+    await expect(camera).toHaveCount(0);
+    await expect.poll(() => sender.evaluate(() => window.__lastTestCamera.getVideoTracks()[0].readyState)).toBe('ended');
+    const retry = sender.getByRole('button', { name: 'Retry upload camera-photo.jpg' });
+    await expect(retry).toBeVisible();
+    const submit = sender.getByRole('button', { name: 'Send message' });
+    await expect(submit).toBeDisabled();
+
+    const staged = sender.waitForResponse((response) => new URL(response.url()).pathname.endsWith(`/${id}/drafts`)
+      && response.request().method() === 'POST');
+    await retry.click();
+    const response = await staged;
+    expect(response.status()).toBe(201);
+    expect((await response.json()).data.draft).toMatchObject({ type: 'image', filename: 'camera-photo.jpg' });
+    await submit.click();
+    await receiver.getByRole('button', { name: 'Preview camera-photo.jpg' }).click();
+    const picture = receiver.getByRole('img', { name: 'camera-photo.jpg' });
+    await expect(picture).toBeVisible();
+    await expect.poll(() => picture.evaluate((element) => element.naturalWidth)).toBeGreaterThan(0);
+    expect(await picture.evaluate((element) => Math.max(element.naturalWidth, element.naturalHeight))).toBeLessThanOrEqual(1280);
+    await sender.evaluate(() => { window.__denyTestCamera = true; });
+    await sender.getByRole('button', { name: 'Take a photo' }).click();
+    await camera.getByRole('button', { name: 'Start camera' }).click();
+    await expect(camera.getByRole('alert')).toContainText('Couldn’t open the camera.');
+    await camera.getByRole('button', { name: 'Close camera' }).click();
+    await expect(sender.getByRole('button', { name: 'Add attachment' })).toBeEnabled();
+  } finally {
+    await Promise.all([first.close(), second.close()]);
+  }
+});

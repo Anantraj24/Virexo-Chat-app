@@ -51,3 +51,4 @@
 - Add a one-shot, dry-run-first private cloud maintenance command for disposable environments.
 - Add opt-in per-chat draft autosave with offline conflict protection and safe cleanup after an acknowledged send.
 - Repair the default Chromium smoke configuration and keep onboarding tests isolated from provider and offline suites.
+- Add in-chat camera capture, bounded JPEG sizing, and an explicit retry for failed attachment uploads.

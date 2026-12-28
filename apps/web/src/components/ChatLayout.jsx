@@ -107,6 +107,8 @@ export function ChatLayout() {
           pendingAttachments={chat.pendingAttachments}
           uploadAttachment={chat.uploadAttachment}
           removePendingAttachment={chat.removePendingAttachment}
+          retryPendingAttachment={chat.retryPendingAttachment}
+          roomKey={chat.currentUser?.id && id ? `${chat.currentUser.id}:${id}` : null}
         />
       </div>
 

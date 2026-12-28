@@ -1,4 +1,5 @@
 import { useState, useRef, useCallback, useEffect } from 'react';
+import { CameraCapture } from './CameraCapture';
 import { 
   Send, 
   XCircle, 
@@ -10,7 +11,8 @@ import {
   Film, 
   Mic, 
   Square, 
-  Trash2
+  Trash2,
+  Camera
 } from 'lucide-react';
 
 export function MessageComposer({
@@ -31,16 +33,23 @@ export function MessageComposer({
   pendingAttachments = [],
   uploadAttachment,
   removePendingAttachment,
+  retryPendingAttachment,
+  roomKey,
 }) {
   const inputRef = useRef(null);
   const fileInputRef = useRef(null);
   const mediaRecorderRef = useRef(null);
   const audioChunksRef = useRef([]);
 
+  const [cameraRoom, setCameraRoom] = useState(null);
   const [recordingError, setRecordingError] = useState('');
   const [isRecording, setIsRecording] = useState(false);
   const [recordingDuration, setRecordingDuration] = useState(0);
   const recordingTimerRef = useRef(null);
+
+  useEffect(() => {
+    if (cameraRoom && (cameraRoom !== roomKey || offline || disabled || editingMessage)) setCameraRoom(null);
+  }, [cameraRoom, disabled, editingMessage, offline, roomKey]);
 
   useEffect(() => {
     return () => {
@@ -139,6 +148,7 @@ export function MessageComposer({
       if (inputText.trim()) void onSubmitEdit(editingMessage.id, inputText.trim());
       return;
     }
+    if (pendingAttachments.some((item) => item.error)) return;
     if (!inputText.trim() && pendingAttachments.length === 0) return;
     onSend(e);
   };
@@ -232,8 +242,15 @@ export function MessageComposer({
                 </div>
               )}
 
+              {att.error && <button type="button" disabled={offline || sending}
+                aria-label={`Retry upload ${att.file.name}`} title="Retry upload"
+                onClick={() => retryPendingAttachment?.(att.clientId)}
+                className="absolute inset-0 grid place-items-center bg-rose-950/85 text-white disabled:opacity-50">
+                <RotateCcw className="w-5 h-5" aria-hidden="true" />
+              </button>}
               <button
                 type="button"
+                aria-label={`Remove attachment ${att.file.name}`}
                 onClick={() => removePendingAttachment(att.clientId)}
                 className="absolute top-0.5 right-0.5 bg-black/60 rounded-full p-0.5 text-white"
               >
@@ -263,8 +280,17 @@ export function MessageComposer({
           onChange={handleFileChange}
           multiple
           className="hidden"
-          accept="image/*,video/*,application/pdf,.doc,.docx"
+          accept="image/jpeg,image/png,image/gif,image/webp,video/mp4,video/webm,application/pdf"
         />
+
+        <button type="button" title="Take a photo" aria-label="Take a photo"
+          disabled={!roomKey || sending || disabled || editingMessage || offline || isRecording}
+          onClick={() => setCameraRoom(roomKey)}
+          className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-slate-600 hover:bg-slate-100 dark:text-zinc-300 dark:hover:bg-zinc-700 disabled:opacity-50">
+          <Camera className="h-4 w-4" aria-hidden="true" />
+        </button>
+        {cameraRoom && cameraRoom === roomKey && !offline && !disabled && !editingMessage &&
+          <CameraCapture onClose={() => setCameraRoom(null)} onPhoto={(file) => void uploadAttachment(file)} />}
 
         {!isRecording ? (
           <>
@@ -300,7 +326,7 @@ export function MessageComposer({
               {/* Blue Send Action Button */}
               <button
                 type="submit"
-                disabled={sending || disabled || (offline && (editingMessage || pendingAttachments.length > 0)) || pendingAttachments.some((item) => item.uploading) || (!inputText.trim() && (editingMessage || !pendingAttachments.some((item) => item.attachment && !item.error)))}
+                disabled={sending || disabled || (offline && (editingMessage || pendingAttachments.length > 0)) || pendingAttachments.some((item) => item.uploading || item.error) || (!inputText.trim() && (editingMessage || !pendingAttachments.some((item) => item.attachment && !item.error)))}
                 className="ml-1 p-2 bg-[#2563eb] hover:bg-blue-700 text-white rounded-xl transition flex items-center justify-center shadow-xs disabled:opacity-40 cursor-pointer"
                 title="Send message"
               >

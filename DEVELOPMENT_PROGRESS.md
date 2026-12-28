@@ -112,6 +112,8 @@ Original `main`: `b0718d00850e33c9412ad7450c45e77bd5fa13d5`. This is an incremen
 
 - Phase 04 parallel retry smoke: 50 local synthetic attempts in five rooms committed exactly 25 messages and audits. Membership boundaries and room ordering held. No production load was applied.
 
+- Phase 06 camera and upload recovery: take a camera photo only after user action; stop its track after capture or cancel. Failed uploads keep their local file for explicit retry. Verified in Chromium with a synthetic camera and local storage. General Office document support and real provider/device tests remain open.
+
 ## Resume
 
 1. Check `git status`, `git log` and `git ls-remote origin refs/heads/main`. Never force-push or start a new branch.

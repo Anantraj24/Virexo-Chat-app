@@ -470,6 +470,13 @@ export function useChat(conversationId, jumpToMessageId = null, { online = true 
     }
   }, [addToast, online]);
 
+  const retryPendingAttachment = useCallback(async (clientId) => {
+    const prior = pendingAttachments.find((item) => item.clientId === clientId);
+    if (!online || !prior?.error || prior.conversationId !== conversationIdRef.current) return;
+    removePendingAttachment(clientId);
+    await uploadAttachment(prior.file);
+  }, [online, pendingAttachments, removePendingAttachment, uploadAttachment]);
+
   const transmitMessage = useCallback(async ({ payload, accountId }, isRetry) => {
     if (activeSendRef.current || accountIdRef.current !== accountId || conversationIdRef.current !== payload.conversationId) return;
     const { content, conversationId: cid, idempotencyKey, replyTo, attachments } = payload;
@@ -901,6 +908,7 @@ export function useChat(conversationId, jumpToMessageId = null, { online = true 
     pendingAttachments,
     uploadAttachment,
     removePendingAttachment,
+    retryPendingAttachment,
     getMessageReactions,
   };
 }
