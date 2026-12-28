@@ -191,3 +191,7 @@ The active disconnect uses the existing Socket.IO adapter and is best effort dur
 ### Retrying a message send
 
 Keep the same `idempotencyKey` and original request body on a retry. With the scoped index installed, the identity is `(conversationId, senderId, idempotencyKey)`. The first committed write returns HTTP 201. A retry returns HTTP 200 with the same stored message ID and `isExisting: true`, without another receipt, audit row, or realtime publication. New requests that omit a key remain compatible but are not deduplicated. A persisted send does not imply recipient delivery.
+
+### Paginating message history
+
+Continue older history with `cursor=pagination.nextCursor` and `cursorId=pagination.nextCursorId`. Pages use descending creation time and descending message ID for the query, then return messages oldest to newest within a page. The continuation is a value boundary, so it still works if the boundary row is later removed. Legacy clients may send only the timestamp; that compatibility path can skip rows with the same timestamp. A cursor ID without a timestamp returns HTTP 400.

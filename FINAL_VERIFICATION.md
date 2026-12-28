@@ -102,3 +102,8 @@
 - Passed: 21 PostgreSQL-backed message tests. Three concurrent submissions of one stable key persisted exactly one message and audit; replay returned the original ID. The same key in different caller/room scopes produced separate messages.
 - Fresh and synthetic prior-schema migration checks had zero Prisma drift. The legacy message kept its original IDs, text and send key. No production database was accessed or migrated.
 - Repository lint, Prisma generation and whitespace checks passed. No frontend code changed. Browser retry, stable pagination and concurrent receipt ordering remain separate gates.
+
+## Stable message history checkpoint
+
+- Passed: eight PostgreSQL-backed message tests, including five equal-timestamp rows paged with a deleted boundary and compatibility for timestamp-only clients. Five focused web tests passed, including preservation of both continuation fields. No schema change was needed for this checkpoint.
+- The web continuation merges already-loaded IDs and ignores a successful response after switching to a different conversation. Browser multi-session reconnect, scoped outbox, and receipt ordering are still open.

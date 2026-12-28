@@ -50,6 +50,12 @@ export const getMessageHistoryRules = [
     .optional()
     .isISO8601()
     .withMessage('Cursor must be a valid ISO Date string'),
+  query('cursorId')
+    .optional()
+    .isString().bail()
+    .matches(/^[a-zA-Z0-9_-]{1,64}$/).bail()
+    .custom((_value, { req }) => Boolean(req.query.cursor))
+    .withMessage('Cursor ID requires a valid timestamp cursor'),
   handleValidationErrors,
 ];
 

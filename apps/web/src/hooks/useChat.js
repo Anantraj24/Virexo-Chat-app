@@ -284,13 +284,18 @@ export function useChat(conversationId, jumpToMessageId = null) {
     try {
       const res = await getMessageHistoryRequest(cid, {
         cursor: pagination.nextCursor,
+        cursorId: pagination.nextCursorId,
         limit: PAGE_SIZE,
       });
+      if (conversationIdRef.current !== cid) return;
       const earlierMessages = res.data.messages || [];
 
       if (earlierMessages.length) {
         prevScrollHeightRef.current = containerRef.current?.scrollHeight || 0;
-        setMessages((prev) => [...earlierMessages, ...prev]);
+        setMessages((prev) => {
+          const loadedIds = new Set(prev.map(({ id }) => id));
+          return [...earlierMessages.filter(({ id }) => !loadedIds.has(id)), ...prev];
+        });
       }
       setPagination(res.data.pagination || { hasNextPage: false, nextCursor: null });
 
@@ -300,7 +305,7 @@ export function useChat(conversationId, jumpToMessageId = null) {
     } finally {
       setLoadingMore(false);
     }
-  }, [pagination.nextCursor, loadingMore, addToast]);
+  }, [pagination.nextCursor, pagination.nextCursorId, loadingMore, addToast]);
 
   const removePendingAttachment = useCallback((clientId) => {
     setPendingAttachments((prev) => prev.filter((a) => a.clientId !== clientId));

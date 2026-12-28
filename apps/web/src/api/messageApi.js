@@ -5,10 +5,13 @@ const MSG_BASE = '/api/v1/messages';
 export const sendMessageRequest = ({ conversationId, content, idempotencyKey, attachments = [], replyTo, forwardedFrom }) =>
   apiClient.post(MSG_BASE, { conversationId, content, idempotencyKey, attachments, ...(replyTo ? { replyTo } : {}), ...(forwardedFrom ? { forwardedFrom } : {}) });
 
-export const getMessageHistoryRequest = (conversationId, { cursor, limit = 50 } = {}) => {
+export const getMessageHistoryRequest = (conversationId, { cursor, cursorId, limit = 50 } = {}) => {
   const query = new URLSearchParams();
   if (limit) query.append('limit', limit);
-  if (cursor) query.append('cursor', cursor);
+  if (cursor) {
+    query.append('cursor', cursor);
+    if (cursorId) query.append('cursorId', cursorId);
+  }
   return apiClient.get(`${MSG_BASE}/conversation/${conversationId}?${query.toString()}`);
 };
 

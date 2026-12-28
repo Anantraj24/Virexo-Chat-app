@@ -187,6 +187,7 @@ export async function getMessageHistory(req, res, next) {
     const currentUserId = req.user.id || req.user.id;
     const limit = parseInt(req.query.limit, 10) || 50;
     const cursor = req.query.cursor ? new Date(req.query.cursor) : null;
+    const cursorId = req.query.cursorId;
 
     const conversation = await prisma.conversation.findUnique({
       where: { id: conversationId },
@@ -203,20 +204,23 @@ export async function getMessageHistory(req, res, next) {
     }
 
     const where = { conversationId };
-    if (cursor) {
+    if (cursor && cursorId) {
+      where.OR = [{ createdAt: { lt: cursor } }, { createdAt: cursor, id: { lt: cursorId } }];
+    } else if (cursor) {
       where.createdAt = { lt: cursor };
     }
 
     const rawMessages = await prisma.message.findMany({
       where,
-      orderBy: { createdAt: 'desc' },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: limit + 1,
       include: messageInclude
     });
 
     const hasNextPage = rawMessages.length > limit;
     const itemsDesc = hasNextPage ? rawMessages.slice(0, limit) : rawMessages;
-    const nextCursor = hasNextPage ? itemsDesc[itemsDesc.length - 1].createdAt.toISOString() : null;
+    const nextBoundary = hasNextPage ? itemsDesc.at(-1) : null;
+    const nextCursor = nextBoundary?.createdAt.toISOString() ?? null;
 
     const otherMembers = conversation.members.filter((m) => m.userId !== currentUserId);
 
@@ -251,6 +255,7 @@ export async function getMessageHistory(req, res, next) {
           limit,
           hasNextPage,
           nextCursor,
+          nextCursorId: nextBoundary?.id ?? null,
         },
         unreadCount,
         memberCursors: conversation.members,
