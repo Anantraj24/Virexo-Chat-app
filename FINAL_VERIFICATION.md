@@ -147,3 +147,8 @@
 
 - Passed one Chromium regression across three sessions: one offline sender process was closed and restarted, a second login for the same sender stayed online, and a second account sent, edited and deleted messages during the gap. The reopened sender loaded the edit and deletion marker, all three sessions displayed the queued text once, and API history contained one row for that send key.
 - Lint and diff checks passed. This checkpoint only changed the test and documentation. It does not cover offline cold launch, background replay across rooms, Android or live deployment.
+
+## Attachment ingress checkpoint
+
+- Passed 14 targeted API/error tests on disposable PostgreSQL, API build, and lint. A valid PNG reached the local test storage adapter; the API rejected a text file labeled PNG and an unrelated multipart field.
+- Byte checks are a coarse type signal, not full decoding or malware scanning. Cloudinary credentials were absent; no live upload, private download authorization, or attachment cleanup was verified.

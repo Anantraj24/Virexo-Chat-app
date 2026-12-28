@@ -64,6 +64,24 @@ describe('Media API Integration Tests', () => {
     expect(res.body.data.attachment.filename).toBe('test.png');
   });
 
+  it('rejects a mislabeled file rather than trusting the multipart MIME header', async () => {
+    const res = await request(app)
+      .post('/api/v1/media/upload')
+      .set('Authorization', `Bearer ${token}`)
+      .attach('file', Buffer.from('plain text'), { filename: 'picture.png', contentType: 'image/png' });
+    expect(res.status).toBe(400);
+    expect(res.body.error.code).toBe('MEDIA_CONTENT_MISMATCH');
+  });
+
+  it('rejects unrelated multipart fields', async () => {
+    const res = await request(app)
+      .post('/api/v1/media/upload')
+      .set('Authorization', `Bearer ${token}`)
+      .field('caption', 'This endpoint only accepts the file');
+    expect(res.status).toBe(400);
+    expect(res.body.error.code).toBe('INVALID_UPLOAD');
+  });
+
   it('should reject unsupported file types', async () => {
     const txtBuffer = Buffer.from('hello world', 'utf8');
 

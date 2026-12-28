@@ -1,3 +1,4 @@
+import { classifyMedia } from '../services/mediaSignatures.js';
 import { uploadStream } from '../services/cloudinary.js';
 import { createApiResponse } from '@virexo/shared';
 import { BadRequestError } from '../utils/errors.js';
@@ -9,22 +10,9 @@ export async function uploadMedia(req, res, next) {
     }
 
     const { mimetype, originalname, size, buffer } = req.file;
-    let resourceType = 'auto';
-    let attachmentType = 'document';
-
-    if (mimetype.startsWith('image/')) {
-      resourceType = 'image';
-      attachmentType = 'image';
-    } else if (mimetype.startsWith('video/')) {
-      resourceType = 'video';
-      attachmentType = 'video';
-    } else if (mimetype.startsWith('audio/')) {
-      resourceType = 'video'; // Cloudinary treats audio as video for resource_type
-      attachmentType = 'audio';
-    } else if (mimetype === 'application/pdf') {
-      resourceType = 'image'; // Cloudinary can treat pdf as image (to allow generating thumbnails) or raw. We'll use image for thumbnails.
-      attachmentType = 'document';
-    }
+    const format = classifyMedia(buffer, mimetype);
+    if (!format) throw new BadRequestError('File content does not match its declared type.', 'MEDIA_CONTENT_MISMATCH');
+    const { resourceType, attachmentType } = format;
 
     const result = await uploadStream(buffer, resourceType);
 

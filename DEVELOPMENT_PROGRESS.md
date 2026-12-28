@@ -9,7 +9,7 @@ Original `main`: `b0718d00850e33c9412ad7450c45e77bd5fa13d5`. This is an incremen
 | 03 Identity | PARTIALLY COMPLETE | Existing sign-in now preserves the original refresh expiry. Per-account session changes serialize in PostgreSQL; logout, password reset and reuse revocation cannot interleave with rotation. Privacy & Security lists and revokes refresh sessions by account. New access credentials are session-bound and explicitly revoked sessions lose HTTP and Socket.IO access. Existing unbound clients remain compatible. Opt-in email-code sign-in is wired on web and tested with an isolated mailbox and UI fixtures. Live email delivery and Google sign-in remain pending. |
 | 04 Realtime chat | PARTIALLY COMPLETE | Atomic message send and same-scope retry are covered on PostgreSQL. History pagination now includes a stable timestamp/ID boundary. The web retry reuses the original attachments, reply and client key. Receipt writes cannot move backwards across simultaneous devices, and web bubbles consume live receipt updates. Receipt sharing is configurable and applies to live events, history, conversation details and sync snapshots. The active web room rejoins and refreshes recent messages after transport reconnect. Persistent history and offline outbox remain open. |
 | 05 Offline and sync | PARTIALLY COMPLETE | Offline text can queue from an already-open web conversation and replay in that room after connectivity returns. The account and client key stay bound to each request. A real persistent Chromium profile resumed a queued send after closing and reopening the browser. Three authenticated browser sessions agreed after the offline sender restarted; an edit and deletion made during the gap were recovered. Offline first-load, background replay across rooms, logout cleanup and draft synchronization remain open. |
-| 06 Private media | NOT STARTED | Existing Cloudinary upload needs type validation, ownership, private delivery and cleanup verification. |
+| 06 Private media | PARTIALLY COMPLETE | The upload endpoint checks supported file signatures before calling storage and accepts a single multipart file with no additional fields. Sender binding, authorized delivery and cleanup still need implementation and verification. |
 | 07 Groups and channels | NOT STARTED | Existing groups are not proof of communities, roles, channels or invitation workflow. |
 | 08 Android and push | NOT STARTED | No native Android module found on original main. |
 | 09 Calls | NOT STARTED | Dead buttons removed; no working calls advertised. |
@@ -61,6 +61,8 @@ Original `main`: `b0718d00850e33c9412ad7450c45e77bd5fa13d5`. This is an incremen
 - Phase 05 active-room offline text: composer queue, queued status, bounded replay retries and acknowledgement cleanup. Offline media and draft synchronization are outside this checkpoint.
 
 - Phase 05 browser restart: reopened a persistent sender profile and verified the stored send key, one delivery to a second session and queue removal after acknowledgement.
+
+- Phase 06 upload bounds: declared types must match the supported byte signatures. This is not a full format decoder, malware scanner, or private delivery implementation.
 
 ## Resume
 
