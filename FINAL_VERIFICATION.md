@@ -127,3 +127,8 @@
 
 - Passed: all 83 web tests, lint, web build, and one real two-browser-context Chromium test backed by a disposable PostgreSQL API. While the receiver’s socket was cut, the sender sent a message that appeared once on reconnection without a page reload. A later message arrived live and an unrelated account’s history request returned 403.
 - The first browser run timed out waiting for the receiver’s composer in the shared test environment. The rerun waited for the receiver’s chat to render and verified the sender composer, actual live delivery, reconnection request and exact message counts. The test does not verify browser restart, credential expiry or a durable offline outbox.
+
+## IndexedDB text outbox foundation
+
+- Passed one Chromium test using real IndexedDB. Messages survived reload, identical client keys were isolated across accounts, the room filter stayed scoped, clearing one account preserved the other, and attachment payloads were rejected.
+- The storage helper is not connected to sending or logout yet. This checkpoint does not verify background replay, retry backoff or Android Room.

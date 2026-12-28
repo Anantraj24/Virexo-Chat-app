@@ -8,7 +8,7 @@ Original `main`: `b0718d00850e33c9412ad7450c45e77bd5fa13d5`. This is an incremen
 | 02 Backend/database | PARTIALLY COMPLETE | PostgreSQL baseline and safe disposable test target verified. Real database outage and recovery verified; transaction rollback passed on synthetic data. API contract notes now match core routes. Graceful shutdown with an authenticated WebSocket verified. Shared Redis HTTP rate limits and reconnect verified across two instances. Optional Socket.IO fanout and Redis outage recovery verified across two API instances. Shared V1 socket payload fixtures and server-side validation are in place. Active direct chats have an authenticated, privacy-aware presence snapshot powered by per-device Redis leases when fanout is enabled. Shared REST error fixtures, bounded request IDs and redacted HTTP logs are in place. Broader success-response schemas and distributed last-seen remain. |
 | 03 Identity | PARTIALLY COMPLETE | Existing sign-in now preserves the original refresh expiry. Per-account session changes serialize in PostgreSQL; logout, password reset and reuse revocation cannot interleave with rotation. Privacy & Security lists and revokes refresh sessions by account. New access credentials are session-bound and explicitly revoked sessions lose HTTP and Socket.IO access. Existing unbound clients remain compatible. Opt-in email-code sign-in is wired on web and tested with an isolated mailbox and UI fixtures. Live email delivery and Google sign-in remain pending. |
 | 04 Realtime chat | PARTIALLY COMPLETE | Atomic message send and same-scope retry are covered on PostgreSQL. History pagination now includes a stable timestamp/ID boundary. The web retry reuses the original attachments, reply and client key. Receipt writes cannot move backwards across simultaneous devices, and web bubbles consume live receipt updates. Receipt sharing is configurable and applies to live events, history, conversation details and sync snapshots. The active web room rejoins and refreshes recent messages after transport reconnect. Persistent history and offline outbox remain open. |
-| 05 Offline and sync | NOT STARTED | Establish account-scoped storage and durable outbox before claiming offline send. |
+| 05 Offline and sync | PARTIALLY COMPLETE | Account- and conversation-scoped IndexedDB storage for pending text is in place. Composer wiring, reconnect replay, retry backoff and multi-device verification remain open. |
 | 06 Private media | NOT STARTED | Existing Cloudinary upload needs type validation, ownership, private delivery and cleanup verification. |
 | 07 Groups and channels | NOT STARTED | Existing groups are not proof of communities, roles, channels or invitation workflow. |
 | 08 Android and push | NOT STARTED | No native Android module found on original main. |
@@ -55,6 +55,8 @@ Original `main`: `b0718d00850e33c9412ad7450c45e77bd5fa13d5`. This is an incremen
 - Phase 04 receipt privacy: a member can hide both shared timestamps without changing their own unread state. Previously observed receipts cannot be retracted.
 
 - Phase 04 active-room reconnect: rejoin, bounded latest-history recovery and ID reconciliation. A large gap switches to the latest window and older history remains available through pagination.
+
+- Phase 05 text outbox foundation: committed local storage, stable client keys, a per-account cap and scoped removal/cleanup. Not connected to the composer yet.
 
 ## Resume
 
