@@ -584,3 +584,74 @@ test('saves and removes a private bookmark from a real signed-in inbox', async (
     await Promise.all([aContext.close(), bContext.close()]);
   }
 });
+
+test('preserves a live edit and deletion over a late explicit history response', async ({ browser }) => {
+  test.skip(process.env.VITE_SAVED_MESSAGES_ENABLED !== 'true', 'Uses a private bookmark to open the explicit history snapshot.');
+  const baseURL = 'http://127.0.0.1:4178';
+  const sender = await browser.newContext({ baseURL });
+  const reader = await browser.newContext({ baseURL });
+  let release;
+  const resume = new Promise((resolve) => { release = resolve; });
+  try {
+    const [a, b] = await Promise.all([signUp(sender, 'history_a'), signUp(reader, 'history_b')]);
+    const direct = await sender.request.post(`${api}/conversations/direct`, {
+      headers: a.headers, data: { recipientId: b.user.id },
+    });
+    expect(direct.status()).toBe(201);
+    const { data: { conversation: { id } } } = await direct.json();
+    async function send(content) {
+      const response = await sender.request.post(`${api}/messages`, {
+        headers: a.headers, data: { conversationId: id, idempotencyKey: randomUUID(), content },
+      });
+      expect(response.status()).toBe(201);
+      return (await response.json()).data.message.id;
+    }
+    const editId = await send('Old text in delayed response');
+    const deleteId = await send('Old text that must not reappear');
+    const bookmarked = await reader.request.put(`${api}/messages/${editId}/save`, { headers: b.headers });
+    expect(bookmarked.status()).toBe(200);
+
+    const page = await reader.newPage();
+    const errors = [];
+    const events = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    page.on('websocket', (socket) => {
+      if (!socket.url().includes('/socket.io/')) return;
+      socket.on('framereceived', ({ payload }) => {
+        if (typeof payload === 'string') events.push(payload);
+      });
+    });
+    await page.goto(`/dms/${id}`);
+    await expect(page.getByText('Old text in delayed response', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Saved messages', exact: true }).click();
+    let held = false;
+    await page.route(`**/messages/conversation/${id}/around/${editId}*`, async (route) => {
+      const response = await route.fetch();
+      expect(response.status()).toBe(200);
+      const text = await response.text();
+      expect(text).toContain('Old text in delayed response');
+      expect(text).toContain('Old text that must not reappear');
+      held = true;
+      await resume;
+      await route.fulfill({ response, body: text });
+    });
+    await page.getByRole('dialog', { name: 'Saved messages' }).getByRole('link', { name: 'Open in chat' }).click();
+    await expect.poll(() => held).toBe(true);
+    const edit = await sender.request.put(`${api}/messages/${editId}`, {
+      headers: a.headers, data: { content: 'Edited during history load' },
+    });
+    expect(edit.status()).toBe(200);
+    const removed = await sender.request.delete(`${api}/messages/${deleteId}/everyone`, { headers: a.headers });
+    expect(removed.status()).toBe(200);
+    await expect.poll(() => events.some((entry) => entry.includes('message:edited') && entry.includes(editId))).toBe(true);
+    await expect.poll(() => events.some((entry) => entry.includes('message:deleted') && entry.includes(deleteId))).toBe(true);
+    release();
+    await expect(page.getByText('Edited during history load', { exact: true })).toBeVisible();
+    await expect(page.getByText('Old text in delayed response', { exact: true })).toHaveCount(0);
+    await expect(page.getByText('Old text that must not reappear', { exact: true })).toHaveCount(0);
+    expect(errors).toEqual([]);
+  } finally {
+    release();
+    await Promise.all([sender.close(), reader.close()]);
+  }
+});

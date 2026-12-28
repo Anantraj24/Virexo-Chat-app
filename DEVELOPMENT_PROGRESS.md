@@ -121,3 +121,5 @@ Original `main`: `b0718d00850e33c9412ad7450c45e77bd5fa13d5`. This is an incremen
 3. Continue with the earliest incomplete checkpoint. Do not represent the current layout as the full release.
 
 - Phase 05 bounded text history: opt-in IndexedDB snapshots for a still-signed-in account during a transient failure. Read-only, no attachments, no offline authentication, and cleared on explicit sign-out or a denied room request. Local key encryption is not end-to-end encryption.
+
+- Phase 05 history race: explicit reopen and jump-to requests track in-flight updates. An older history response cannot erase a newer edit or deletion already received by the same tab.

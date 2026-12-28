@@ -52,6 +52,13 @@ export function useChat(conversationId, jumpToMessageId = null, { online = true 
   const [messages, setMessages] = useState([]);
   const [cachedHistory, setCachedHistory] = useState(null);
   const previousOnline = useRef(online);
+  const explicitHistory = useRef(null);
+  const rememberExplicitChange = useCallback((roomId, accountId, messageId) => {
+    const load = explicitHistory.current;
+    if (load?.roomId === roomId && load.accountId === accountId && messageId) {
+      load.changed.add(messageId);
+    }
+  }, []);
   const onOutboxSent = useCallback((message) => {
     setMessages((previous) => previous.some((item) => item.id === message.id) ? previous : [...previous, message]);
   }, []);
@@ -135,12 +142,16 @@ export function useChat(conversationId, jumpToMessageId = null, { online = true 
   const loadConversationData = useCallback(async () => {
     const cid = conversationId;
     const jid = jumpToMessageId;
-    const account = accountIdRef.current;
+    const account = currentUser?.id;
     const observedAt = Date.now();
     const scope = historyScope(account, cid);
-    const stillCurrent = () => conversationIdRef.current === cid && accountIdRef.current === account;
+    const load = { roomId: cid, accountId: account, changed: new Set() };
+    explicitHistory.current = load;
+    const stillCurrent = () => explicitHistory.current === load
+      && conversationIdRef.current === cid && accountIdRef.current === account;
     setCachedHistory(null);
     if (!cid) {
+      explicitHistory.current = null;
       setLoading(false);
       setConversation(null);
       setMessages([]);
@@ -152,6 +163,7 @@ export function useChat(conversationId, jumpToMessageId = null, { online = true 
     try {
       let historyRes;
       const convRes = await getConversationRequest(cid);
+      if (!stillCurrent()) return;
 
       if (jid) {
         historyRes = await getMessagesAroundRequest(cid, jid);
@@ -162,8 +174,16 @@ export function useChat(conversationId, jumpToMessageId = null, { online = true 
       if (!stillCurrent()) return;
       setConversation(convRes.data.conversation);
       const rows = historyRes.data.messages || [];
-      setMessages(rows);
-      if (historyCacheEnabled && !jid) void savePrivateTextHistory({ ...scope, rows, observedAt }).catch(() => {});
+      const changes = new Set(load.changed);
+      setMessages((previous) => {
+        if (!changes.size) return rows;
+        if (!jid) return reconcileChatHistory(previous, rows, cid, changes);
+        const byId = new Map(previous.filter((message) => message.conversationId === cid).map((message) => [message.id, message]));
+        return rows.map((message) => changes.has(message.id) ? byId.get(message.id) ?? message : message);
+      });
+      if (historyCacheEnabled && !jid && !changes.size) {
+        void savePrivateTextHistory({ ...scope, rows, observedAt }).catch(() => {});
+      }
       setPagination(historyRes.data.pagination || { hasNextPage: false, nextCursor: null });
       markReadRequest(cid).catch(() => {});
 
@@ -191,12 +211,16 @@ export function useChat(conversationId, jumpToMessageId = null, { online = true 
       setError(err.message || 'Failed to load conversation');
       addToast({ message: err.message || 'Failed to load conversation', type: 'error' });
     } finally {
-      if (stillCurrent()) setLoading(false);
+      if (stillCurrent()) {
+        explicitHistory.current = null;
+        setLoading(false);
+      }
     }
-  }, [conversationId, jumpToMessageId, addToast]);
+  }, [conversationId, jumpToMessageId, currentUser?.id, addToast]);
 
   useEffect(() => {
-    loadConversationData();
+    void loadConversationData();
+    return () => { explicitHistory.current = null; };
   }, [loadConversationData]);
 
   useEffect(() => {
@@ -236,7 +260,10 @@ export function useChat(conversationId, jumpToMessageId = null, { online = true 
     let generation = 0;
     let capture = null;
     const currentRoom = () => !closed && conversationIdRef.current === cid && accountIdRef.current === account;
-    const remember = (id) => capture?.add(id);
+    const remember = (id) => {
+      capture?.add(id);
+      rememberExplicitChange(cid, account, id);
+    };
     const handleDisconnect = () => {
       generation++;
       needsRecovery = true;
@@ -300,14 +327,16 @@ export function useChat(conversationId, jumpToMessageId = null, { online = true 
 
     const handleMessageDelivered = ({ conversationId: eventConvId, messageId }) => {
       if (eventConvId === cid) {
+        remember(messageId);
         setMessages((prev) =>
-          prev.map((m) => (m.id === messageId ? { ...m, status: 'delivered' } : m))
+          prev.map((m) => (m.id === messageId && m.status !== 'read' ? { ...m, status: 'delivered' } : m))
         );
       }
     };
 
     const handleMessageRead = ({ conversationId: eventConvId, messageId }) => {
       if (eventConvId === cid) {
+        remember(messageId);
         setMessages((prev) =>
           prev.map((m) => (m.id === messageId ? { ...m, status: 'read' } : m))
         );
@@ -415,7 +444,7 @@ export function useChat(conversationId, jumpToMessageId = null, { online = true 
       socket.off(SOCKET_EVENTS.RECEIPT_UPDATE, handleReceiptUpdate);
       socket.emit(SOCKET_EVENTS.LEAVE_CONVERSATION, { conversationId: cid });
     };
-  }, [conversationId, checkIfNearBottom, scrollToBottom]);
+  }, [conversationId, checkIfNearBottom, scrollToBottom, rememberExplicitChange]);
 
   const handleLoadEarlier = useCallback(async () => {
     const cid = conversationIdRef.current;

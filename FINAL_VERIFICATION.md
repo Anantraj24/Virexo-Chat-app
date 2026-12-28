@@ -302,3 +302,6 @@ Local API cases cover stable pagination, private-only results, drafts, lost memb
 
 ### Phase 04: private bookmarks
 The API regression cases cover disabled flags, account isolation, duplicate saves, deleted messages, lost membership and tied page boundaries. The browser case covers save and remove from a real signed-in inbox, a second account with a separate list, a chat deep link and Escape focus restoration. Both surfaces are off by default.
+
+### Phase 05: late history responses
+Chromium used a disposable database and a real authenticated chat to pause an old history response while receiving a newer edit and deletion over Socket.IO. Releasing the original response did not restore either old text. The existing private-cache recovery case also passed. Explicit same-room reloads now use a generation guard; out-of-order legacy delivery events cannot downgrade a read marker.
