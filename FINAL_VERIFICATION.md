@@ -248,3 +248,9 @@
 
 - Nine targeted web tests, targeted lint and the production Vite build passed. One Chromium case with the real local API temporarily cut refresh at startup, did not show protected controls, and restored the original Settings route after reconnect. Definitive auth rejection retained the normal sign-in path in the web tests.
 - This test loaded the static frontend. It does not demonstrate a fully offline browser launch, cached chat history or a deployed production service.
+
+## Anonymous offline app shell
+
+- All 92 web tests, targeted lint and production builds with the option on and off passed. The off build emitted no service worker. The opt-in build applies a two-mebibyte static asset limit.
+- One real persistent Chromium test loaded a production preview while signed in, closed the browser, reopened the same profile offline, and loaded a locked Settings URL without showing protected controls. Cache inspection found only the anonymous index and static build assets. On reconnect it revalidated the session against the local API and restored Settings.
+- No cached API results, tokens or private history are used by this worker. This is not a test of a live deployment or physical device.
