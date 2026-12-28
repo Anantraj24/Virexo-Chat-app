@@ -28,6 +28,7 @@ export const SOCKET_EVENTS = {
   ERROR: 'error',
   JOIN_CONVERSATION: 'conversation:join',
   LEAVE_CONVERSATION: 'conversation:leave',
+  CONVERSATION_ACCESS_REVOKED: 'conversation:access_revoked',
   TYPING_START: 'typing:start',
   TYPING_STOP: 'typing:stop',
   TYPING_INDICATOR: 'typing:indicator',

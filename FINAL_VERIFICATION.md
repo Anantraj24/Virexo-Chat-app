@@ -322,3 +322,6 @@ The additive migration matches the Prisma schema and the existing private-upload
 
 ### Phase 07: group invitation web journey
 Chromium and disposable PostgreSQL verified an owner inviting an exact username, a different account being refused, and the named account joining and opening the resulting group. The code stays out of the page URL. The web flag is off by default and must match the API flag. The web form does not send notifications or emails. Earlier codes can be invalidated by rotating them; a directory of outstanding invites is not implemented.
+
+### Phase 07: active-group revocation
+Two local Chromium journeys passed against disposable PostgreSQL. The new removal journey proved that a connected, removed member left the active group view, lost that sidebar entry and could no longer read history. The owner could still send, and the removed socket did not receive that later message. This did not exercise a multi-node Redis relay or a browser that was offline when removed.

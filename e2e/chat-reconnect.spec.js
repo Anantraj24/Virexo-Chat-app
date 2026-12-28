@@ -754,3 +754,47 @@ test('an owner issues an invite and only the named account can use it', async ({
     await Promise.all([owner.close(), invited.close(), other.close()]);
   }
 });
+
+test('removing a group member closes the live conversation and revokes history', async ({ browser }) => {
+  const baseURL = 'http://127.0.0.1:4178';
+  const owner = await browser.newContext({ baseURL });
+  const peer = await browser.newContext({ baseURL });
+  try {
+    const [a, b] = await Promise.all([signUp(owner, 'remove_owner'), signUp(peer, 'remove_member')]);
+    const group = await owner.request.post(`${api}/conversations/group`, {
+      headers: a.headers, data: { name: 'Removal test group', memberIds: [b.user.id] },
+    });
+    expect(group.status()).toBe(201);
+    const { data: { conversation: { id } } } = await group.json();
+    const page = await peer.newPage();
+    const frames = [];
+    const errors = [];
+    page.on('websocket', (socket) => {
+      if (socket.url().includes('/socket.io/')) socket.on('framereceived', ({ payload }) => frames.push(String(payload)));
+    });
+    page.on('pageerror', (error) => errors.push(error.message));
+    await page.goto(`/channels/${id}`);
+    await expect(page.getByRole('heading', { name: 'Removal test group' })).toBeVisible();
+    const greeting = await owner.request.post(`${api}/messages`, {
+      headers: a.headers, data: { conversationId: id, content: 'Before membership ended', idempotencyKey: randomUUID() },
+    });
+    expect(greeting.status()).toBe(201);
+    await expect(page.getByText('Before membership ended', { exact: true })).toBeVisible();
+    const removed = await owner.request.delete(`${api}/conversations/${id}/members/${b.user.id}`, { headers: a.headers });
+    expect(removed.status()).toBe(200);
+    await expect(page).toHaveURL(`${baseURL}/`);
+    await expect(page.getByText('Before membership ended', { exact: true })).toHaveCount(0);
+    await expect(page.getByRole('link', { name: /Removal test group/ })).toHaveCount(0);
+    const later = await owner.request.post(`${api}/messages`, {
+      headers: a.headers, data: { conversationId: id, content: 'After membership ended', idempotencyKey: randomUUID() },
+    });
+    expect(later.status()).toBe(201);
+    const response = await peer.request.get(`${api}/messages/conversation/${id}`, { headers: b.headers });
+    expect(response.status()).toBe(403);
+    expect(frames.some((frame) => frame.includes('conversation:access_revoked'))).toBe(true);
+    expect(frames.some((frame) => frame.includes('After membership ended'))).toBe(false);
+    expect(errors).toEqual([]);
+  } finally {
+    await Promise.all([owner.close(), peer.close()]);
+  }
+});

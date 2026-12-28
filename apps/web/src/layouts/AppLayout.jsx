@@ -1,4 +1,7 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { parseConversationId, SOCKET_EVENTS } from '@virexo/shared';
+import { socketClientManager } from '../lib/socketClient';
+import { revokePrivateTextHistory } from '../lib/privateHistoryCache';
 import { Link, matchPath, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { AlertTriangle, ArrowLeft, MessageSquare, Moon, Search, Settings, Sun } from 'lucide-react';
 import { usePreferencesStore } from '../store/usePreferencesStore';
@@ -51,19 +54,40 @@ export function AppLayout() {
   const [error, setError] = useState(false);
   const [modal, setModal] = useState(null);
   const [groupSettings, setGroupSettings] = useState(null);
+  const conversationLoad = useRef(0);
 
   const load = useCallback(async () => {
+    const request = ++conversationLoad.current;
     setLoading(true);
     setError(false);
     try {
       const result = await listConversationsRequest({ limit: 50 });
-      setConversations(result.data.conversations ?? []);
+      if (request === conversationLoad.current) setConversations(result.data.conversations ?? []);
     } catch {
-      setError(true);
+      if (request === conversationLoad.current) setError(true);
     } finally {
-      setLoading(false);
+      if (request === conversationLoad.current) setLoading(false);
     }
   }, []);
+
+  useEffect(() => {
+    if (!user?.id) return;
+    const socket = socketClientManager.connect();
+    if (!socket) return;
+    function onRevoked(event) {
+      const roomId = parseConversationId(event);
+      if (!roomId) return;
+      setConversations((rows) => rows.filter(({ id }) => id !== roomId));
+      setGroupSettings((previous) => previous?.id === roomId ? null : previous);
+      if (import.meta.env.VITE_PRIVATE_TEXT_HISTORY === 'true') {
+        void revokePrivateTextHistory({ accountId: user.id, roomId }).catch(() => {});
+      }
+      if (roomId === activeRoom) navigate('/', { replace: true });
+      void load();
+    }
+    socket.on(SOCKET_EVENTS.CONVERSATION_ACCESS_REVOKED, onRevoked);
+    return () => socket.off(SOCKET_EVENTS.CONVERSATION_ACCESS_REVOKED, onRevoked);
+  }, [user?.id, activeRoom, load, navigate]);
 
   useBackgroundTextOutbox({ accountId: user?.id, activeRoom, online, onFlushed: load });
 
