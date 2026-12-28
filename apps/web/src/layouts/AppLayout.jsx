@@ -19,6 +19,8 @@ import { GroupSettingsModal } from '../components/GroupSettingsModal';
 import SearchModal from '../components/SearchModal';
 import { ConversationList } from '../components/chat/ConversationList';
 import { NotificationBell } from '../components/notifications/NotificationBell';
+import { CallPanel } from '../components/calls/CallPanel.jsx';
+import { useDirectCalls } from '../hooks/useDirectCalls.js';
 import { useGlobalSocket } from '../hooks/useGlobalSocket';
 import { useBackgroundTextOutbox } from '../hooks/useBackgroundTextOutbox';
 
@@ -48,6 +50,7 @@ export function AppLayout() {
   const activeRoom = (matchPath('/dms/:id', pathname) || matchPath('/channels/:id', pathname))?.params.id;
 
   useGlobalSocket();
+  const calls = useDirectCalls(user?.id);
 
   const [resending, setResending] = useState(false);
   const [conversations, setConversations] = useState([]);
@@ -160,11 +163,12 @@ export function AppLayout() {
           {inbox ? <div className="vx-start"><div className="vx-start-icon"><MessageSquare size={26} aria-hidden="true" /></div><h1>Open a conversation</h1><p>Pick a chat or start a new one.</p><button type="button" onClick={() => setModal('dm')}>New chat</button></div> : (
             <>
               <Link className="vx-mobile-back" to="/"><ArrowLeft size={18} aria-hidden="true" /> Chats</Link>
-              <Outlet context={{ showGroupSettings: setGroupSettings, online }} />
+              <Outlet context={{ showGroupSettings: setGroupSettings, online, startCall: calls?.start, callBusy: Boolean(calls?.busy || calls?.view) }} />
             </>
           )}
         </main>
       </div>
+      {calls && <CallPanel controller={calls} />}
       <SearchModal isOpen={modal === 'search'} onClose={() => setModal(null)} conversations={conversations} currentUserId={user?.id} />
       <NewDMModal isOpen={modal === 'dm'} onClose={() => setModal(null)} onCreated={openConversation} />
       <CreateGroupModal isOpen={modal === 'group'} onClose={() => setModal(null)} onGroupCreated={openConversation} />

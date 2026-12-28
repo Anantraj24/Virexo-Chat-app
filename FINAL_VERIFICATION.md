@@ -366,3 +366,9 @@ A signed-in user can create a private or public space. Private entries are absen
 
 - Passed locally: 14 PostgreSQL-backed tests including actual Socket.IO connections for a caller, callee, second callee login and unrelated account. Lifecycle notice, open-call readback, selected-session offer/answer/ICE relay after reconnect, oversized-message rejection, and logout/hangup refusal were exercised. Payloads were synthetic SDP/ICE; this did not exercise media.
 - Prisma schema matched, lint and production Vite build passed. No production configuration, credentials, feature activation, browser media or real TURN connectivity were verified.
+
+## Local browser call checkpoint
+
+- Chromium opened real authenticated sessions, exchanged WebRTC offer/answer/ICE through the local app and played received video frames in both profiles with live audio tracks. A third account saw no ring, incoming media was not acquired until acceptance, mute/camera controls disabled their tracks, and hangup stopped both local tracks on each participant. The devices were synthetic.
+- The initial run signaled successfully but gathered no ICE candidates in a cloud environment without interface enumeration. The same media assertions passed in the explicit test-only Chromium loopback mode. This proves a single-host local media path, not standard production network compatibility, audible audio quality, NAT traversal or vendor/device support.
+- Lint and production builds with calls disabled and enabled passed. No TURN service, provider, production migration or production feature flag was changed.

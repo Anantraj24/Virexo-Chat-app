@@ -16,7 +16,7 @@ import { getDirectPresenceRequest } from '../api/conversationApi';
 
 export function ChatLayout() {
   const { id } = useParams();
-  const { showGroupSettings, online } = useOutletContext() ?? {};
+  const { showGroupSettings, online, startCall, callBusy } = useOutletContext() ?? {};
   const [searchParams] = useSearchParams();
   const jumpTo = searchParams.get('jumpTo');
   const [reportTarget, setReportTarget] = useState(null);
@@ -76,6 +76,8 @@ export function ChatLayout() {
           onReportConversation={() => setReportTarget({ type: 'conversation', id: chat.conversation?.id, name: chat.conversation?.name })}
           onToggleDetails={() => setDetailsOpen((prev) => !prev)}
           detailsOpen={detailsOpen}
+          onStartCall={direct && startCall ? (kind) => startCall(id, kind) : undefined}
+          callDisabled={online === false || callBusy}
           onOpenSaved={savedEnabled ? () => setSavedAccount(accountId) : undefined}
           onGroupSettings={showGroupSettings && (() => showGroupSettings(chat.conversation))}
         />

@@ -133,3 +133,5 @@ Original `main`: `b0718d00850e33c9412ad7450c45e77bd5fa13d5`. This is an incremen
 - Phase 09 call lifecycle: a default-off direct-message API persists rings and one winning acceptance per call. Sessions without a live login cannot use it. Conversation/account boundaries, busy races, timeout and repeat dialing have focused PostgreSQL coverage. Incoming socket invitations, SDP/ICE relay, browser media, TURN and call cleanup/retention are not part of this checkpoint.
 
 - Phase 09 signaling: the opt-in call API broadcasts scoped lifecycle changes and can recover an open call after socket reconnect. Offer, answer and ICE are relayed only to the selected authenticated login; this checkpoint does not connect browser media or TURN.
+
+- Phase 09 browser media: behind paired API/web flags, signed-in users can start a direct voice/video call, explicitly accept or decline, mute, stop sending video, and hang up. The local Chromium journey verifies actual WebRTC video playback and a remote audio track with synthetic inputs. Cross-network relay/TURN, mobile browsers and Android calling remain open. Both flags stay off by default.
