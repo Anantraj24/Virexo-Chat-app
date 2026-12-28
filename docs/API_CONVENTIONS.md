@@ -166,4 +166,10 @@ Login retains its existing one- or seven-day refresh lifetime, depending on Reme
 
 For a given account, password session creation, rotation, logout and password reset serialize via the account row. A request reusing a revoked cookie invalidates that refresh family only. A simultaneous refresh using the same cookie is deliberately treated as reuse after the first succeeds, so that device may be asked to sign in again; a different refresh family is unaffected. A signed previous cookie can still log out its own family.
 
-These controls concern refresh credentials. Already issued access tokens still expire separately, and this does not immediately revoke an existing WebSocket. Remote session controls and Google/OTP login are separate milestones.
+These controls concern refresh credentials. Already issued access tokens still expire separately, and this does not immediately revoke an existing WebSocket. Immediate device disconnection and Google/OTP login remain separate milestones.
+
+### Login-session controls
+
+- `GET /api/v1/auth/sessions` requires an access token and lists only unexpired refresh sessions for the authenticated account. Each entry contains `id`, `rotatedAt`, `expiresAt`, and `current`. The current flag requires that the request carry its live refresh cookie. No token, token hash, IP address, device fingerprint, or user agent is returned.
+- `DELETE /api/v1/auth/sessions/:id` revokes the specified account-owned refresh family. A missing or other-account ID returns 404; an invalid ID returns 400. The response is private and not cacheable. Revoking the current family clears the current cookie when present.
+- The web Settings panel under Privacy & Security provides the list and individual revoke action. Revoking blocks further refresh for the selected session; an existing access token is still valid until expiry, and a live WebSocket is not immediately disconnected by this endpoint. No browser or device name is inferred.

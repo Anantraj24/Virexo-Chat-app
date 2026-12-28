@@ -88,3 +88,28 @@ export function updatePasswordAndRevokeSessions({ userId, resetHash, passwordHas
     return true;
   });
 }
+
+export async function listRefreshSessions(userId, currentHash) {
+  const rows = await prisma.refreshToken.findMany({
+    where: { userId, expiresAt: { gt: new Date() } },
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    select: { familyId: true, hash: true, createdAt: true, expiresAt: true },
+    take: 50,
+  });
+  const sessions = new Map();
+  for (const row of rows) {
+    const previous = sessions.get(row.familyId);
+    const isCurrent = Boolean(currentHash && row.hash === currentHash);
+    if (previous) {
+      if (isCurrent) previous.current = true;
+      continue;
+    }
+    sessions.set(row.familyId, {
+      id: row.familyId,
+      rotatedAt: row.createdAt,
+      expiresAt: row.expiresAt,
+      current: isCurrent,
+    });
+  }
+  return [...sessions.values()];
+}

@@ -5,6 +5,8 @@ import {
   refresh,
   logout,
   logoutAll,
+  getLoginSessions,
+  revokeLoginSession,
   getMe,
   verifyEmail,
   resendVerification,
@@ -18,7 +20,7 @@ import {
   forgotPasswordRules,
   resetPasswordRules,
 } from '../middleware/validators.js';
-import { authLimiter } from '../middleware/rateLimiter.js';
+import { apiLimiter, authLimiter } from '../middleware/rateLimiter.js';
 import { authenticate } from '../middleware/auth.js';
 
 const router = express.Router();
@@ -29,6 +31,8 @@ router.post('/refresh', authLimiter, refresh);
 router.post('/logout', logout);
 router.post('/logout-all', authenticate, logoutAll);
 router.get('/me', authenticate, getMe);
+router.get('/sessions', apiLimiter, authenticate, getLoginSessions);
+router.delete('/sessions/:id', apiLimiter, authenticate, revokeLoginSession);
 
 // Email verification & password recovery
 router.post('/verify-email', authLimiter, verifyEmailRules, verifyEmail);

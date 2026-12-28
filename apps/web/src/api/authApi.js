@@ -17,6 +17,12 @@ export const logoutRequest = () =>
 export const logoutAllRequest = () =>
   apiClient.post(`${AUTH_BASE}/logout-all`);
 
+export const listLoginSessionsRequest = (signal) =>
+  apiClient.get(`${AUTH_BASE}/sessions`, { signal });
+
+export const revokeLoginSessionRequest = (id) =>
+  apiClient.delete(`${AUTH_BASE}/sessions/${encodeURIComponent(id)}`);
+
 export const getMeRequest = (accessToken) =>
   apiClient.get(`${AUTH_BASE}/me`, accessToken ? { headers: { Authorization: `Bearer ${accessToken}` } } : undefined);
 

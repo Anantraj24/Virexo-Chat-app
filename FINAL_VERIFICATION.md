@@ -70,3 +70,10 @@
 - Parallel requests using one test cookie produced one successful rotation and one reuse rejection; the affected refresh family was revoked, while a separate login for the same account could still refresh. A signed previous cookie successfully logged out only its own family.
 - The API rejected new password sign-in and refresh for an account marked suspended. Existing access tokens and already-connected sockets are not instantly revoked by this checkpoint. No provider credentials, production data or migration changes were involved.
 - Lint and Prisma Client generation passed. The combined API run passed 66 checks (20 auth, 12 email/reset, 15 authorization, 8 REST contract and 11 token utilities) and hit the existing 15-second timeout in the shutdown regression. The unchanged shutdown test passed in isolation in 12.5 seconds against fresh disposable PostgreSQL. The combined run was not fully green.
+
+## Login-session controls checkpoint
+
+- Local PostgreSQL tests listed only the authenticated account’s unexpired refresh families. The matching live cookie identified this browser; other-account cookies did not identify a current session. The response returned only scoped identifiers and timestamps, not credentials or hashes.
+- Individual revocation blocked the selected family from refreshing and did not affect the other signed-in family. A separate account could not list or revoke the owner’s session.
+- The settings panel is under Privacy & Security. No database schema or production configuration changed. This is refresh revocation only: access credentials and live sockets are not automatically terminated by this checkpoint.
+- Repository lint, Prisma Client generation, 31 targeted API checks and all 72 web unit tests passed locally. The web tests include rendering the current session, revoking a different session, and retry after a load failure. No physical-device browse-through was performed.

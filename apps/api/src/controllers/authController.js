@@ -8,11 +8,11 @@ import {
   generateRefreshToken,
   verifyRefreshToken,
 } from '../utils/token.js';
-import { BadRequestError, UnauthorizedError } from '../utils/errors.js';
+import { BadRequestError, NotFoundError, UnauthorizedError } from '../utils/errors.js';
 import { createApiResponse } from '@virexo/shared';
 import { env } from '../config/env.js';
 import { sendVerificationEmail, sendPasswordResetEmail } from '../services/emailService.js';
-import { createAuthenticatedRefreshSession, rotateRefreshSession, revokeRefreshSessions, updatePasswordAndRevokeSessions } from '../services/refreshSessionService.js';
+import { createAuthenticatedRefreshSession, listRefreshSessions, rotateRefreshSession, revokeRefreshSessions, updatePasswordAndRevokeSessions } from '../services/refreshSessionService.js';
 
 // Constants
 const VERIFICATION_TOKEN_EXPIRY_HOURS = 24;
@@ -240,6 +240,39 @@ export async function logoutAll(req, res, next) {
 
     clearRefreshTokenCookie(res);
     res.status(200).json(createApiResponse(true, { message: 'Logged out of all active sessions' }));
+  } catch (error) {
+    next(error);
+  }
+}
+
+// List refresh sessions for the authenticated account. Cookies only mark the current browser.
+export async function getLoginSessions(req, res, next) {
+  try {
+    const raw = req.cookies?.refreshToken;
+    const claims = raw ? verifyRefreshToken(raw) : null;
+    const currentHash = claims?.userId === req.user.id ? hashToken(raw) : null;
+    const sessions = await listRefreshSessions(req.user.id, currentHash);
+
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.status(200).json(createApiResponse(true, { sessions }));
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function revokeLoginSession(req, res, next) {
+  try {
+    const id = req.params.id;
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
+      throw new BadRequestError('Invalid login session ID', 'INVALID_SESSION_ID');
+    }
+    const result = await revokeRefreshSessions(req.user.id, id);
+    if (!result?.count) throw new NotFoundError('Login session not found', 'SESSION_NOT_FOUND');
+
+    const claims = req.cookies?.refreshToken ? verifyRefreshToken(req.cookies.refreshToken) : null;
+    if (claims?.userId === req.user.id && claims.familyId === id) clearRefreshTokenCookie(res);
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.status(200).json(createApiResponse(true, { id, revoked: true }));
   } catch (error) {
     next(error);
   }

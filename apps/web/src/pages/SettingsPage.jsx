@@ -7,6 +7,7 @@ import { useToast } from '../components/ui/Toast';
 import { Input } from '../components/ui/Input';
 import { Button } from '../components/ui/Button';
 import { Avatar } from '../components/ui/Avatar';
+import { LoginSessions } from '../components/settings/LoginSessions';
 import {
   updateProfileRequest,
   updatePrivacyRequest,
@@ -527,6 +528,8 @@ export function SettingsPage() {
           </div>
         </form>
       )}
+
+      {activeTab === 'privacy' && user?.id && <LoginSessions key={user.id} />}
 
       {activeTab === 'notifications' && (
         <form onSubmit={handleSaveNotifications} className="space-y-6">
