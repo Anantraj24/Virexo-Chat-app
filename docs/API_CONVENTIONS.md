@@ -199,3 +199,9 @@ Continue older history with `cursor=pagination.nextCursor` and `cursorId=paginat
 ### Shared receipt visibility
 
 `PATCH /api/v1/users/privacy` accepts `readReceipts: "everyone"` or `"nobody"`. The private setting suppresses delivery and read events to other participants and returns null shared cursors in history, conversations, and sync. The account still retains its own delivery/read state and unread counts. This setting cannot retract timestamps a client already received. Public message payloads no longer include the internal `readBy` rows; clients should use the filtered cursors and public status.
+
+### Local private upload drafts (development and test only)
+
+When `PRIVATE_MEDIA_LOCAL_ENABLED=true` on a development or test API, `POST /api/v1/media/conversations/:conversationId/drafts` accepts a single multipart `file` from a current conversation member. The response contains metadata and an opaque draft ID, not bytes, a public URL or provider data. Up to three pending drafts per account are kept and they expire after 30 minutes.
+
+The owner can download an unexpired draft from `GET /api/v1/media/drafts/:draftId/content` while still a member. The draft can be discarded with `DELETE /api/v1/media/drafts/:draftId`. Draft content is served as an attachment without caching. The owner’s expired drafts are removed on their next successful upload; this is not a scheduled cleanup. These drafts are not yet published as chat attachments. Existing public Cloudinary files remain outside this draft flow.

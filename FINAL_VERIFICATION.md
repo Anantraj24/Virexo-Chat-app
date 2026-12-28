@@ -152,3 +152,9 @@
 
 - Passed 14 targeted API/error tests on disposable PostgreSQL, API build, and lint. A valid PNG reached the local test storage adapter; the API rejected a text file labeled PNG and an unrelated multipart field.
 - Byte checks are a coarse type signal, not full decoding or malware scanning. Cloudinary credentials were absent; no live upload, private download authorization, or attachment cleanup was verified.
+
+## Private upload drafts (local only)
+
+- Passed 17 PostgreSQL-backed API tests, including owner-only draft download, revocation on lost conversation membership, expiry, discard, concurrent quota and a disabled-by-default endpoint. Lint and Prisma generation passed.
+- The additive migration showed zero Prisma drift on a fresh database and on synthetic pre-existing schema/data. The legacy attachment retained its original URL, size, filename and message link.
+- Drafts are not sent chat attachments yet. No cloud provider, production data, production schema or live media delivery was used.

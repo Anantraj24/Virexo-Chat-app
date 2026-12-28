@@ -18,6 +18,7 @@ export const env = {
   JWT_ACCESS_SECRET: process.env.JWT_ACCESS_SECRET || 'development_access_token_secret_32chars_min',
   JWT_REFRESH_SECRET: process.env.JWT_REFRESH_SECRET || 'development_refresh_token_secret_32chars_min',
   EMAIL_PROVIDER: process.env.EMAIL_PROVIDER || 'console',
+  PRIVATE_MEDIA_LOCAL_ENABLED: process.env.PRIVATE_MEDIA_LOCAL_ENABLED === 'true',
   EMAIL_OTP_ENABLED: process.env.EMAIL_OTP_ENABLED === 'true',
   EMAIL_OTP_SECRET: process.env.EMAIL_OTP_SECRET || '',
   BREVO_API_KEY: process.env.BREVO_API_KEY || '',
