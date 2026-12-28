@@ -259,3 +259,8 @@
 
 - All 92 web tests, targeted lint and the production Vite build passed. A Chromium case used a real browser IndexedDB and disposable PostgreSQL to test cancel, failed logout, keep-and-sign-out and discard-and-sign-out. A second account’s queue remained intact. The discarded text had not been delivered to the server.
 - The discard option only affects this browser, after a successful explicit logout. An automatic session failure or failed logout does not clear queued messages.
+
+## Private video verification
+
+- The existing local Chromium private-attachment scenario passed again with a generated silent canvas WebM. It used disposable PostgreSQL and two real browser sessions. The sender staged and published the clip; the recipient decoded its 96-pixel video track, played it, closed the preview and downloaded identical bytes. Image and synthetic voice-note checks passed in the same browser scenario.
+- This is a test-only change. No external media, release artifact, real Cloudinary account, physical Android device or live deployment was used.

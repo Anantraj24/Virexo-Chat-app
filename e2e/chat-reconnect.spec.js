@@ -309,6 +309,53 @@ test('sends and downloads a private attachment with the local provider', async (
     await expect.poll(() => player.evaluate((element) => element.readyState)).toBeGreaterThanOrEqual(2);
     await recipientPage.getByRole('button', { name: `Close preview of ${voice.filename}` }).click();
     await expect(player).toHaveCount(0);
+
+    const silentVideo = Buffer.from(await senderPage.evaluate(async () => {
+      const canvas = document.createElement('canvas');
+      canvas.width = 96;
+      canvas.height = 64;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) throw new Error('The test requires a canvas renderer.');
+      const stream = canvas.captureStream(15);
+      const recorder = new MediaRecorder(stream, { mimeType: 'video/webm' });
+      const chunks = [];
+      recorder.ondataavailable = (event) => chunks.push(event.data);
+      const stopped = new Promise((resolve, reject) => {
+        recorder.onstop = resolve;
+        recorder.onerror = reject;
+      });
+      recorder.start();
+      try {
+        for (let frame = 0; frame < 12; frame += 1) {
+          ctx.fillStyle = frame % 2 === 0 ? '#285eef' : '#39a357';
+          ctx.fillRect(0, 0, 96, 64);
+          await new Promise((resolve) => setTimeout(resolve, 60));
+        }
+        recorder.stop();
+        await stopped;
+        return [...new Uint8Array(await new Blob(chunks, { type: 'video/webm' }).arrayBuffer())];
+      } finally {
+        stream.getTracks().forEach((track) => track.stop());
+      }
+    }));
+    const videoStage = senderPage.waitForResponse((response) => new URL(response.url()).pathname.endsWith(`/${id}/drafts`)
+      && response.request().method() === 'POST');
+    await senderPage.locator('input[type=file]').setInputFiles({ name: 'synthetic.webm', mimeType: 'video/webm', buffer: silentVideo });
+    const videoResponse = await videoStage;
+    expect(videoResponse.status()).toBe(201);
+    expect((await videoResponse.json()).data.draft).toMatchObject({ type: 'video', size: silentVideo.length });
+    await senderPage.getByRole('button', { name: 'Send message' }).click();
+    await recipientPage.getByRole('button', { name: 'Preview synthetic.webm' }).click();
+    const videoPreview = recipientPage.locator('video[aria-label="synthetic.webm"]');
+    await expect(videoPreview).toBeVisible();
+    await expect.poll(() => videoPreview.evaluate((element) => element.videoWidth)).toBe(96);
+    await videoPreview.evaluate((element) => element.play());
+    await expect.poll(() => videoPreview.evaluate((element) => element.currentTime)).toBeGreaterThan(0);
+    await recipientPage.getByRole('button', { name: 'Close preview of synthetic.webm' }).click();
+    await expect(videoPreview).toHaveCount(0);
+    const videoDownload = recipientPage.waitForEvent('download');
+    await recipientPage.getByRole('button', { name: 'Download synthetic.webm' }).click();
+    expect(await readFile(await (await videoDownload).path())).toEqual(silentVideo);
     expect(errors).toEqual([]);
   } finally {
     await Promise.all([first.close(), second.close()]);
