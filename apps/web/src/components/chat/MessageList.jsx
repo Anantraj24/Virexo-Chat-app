@@ -34,7 +34,7 @@ function formatReplyPreview(message, allMessages) {
 const MessageAttachment = memo(({ attachment }) => {
   if (!attachment) return null;
   if (attachment.draftId && !attachment.url) return <span className="text-xs">{attachment.filename || "Attachment"}</span>;
-  if (isPrivateAttachmentPath(attachment.url)) return <PrivateAttachmentDownload attachment={attachment} />;
+  if (isPrivateAttachmentPath(attachment.url)) return <PrivateAttachmentDownload attachment={attachment} allowPreview />;
 
   if (attachment.type === 'image') {
     return (

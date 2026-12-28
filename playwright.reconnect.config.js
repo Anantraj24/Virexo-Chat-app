@@ -8,7 +8,10 @@ export default defineConfig({
   expect: { timeout: 35_000 },
   use: {
     baseURL: 'http://127.0.0.1:4178',
-    launchOptions: { executablePath: process.env.VIREXO_CHROMIUM || undefined },
+    launchOptions: {
+      executablePath: process.env.VIREXO_CHROMIUM || undefined,
+      args: process.env.VITE_PRIVATE_MEDIA_LOCAL === 'true' ? ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] : [],
+    },
   },
   webServer: {
     command: 'node ../../node_modules/vite/bin/vite.js --host 127.0.0.1 --port 4178 --strictPort',

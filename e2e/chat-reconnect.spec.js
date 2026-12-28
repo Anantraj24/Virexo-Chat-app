@@ -241,6 +241,7 @@ test('sends and downloads a private attachment with the local provider', async (
   const first = await browser.newContext({ baseURL: 'http://127.0.0.1:4178' });
   const second = await browser.newContext({ baseURL: 'http://127.0.0.1:4178' });
   try {
+    await first.grantPermissions(['microphone']);
     const sender = await signUp(first, 'file_a');
     const recipient = await signUp(second, 'file_b');
     const direct = await first.request.post(`${api}/conversations/direct`, {
@@ -267,6 +268,12 @@ test('sends and downloads a private attachment with the local provider', async (
     expect((await draftResponse.json()).data.draft).not.toHaveProperty('url');
     await senderPage.getByRole('button', { name: 'Send message' }).click();
 
+    await recipientPage.getByRole('button', { name: 'Preview tiny.png' }).click();
+    const imagePreview = recipientPage.getByRole('img', { name: 'tiny.png' });
+    await expect(imagePreview).toBeVisible();
+    await expect.poll(() => imagePreview.evaluate((imageElement) => imageElement.naturalWidth)).toBe(1);
+    await recipientPage.getByRole('button', { name: 'Close preview of tiny.png' }).click();
+    await expect(imagePreview).toHaveCount(0);
     const button = recipientPage.getByRole('button', { name: 'Download tiny.png' });
     await expect(button).toBeVisible();
     const downloadPromise = recipientPage.waitForEvent('download');
@@ -274,6 +281,28 @@ test('sends and downloads a private attachment with the local provider', async (
     const download = await downloadPromise;
     expect(download.suggestedFilename()).toBe('tiny.png');
     expect(await readFile(await download.path())).toEqual(image);
+
+    await senderPage.getByTitle('Voice Note', { exact: true }).click();
+    await expect(senderPage.getByText('0:01', { exact: true })).toBeVisible();
+    const voiceStage = senderPage.waitForResponse((response) => new URL(response.url()).pathname.endsWith(`/${id}/drafts`)
+      && response.request().method() === 'POST');
+    await senderPage.getByTitle('Finish recording', { exact: true }).click();
+    const voiceResponse = await voiceStage;
+    expect(voiceResponse.status()).toBe(201);
+    const { data: { draft: voice } } = await voiceResponse.json();
+    expect(voice).toMatchObject({ type: 'audio' });
+    expect(voice.size).toBeGreaterThan(0);
+    await senderPage.getByRole('button', { name: 'Send message' }).click();
+    await recipientPage.getByRole('button', { name: `Preview ${voice.filename}` }).click();
+    const player = recipientPage.locator('audio');
+    await expect(player).toBeVisible();
+    await player.evaluate(async (element) => {
+      await element.play();
+      element.pause();
+    });
+    await expect.poll(() => player.evaluate((element) => element.readyState)).toBeGreaterThanOrEqual(2);
+    await recipientPage.getByRole('button', { name: `Close preview of ${voice.filename}` }).click();
+    await expect(player).toHaveCount(0);
     expect(errors).toEqual([]);
   } finally {
     await Promise.all([first.close(), second.close()]);

@@ -174,3 +174,8 @@
 
 - Passed 31 API tests on disposable PostgreSQL, plus API build and lint. Deleting a message removed its local private file bytes in the same transaction. A bounded prune retained linked attachments and active drafts while clearing synthetic expired and orphaned records. The local CLI dry-run completed without deleting anything.
 - No schema changes, production cleanup, scheduled retention, or Cloudinary deletion verification in this checkpoint.
+
+## Private browser previews and recorded voice note
+
+- Passed an opt-in two-browser Chromium test: decoded a private PNG preview, closed it, and downloaded identical bytes; recorded synthetic microphone audio with the browser, published its private draft, and opened and played it in the recipient’s chat. No user microphone, live provider, or external media asset was used.
+- Audio and image preview behavior was verified locally. Video controls are present but were not exercised with a video file. PDFs remain download-only. Cloudinary and production delivery remain unverified.
