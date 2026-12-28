@@ -91,3 +91,6 @@ With private media enabled, open Conversation details to browse photos, videos, 
 
 ### Private saved messages (Phase 04)
 Apply the additive saved-message migration in an isolated development database. Set `SAVED_MESSAGES_ENABLED=true` on the API and `VITE_SAVED_MESSAGES_ENABLED=true` on the web build. Use an existing message action menu to save and the conversation header bookmark button to view or remove entries. Saved items do not pin a message for anyone else. The list supports a stable cursor, and private access is checked again before returning every page.
+
+### Release regression safety
+`npm run verify:local` refuses a database target unless it is loopback PostgreSQL named `virexo_test`. The wrapper forces console email and disables inherited live Google, Cloudinary and Redis configuration, as well as the optional feature flags. It first tests those environment boundaries, then runs the local API/build/browser suites. Provider-specific suites use the separate disposable harness or an explicitly approved staging setup; never point the local verifier at staging or production.

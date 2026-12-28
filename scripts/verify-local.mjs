@@ -1,12 +1,15 @@
 import { spawnSync } from 'node:child_process';
 import process from 'node:process';
 import console from 'node:console';
-import { assertDisposableDatabase } from '../apps/api/src/__tests__/disposableDatabase.js';
+import { localVerificationEnv } from './verification-env.mjs';
 
-const env = { ...process.env, NODE_ENV: 'test', EMAIL_PROVIDER: 'console' };
-assertDisposableDatabase({ nodeEnv: env.NODE_ENV, databaseUrl: env.DATABASE_URL });
+const env = localVerificationEnv(process.env);
 const npmEntry = process.env.npm_execpath;
 if (!npmEntry) throw new Error('Run this verifier using npm run verify:local.');
+
+const guard = spawnSync(process.execPath, ['--test', 'scripts/verification-env.test.mjs'], { env, stdio: 'inherit' });
+if (guard.error) throw guard.error;
+if (guard.status !== 0) process.exit(guard.status ?? 1);
 
 for (const args of [
   ['run', 'build', '-w', 'apps/api'],

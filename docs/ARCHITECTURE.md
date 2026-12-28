@@ -1,135 +1,26 @@
-# Virexo Architecture & System Design
+# Virexo architecture
 
-## 1. System Overview & Monorepo Structure
+Virexo is an npm-workspaces monorepo. `apps/web` is a responsive React/Vite client, `apps/api` is an Express and Socket.IO server, and `packages/shared` holds wire schemas and event names. Prisma and PostgreSQL are the source of truth for accounts, conversations and messages. The default local flow uses a single API server. The optional Redis adapter is separate from the optional shared HTTP rate-limit store.
 
-Virexo is structured as a unified npm-workspaces monorepo designed for maximum maintainability, shared typing, and clean component isolation.
+## Identity and sessions
 
-```
-Virexo-Chat-app/
-├── apps/
-│   ├── web/               # React 19 + Vite + Tailwind CSS Frontend
-│   └── api/               # Node.js + Express + Socket.io Backend
-├── packages/
-│   └── shared/            # Shared TypeScript interfaces, schemas & constants
-└── docs/                  # Project specifications & build status tracking
-```
+Password sign-in gives the web client an in-memory access token and a path-scoped, HttpOnly refresh cookie. The production cookie is Secure and SameSite=None for the currently supported cross-origin setup; the local cookie uses SameSite=Lax. Allowed web origins are explicit through `CLIENT_URL`. Refresh token hashes are stored as session records, not in the user row. Rotation retains the original expiry; a reused token revokes its family. Authenticated session-management routes can revoke other sessions or all sessions. The socket server ties new connections to the session and enforces revocation.
 
----
+Two alternative methods are off by default. Email code uses a short-lived challenge and verified email delivery when enabled. Google verifies a provider token and a one-use browser-bound challenge; it does not match an existing Virexo account by email alone. Linking requires an authenticated session and the current Virexo password. Both methods use the existing session machinery. A provider failure does not make password sign-in succeed or bypass verification.
 
-## 2. High-Level Architecture Diagram
+## Messages, sync and offline data
 
-```mermaid
-flowchart TB
-    subgraph Client ["Client Layer (apps/web - Vercel)"]
-        UI["React 19 UI (Linear/Discord Theme)"]
-        State["Zustand Store (In-Memory Access Token)"]
-        Query["TanStack Query (REST Cache)"]
-        SocketClient["Socket.io Client (Real-time events)"]
-    end
+- Send writes a message and its audit record in PostgreSQL before the result is acknowledged. A client send key is scoped to the sender and conversation, so retry does not create a second message. `message:new` is a realtime notification, not the only source of history.
+- The web client reconciles events against scoped history, with stable timestamp/ID pagination and protection against late responses overwriting edits and deletions. Acknowledged send, delivery and read are separate states. Presence and receipt visibility are enforced by the server.
+- The IndexedDB text outbox is account-scoped and keeps the original send keys on replay. At sign-out the user can keep or discard that account's unsent text in this browser. Optional versioned drafts sync between devices and reject stale writes.
+- An optional anonymous cold-start shell caches only static app assets. An independently opt-in, bounded text cache can show recent saved text in an already authenticated session when a room request is temporarily unavailable. It holds no credentials or attachments, is scoped by account and room, expires after 12 hours, and is cleared on explicit sign-out or verified access denial. The browser's local encryption is not end-to-end encryption and does not protect against a compromised device or same-origin code.
 
-    subgraph Edge ["Security & Gateway Boundary"]
-        Helmet["Helmet HTTP Headers"]
-        Cors["Strict CORS Engine"]
-        RateLimit["Express Rate Limiters"]
-    end
+## Private attachments
 
-    subgraph Server ["Backend Layer (apps/api - Render Free Web Service)"]
-        Express["Express.js Server Engine"]
-        AuthMiddleware["JWT Auth Middleware"]
-        UploadHandler["Multer Memory Stream"]
-        SocketServer["Socket.io Server Engine"]
-    end
+The private upload route checks room membership, allowed bytes, file size, and sender ownership. The server creates an expiring, unpublished draft, claims it when the message is committed, and authorizes room access again at download. In development and test it can store the bytes in disposable PostgreSQL. The optional real Cloudinary integration proxies authorized delivery instead of exposing a permanent public URL. Old public URLs are not automatically made private.
 
-    subgraph External ["External Services (Free Tier)"]
-        PostgreSQL[("Neon PostgreSQL\n(Persistence & Indexes)")]
-        Cloudinary[("Cloudinary\n(Media Attachment CDN)")]
-        Brevo[("Brevo API\n(Transactional Email)")]
-    end
+The shared-files view pages only committed private attachments. It excludes abandoned drafts and deleted messages. Preview is limited to supported images, video and audio; supported PDFs download. Cancellation after server receipt can leave an unpublished draft for expiry cleanup, never a published attachment.
 
-    UI --> State
-    UI --> Query
-    UI --> SocketClient
+## Deployment and confidence
 
-    Query -- "HTTPS / REST JSON" --> Helmet
-    SocketClient -- "WSS / Socket Handshake" --> SocketServer
-
-    Helmet --> Cors --> RateLimit --> Express
-    Express --> AuthMiddleware
-    AuthMiddleware --> PostgreSQL
-    Express --> UploadHandler --> Cloudinary
-    Express --> Brevo
-    SocketServer -- "Verify Handshake Token" --> AuthMiddleware
-    SocketServer --> PostgreSQL
-```
-
----
-
-## 3. Authentication & Refresh Token Sequence Diagram
-
-```mermaid
-sequenceDiagram
-    autonumber
-    actor User as Client App (React)
-    participant AuthAPI as Express Auth Router
-    participant Cookie as Browser Cookie Jar
-    participant DB as PostgreSQL (Neon)
-    participant Socket as Socket.io Server
-
-    Note over User, DB: Initial Authentication Flow
-    User->>AuthAPI: POST /api/v1/auth/login {email, password}
-    AuthAPI->>DB: Validate User Credentials (bcrypt)
-    DB-->>AuthAPI: User Validated
-    AuthAPI->>DB: Generate Refresh Token Hash & Save to User Record
-    AuthAPI-->>Cookie: Set HttpOnly, Secure, SameSite=Strict Cookie (refreshToken)
-    AuthAPI-->>User: Return 200 OK + { accessToken } (Stored in React Memory)
-
-    Note over User, Socket: Real-Time Connection Setup
-    User->>Socket: Connect Handshake { auth: { token: accessToken } }
-    Socket->>Socket: Verify JWT Access Token
-    Socket-->>User: Socket Connected & Joined User Rooms
-
-    Note over User, DB: Silent Token Refresh Flow (Access Token Expired)
-    User->>AuthAPI: POST /api/v1/auth/refresh (Cookie automatically sent)
-    AuthAPI->>DB: Check Refresh Token Hash against DB Session Array
-    alt Token Valid & Active
-        AuthAPI->>DB: Rotate Refresh Token (Delete old hash, save new hash)
-        AuthAPI-->>Cookie: Update HttpOnly Cookie (new refreshToken)
-        AuthAPI-->>User: Return 200 OK + { accessToken: newAccessToken }
-        User->>Socket: Emit 'auth:reauthenticate' { token: newAccessToken }
-    else Token Reuse Detected (Compromised)
-        AuthAPI->>DB: Invalidate ALL Refresh Tokens for User Session Family
-        AuthAPI-->>Cookie: Clear Refresh Token Cookie
-        AuthAPI-->>User: Return 401 Unauthorized (Force Logout)
-    end
-```
-
----
-
-## 4. Separation of Responsibilities
-
-To maintain clean system boundaries and optimize server resources, Virexo strictly separates REST API operations from Socket.IO real-time event streaming:
-
-### 4.1 REST API Responsibilities (`/api/v1`)
-- **Authentication & Session**: User registration, login, logout, token refresh, password reset.
-- **Resource Management**: Channel creation, conversation metadata updates, user profile edits.
-- **Paginated Data Retrieval**: Fetching historical messages (`/conversations/:id/messages?before=...`), search queries, member rosters.
-- **Media Uploads**: Pre-flight validation, Multer memory buffer processing, Cloudinary streaming API dispatch.
-- **Administrative & Compliance**: Submitting abuse reports, processing user bans, channel moderation.
-
-### 4.2 Socket.IO Server Responsibilities
-- **Instant Message Broadcast**: Pushing newly committed messages to active conversation rooms (`message:created`).
-- **Transient State Notifications**: Broadcasting typing indicators (`typing:start`, `typing:stop`) without database persistence.
-- **Presence Tracking**: Managing socket join/leave heartbeats and broadcasting user status changes (`user:presence_changed`).
-- **Read Receipts**: Emitting real-time read acknowledgments (`message:read`) to conversation members.
-
----
-
-## 5. Free-Tier Architectural Adaptations
-
-1. **In-Memory Upload Streaming**: Render free instances lack persistent disk storage. Uploads process via `multer.memoryStorage()`, passing binary streams straight to Cloudinary.
-2. **Database Connection Pooling**: Prisma configures connection pooling to prevent exhausting Neon PostgreSQL's free-tier connection ceiling.
-3. **Graceful Socket Reconnections**: React Socket client utilizes exponential backoff reconnection strategies to handle automatic server restarts or cold spins on Render.
-
-## Virexo 2.0 workspace checkpoint
-
-The inbox is the primary authenticated navigation. At phone widths only the inbox or route-selected conversation is rendered visually, while the desktop shell keeps inbox and content side by side. Existing account, conversation, notification and message routes remain in use. Use semantic links for thread navigation and a native dialog for the detail sheet; the browser owns history and Escape behavior. Test fixture data lives only in the test suite.
+The current checkout is a partially verified implementation, not a production attestation. Use [TESTING_GUIDE.md](../TESTING_GUIDE.md) for setup, [FINAL_VERIFICATION.md](../FINAL_VERIFICATION.md) for evidence, and [MANUAL_TASKS.md](../MANUAL_TASKS.md) for provider staging. Do not assume that legacy hosting descriptions or local success imply a healthy live deploy.
