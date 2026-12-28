@@ -60,11 +60,23 @@ export function ChatLayout() {
           onGroupSettings={showGroupSettings && (() => showGroupSettings(chat.conversation))}
         />
 
-        <MessageList
+        {chat.cachedHistory ? (
+          <section className="space-y-3 overflow-auto px-4 py-3" aria-label="Saved recent text">
+            <p role="status">Showing recent saved text. Attachments and message actions are unavailable until this chat reconnects.</p>
+            <button type="button" className="min-h-11 underline" onClick={() => void chat.reloadConversation()}>Refresh conversation</button>
+            <ol className="space-y-2">{chat.cachedHistory.map((item) => (
+              <li key={item.id} className="break-words border-b pb-2">
+                <strong>{item.sender.displayName || item.sender.username || 'Member'}</strong>
+                <p>{item.isDeleted ? '[This message was deleted]' : item.content}</p>
+              </li>
+            ))}</ol>
+          </section>
+        ) : <MessageList
           messages={chat.messages}
           loading={chat.loading}
           loadingMore={chat.loadingMore}
           loadError={chat.loadError || chat.error}
+          onRetryLoad={chat.reloadConversation}
           pagination={chat.pagination}
           onLoadEarlier={chat.handleLoadEarlier}
           formatDateSeparator={chat.formatDateSeparator}
@@ -82,7 +94,7 @@ export function ChatLayout() {
           onReaction={chat.handleAddReaction}
           onForward={(msg) => chat.setForwardingMessage(msg)}
           onReport={(msg) => setReportTarget({ type: 'message', id: msg.id, name: 'this message' })}
-        />
+        />}
 
         <TypingIndicator typingUsers={chat.typingUsers} />
 

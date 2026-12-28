@@ -82,3 +82,6 @@ The sign-out browser case in `playwright.reconnect.config.js` uses two synthetic
 ### Default browser smoke
 
 `npm run test:e2e` runs registration, password sign-in, Settings and sign-out on local ports 5173 and 5000. Use the migrated disposable `virexo_test` database and an installed Chromium (or set `VIREXO_CHROMIUM` to a compatible local executable). The API is started by a guarded test fixture with provider networking disabled. Workspace, reconnect, Google-provider and full offline tests are not included in this default command; use their separate configs above.
+
+### Optional text history (Phase 05)
+Set `VITE_PRIVATE_TEXT_HISTORY=true` only for a pilot build on a secure browser origin. Set it at build time for a production bundle. Load a conversation online before simulating an outage. A signed-in tab can show up to 30 recent text entries in each of the 10 most recently cached rooms for 12 hours. A cold offline start still requires reconnecting to unlock the account. To verify, use the existing disposable local reconnect harness for the case matching `uses bounded saved text`. The storage-only cases run in the workspace Playwright suite.

@@ -10,6 +10,7 @@ import { Avatar } from '../components/ui/Avatar';
 import { LoginSessions } from '../components/settings/LoginSessions';
 import { SignOutQueueDialog } from '../components/settings/SignOutQueueDialog';
 import { clearAccountOutbox, countAccountOutbox } from '../lib/messageOutbox';
+import { clearAccountPrivateHistory } from '../lib/privateHistoryCache';
 import { GoogleSignIn } from '../components/auth/GoogleSignIn';
 import {
   updateProfileRequest,
@@ -51,6 +52,10 @@ export function SettingsPage() {
       if (useAuthStore.getState().user?.id === accountId) {
         clearAuth();
         navigate('/login', { replace: true });
+      }
+      if (import.meta.env.VITE_PRIVATE_TEXT_HISTORY === 'true') {
+        try { await clearAccountPrivateHistory(accountId); }
+        catch { addToast({ message: 'Signed out, but saved history could not be cleared from this browser.', type: 'error' }); }
       }
       if (discard) {
         try { await clearAccountOutbox(accountId, queuedThrough); }

@@ -5,6 +5,7 @@ import { useSocketStore } from '../store/useSocketStore';
 import { socketClientManager } from '../lib/socketClient';
 import { useTextOutbox } from './useTextOutbox';
 import { reconcileChatHistory } from '../lib/reconcileChatHistory';
+import { readPrivateTextHistory, revokePrivateTextHistory, savePrivateTextHistory } from '../lib/privateHistoryCache';
 import { SOCKET_EVENTS } from '@virexo/shared';
 import {
   getMessageHistoryRequest,
@@ -25,6 +26,18 @@ import { getConversationRequest } from '../api/conversationApi';
 const PAGE_SIZE = 50;
 const TYPING_TIMEOUT_MS = 2000;
 const SCROLL_THRESHOLD = 100;
+const historyCacheEnabled = import.meta.env.VITE_PRIVATE_TEXT_HISTORY === 'true';
+
+function historyScope(accountId, roomId) {
+  return {
+    accountId, roomId,
+    stillAuthorized: () => useAuthStore.getState().isAuthenticated && useAuthStore.getState().user?.id === accountId,
+  };
+}
+
+function invalidateHistory(accountId, roomId) {
+  if (historyCacheEnabled && accountId && roomId) void revokePrivateTextHistory({ accountId, roomId }).catch(() => {});
+}
 
 export function useChat(conversationId, jumpToMessageId = null, { online = true } = {}) {
   const { user: currentUser } = useAuthStore();
@@ -37,6 +50,8 @@ export function useChat(conversationId, jumpToMessageId = null, { online = true 
 
   const [conversation, setConversation] = useState(null);
   const [messages, setMessages] = useState([]);
+  const [cachedHistory, setCachedHistory] = useState(null);
+  const previousOnline = useRef(online);
   const onOutboxSent = useCallback((message) => {
     setMessages((previous) => previous.some((item) => item.id === message.id) ? previous : [...previous, message]);
   }, []);
@@ -121,7 +136,10 @@ export function useChat(conversationId, jumpToMessageId = null, { online = true 
     const cid = conversationId;
     const jid = jumpToMessageId;
     const account = accountIdRef.current;
+    const observedAt = Date.now();
+    const scope = historyScope(account, cid);
     const stillCurrent = () => conversationIdRef.current === cid && accountIdRef.current === account;
+    setCachedHistory(null);
     if (!cid) {
       setLoading(false);
       setConversation(null);
@@ -143,7 +161,9 @@ export function useChat(conversationId, jumpToMessageId = null, { online = true 
 
       if (!stillCurrent()) return;
       setConversation(convRes.data.conversation);
-      setMessages(historyRes.data.messages || []);
+      const rows = historyRes.data.messages || [];
+      setMessages(rows);
+      if (historyCacheEnabled && !jid) void savePrivateTextHistory({ ...scope, rows, observedAt }).catch(() => {});
       setPagination(historyRes.data.pagination || { hasNextPage: false, nextCursor: null });
       markReadRequest(cid).catch(() => {});
 
@@ -154,6 +174,20 @@ export function useChat(conversationId, jumpToMessageId = null, { online = true 
       }
     } catch (err) {
       if (!stillCurrent()) return;
+      if (err.status === 401 || err.status === 403 || err.status === 404) {
+        invalidateHistory(account, cid);
+        setMessages([]);
+        setConversation(null);
+      } else if (historyCacheEnabled && account && (err.code === 'NETWORK_ERROR' || err.status >= 500)) {
+        const rows = await readPrivateTextHistory(scope).catch(() => null);
+        if (!stillCurrent()) return;
+        if (rows?.length) {
+          setCachedHistory({ roomId: cid, accountId: account, rows });
+          setConversation(null);
+          setMessages([]);
+          return;
+        }
+      }
       setError(err.message || 'Failed to load conversation');
       addToast({ message: err.message || 'Failed to load conversation', type: 'error' });
     } finally {
@@ -164,6 +198,12 @@ export function useChat(conversationId, jumpToMessageId = null, { online = true 
   useEffect(() => {
     loadConversationData();
   }, [loadConversationData]);
+
+  useEffect(() => {
+    const reconnected = !previousOnline.current && online;
+    previousOnline.current = online;
+    if (historyCacheEnabled && reconnected && cachedHistory) void loadConversationData();
+  }, [cachedHistory, loadConversationData, online]);
 
   useLayoutEffect(() => {
     if (loading || messages.length === 0) return;
@@ -211,9 +251,13 @@ export function useChat(conversationId, jumpToMessageId = null, { online = true 
         const ack = await socket.timeout(5000).emitWithAck(SOCKET_EVENTS.JOIN_CONVERSATION, { conversationId: cid });
         if (!stillValid() || !ack?.success) return;
 
+        const observedAt = Date.now();
         const { data } = await getMessageHistoryRequest(cid, { limit: PAGE_SIZE });
         if (!stillValid()) return;
         const snapshot = data.messages || [];
+        if (historyCacheEnabled && changes.size === 0) {
+          void savePrivateTextHistory({ ...historyScope(account, cid), rows: snapshot, observedAt }).catch(() => {});
+        }
         setMessages((previous) => reconcileChatHistory(previous, snapshot, cid, changes));
         setPagination(data.pagination || { hasNextPage: false, nextCursor: null });
         setLoadError(null);
@@ -241,6 +285,8 @@ export function useChat(conversationId, jumpToMessageId = null, { online = true 
 
     const handleDeletedMessage = ({ messageId, conversationId: eventConvId }) => {
       if (eventConvId === cid) {
+        invalidateHistory(account, cid);
+        setCachedHistory(null);
         remember(messageId);
         setMessages((prev) =>
           prev.map((m) =>
@@ -270,6 +316,8 @@ export function useChat(conversationId, jumpToMessageId = null, { online = true 
 
     const handleMessageEdited = ({ messageId, conversationId: eventConvId, content, isEdited, editedAt }) => {
       if (eventConvId === cid) {
+        invalidateHistory(account, cid);
+        setCachedHistory(null);
         remember(messageId);
         setMessages((prev) =>
           prev.map((m) =>
@@ -581,6 +629,7 @@ export function useChat(conversationId, jumpToMessageId = null, { online = true 
   }, []);
 
   const submitEditMessage = useCallback(async (messageId, newContent) => {
+    const account = accountIdRef.current;
     const cid = conversationIdRef.current;
     if (!cid) return;
 
@@ -595,6 +644,7 @@ export function useChat(conversationId, jumpToMessageId = null, { online = true 
 
     try {
       await editMessageRequest(messageId, { content: newContent });
+      invalidateHistory(account, cid);
     } catch (err) {
       setMessages((prev) =>
         prev.map((m) =>
@@ -606,6 +656,7 @@ export function useChat(conversationId, jumpToMessageId = null, { online = true 
   }, [messages, addToast]);
 
   const handleDeleteMessage = useCallback(async (messageId) => {
+    const account = accountIdRef.current;
     const cid = conversationIdRef.current;
     if (!cid) return;
 
@@ -621,6 +672,7 @@ export function useChat(conversationId, jumpToMessageId = null, { online = true 
 
     try {
       await deleteMessageRequest(messageId);
+      invalidateHistory(account, cid);
     } catch (err) {
       setMessages((prev) =>
         prev.map((m) => (m.id === messageId ? previousMessage : m))
@@ -630,6 +682,7 @@ export function useChat(conversationId, jumpToMessageId = null, { online = true 
   }, [messages, addToast]);
 
   const handleDeleteForEveryone = useCallback(async (messageId) => {
+    const account = accountIdRef.current;
     const cid = conversationIdRef.current;
     if (!cid) return;
 
@@ -645,6 +698,7 @@ export function useChat(conversationId, jumpToMessageId = null, { online = true 
 
     try {
       await deleteMessageForEveryoneRequest(messageId);
+      invalidateHistory(account, cid);
       addToast({ message: 'Message deleted for everyone', type: 'info' });
     } catch (err) {
       setMessages((prev) =>
@@ -865,6 +919,8 @@ export function useChat(conversationId, jumpToMessageId = null, { online = true 
     loading,
     error,
     inputText,
+    cachedHistory: cachedHistory && cachedHistory.accountId === currentUser?.id && cachedHistory?.roomId === conversationId ? cachedHistory.rows : null,
+    reloadConversation: loadConversationData,
     confirmedDraftSend,
     sending,
     pagination,

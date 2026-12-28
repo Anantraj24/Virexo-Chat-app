@@ -6,3 +6,5 @@
 - Deployment: Firebase Hosting is documented as manual. Render auto-deploy is configured in source, but the public API health endpoint returned HTTP 404. No current production backend deployment is verified.
 - PostgreSQL: test migrations were run on disposable databases only. Existing installations require backup and schema comparison before an operator considers applying or marking migrations.
 - Android, calling, push notifications, and communities are outside the currently verified checkpoints.
+
+- An already signed-in offline tab cannot learn about remote room revocation or edits until it reconnects. The optional text-only cache has a 12-hour limit; the app discards the room after a verified denial and clears the current account cache on explicit successful sign-out. It does not shield against origin compromise or device access.

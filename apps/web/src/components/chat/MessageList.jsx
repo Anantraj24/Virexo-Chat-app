@@ -232,6 +232,7 @@ export function MessageList({
   loading,
   loadingMore,
   loadError,
+  onRetryLoad,
   pagination,
   onLoadEarlier,
   formatDateSeparator,
@@ -288,7 +289,7 @@ export function MessageList({
         <EmptyState
           title="Failed to load messages"
           description={loadError}
-          action={{ label: 'Retry', onClick: () => window.location.reload() }}
+          action={onRetryLoad && <button type="button" className="min-h-11 px-3 underline" onClick={onRetryLoad}>Retry</button>}
         />
       </div>
     );

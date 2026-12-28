@@ -430,3 +430,70 @@ test('captures a synthetic camera photo, retries a failed upload, and handles de
     await Promise.all([first.close(), second.close()]);
   }
 });
+
+test('uses bounded saved text on a transport failure and clears it on denied access or sign-out', async ({ browser }) => {
+  test.skip(process.env.VITE_PRIVATE_TEXT_HISTORY !== 'true', 'Requires the optional private text history cache.');
+  const baseURL = 'http://127.0.0.1:4178';
+  const reader = await browser.newContext({ baseURL });
+  const sender = await browser.newContext({ baseURL });
+  try {
+    const [a, b] = await Promise.all([signUp(reader, 'cache_read'), signUp(sender, 'cache_send')]);
+    const direct = await sender.request.post(`${api}/conversations/direct`, {
+      headers: b.headers, data: { recipientId: a.user.id },
+    });
+    expect(direct.status()).toBe(201);
+    const { data: { conversation: { id } } } = await direct.json();
+    const content = 'An ordinary synthetic message for the local history cache';
+    const delivered = await sender.request.post(`${api}/messages`, {
+      headers: b.headers, data: { conversationId: id, content, idempotencyKey: randomUUID() },
+    });
+    expect(delivered.status()).toBe(201);
+    const page = await reader.newPage();
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    page.on('console', (message) => {
+      if (message.type() === 'error' && message.text().includes('ErrorBoundary')) errors.push(message.text());
+    });
+
+    const readCache = () => page.evaluate(async ({ accountId, roomId }) => {
+      const { readPrivateTextHistory } = await import('/src/lib/privateHistoryCache.js');
+      return readPrivateTextHistory({ accountId, roomId, stillAuthorized: () => true });
+    }, { accountId: a.user.id, roomId: id });
+    await page.goto(`/dms/${id}`);
+    await expect(page.getByText(content, { exact: true })).toBeVisible();
+    await expect.poll(async () => (await readCache())?.[0]?.content).toBe(content);
+
+    let state = 'unavailable';
+    await page.route(`**/api/v1/conversations/${id}`, (route) => {
+      if (state === 'unavailable') return route.abort('internetdisconnected');
+      if (state === 'forbidden') return route.fulfill({ status: 403, json: { success: false, error: { code: 'NOT_A_MEMBER', message: 'Not a member' } } });
+      return route.continue();
+    });
+    const openThread = async () => {
+      await page.getByRole('link', { name: 'Virexo', exact: true }).click();
+      await page.getByRole('navigation', { name: 'Conversations' }).getByRole('link', { name: new RegExp(b.user.username) }).click();
+    };
+    await openThread();
+    const saved = page.getByRole('region', { name: 'Saved recent text' });
+    await expect(saved.getByText(content, { exact: true })).toBeVisible();
+    await expect(page.getByRole('textbox', { name: 'Message' })).toBeDisabled();
+    state = 'forbidden';
+    await saved.getByRole('button', { name: 'Refresh conversation' }).click();
+    await expect(saved).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Retry', exact: true })).toBeVisible();
+    await expect(page.getByText(content, { exact: true })).toHaveCount(0);
+    await expect.poll(readCache).toBeNull();
+
+    state = 'available';
+    await openThread();
+    await expect(page.getByText(content, { exact: true })).toBeVisible();
+    await expect.poll(async () => (await readCache())?.[0]?.content).toBe(content);
+    await page.getByRole('link', { name: 'Settings', exact: true }).click();
+    await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+    await expect(page).toHaveURL(/\/login$/);
+    await expect.poll(readCache).toBeNull();
+    expect(errors).toEqual([]);
+  } finally {
+    await Promise.all([reader.close(), sender.close()]);
+  }
+});

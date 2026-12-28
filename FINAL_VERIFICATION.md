@@ -293,3 +293,6 @@
 ## Fresh install and broad local regression
 
 A clean lockfile install (`npm ci --ignore-scripts`, 1,210 packages) and production build passed. The local full verifier passed lint, all migrations, and 222 API tests (one optional Redis-binary case skipped). The unconstrained web runner initially timed out one Google UI test on this machine; a two-worker run on the same clean install then passed all 92 tests and the web build, without changing assertions or timeouts.
+
+### Phase 05: bounded private text fallback
+The opt-in reconnection test uses Chromium, a disposable PostgreSQL database and the real local auth/socket server. It verifies text saved from a live authorized response, an injected transport failure, read-only recovery, removal on a simulated HTTP 403, a working error-state retry and clearing on sign-out. This is local verification, not evidence of production deployment.
