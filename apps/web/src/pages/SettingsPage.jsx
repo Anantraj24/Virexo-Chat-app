@@ -7,6 +7,7 @@ import { useToast } from '../components/ui/Toast';
 import { Input } from '../components/ui/Input';
 import { Button } from '../components/ui/Button';
 import { Avatar } from '../components/ui/Avatar';
+import { BrowserPush } from '../components/settings/BrowserPush';
 import { LoginSessions } from '../components/settings/LoginSessions';
 import { SignOutQueueDialog } from '../components/settings/SignOutQueueDialog';
 import { clearAccountOutbox, countAccountOutbox } from '../lib/messageOutbox';
@@ -603,6 +604,8 @@ export function SettingsPage() {
         </div>
       )}
 
+      {activeTab === 'notifications' && import.meta.env.VITE_WEB_PUSH_ENABLED === 'true' && user?.id && <BrowserPush key={user.id} accountId={user.id} />}
+
       {activeTab === 'notifications' && (
         <form onSubmit={handleSaveNotifications} className="space-y-6">
           <div className="p-5 rounded-2xl bg-zinc-900/60 border border-zinc-800/80 space-y-4">
@@ -634,9 +637,9 @@ export function SettingsPage() {
                 <div className="flex items-center space-x-3">
                   <Smartphone className="w-4 h-4 text-emerald-400" />
                   <div>
-                    <div className="text-xs font-semibold text-zinc-200">Desktop Push Notifications</div>
+                    <div className="text-xs font-semibold text-zinc-200">Popups while Virexo is open</div>
                     <div className="text-[11px] text-zinc-500 mt-0.5">
-                      Show system popups when new messages arrive.
+                      Show system popups for new activity while the app is open.
                     </div>
                   </div>
                 </div>

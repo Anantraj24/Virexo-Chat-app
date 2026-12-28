@@ -9,7 +9,7 @@ import { getIO } from '../socket/socketServer.js';
 import { deleteResource } from '../services/cloudinary.js';
 import { deleteMessageAttachments } from '../services/privateMediaCleanup.js';
 import { claimPrivateDrafts, isPrivateAttachment, privateMediaEnabled } from '../services/privateAttachmentService.js';
-import { queueDirectWake } from '../services/push/pushWakeQueue.js';
+import { queueDirectWake, queueDirectBrowserWake } from '../services/push/pushWakeQueue.js';
 import { triggerNotification } from './notificationController.js';
 
 const DELETE_FOR_EVERYONE_WINDOW_MS = 2 * 60 * 1000;
@@ -153,6 +153,9 @@ export async function createMessage(req, res, next) {
 
     if (isExisting) return res.status(200).json(createApiResponse(true, { message, isExisting }));
 
+    if (conversation.type === 'direct' && env.WEB_PUSH_REGISTRATION_ENABLED && env.WEB_PUSH_WAKE_QUEUE_ENABLED) {
+      void queueDirectBrowserWake(prisma, message).catch(() => {}); // Push never blocks a committed message.
+    }
     if (conversation.type === 'direct' && env.PUSH_DEVICE_REGISTRATION_ENABLED && env.PUSH_WAKE_QUEUE_ENABLED) {
       void queueDirectWake(prisma, message).catch(() => {}); // Push never blocks a committed message.
     }

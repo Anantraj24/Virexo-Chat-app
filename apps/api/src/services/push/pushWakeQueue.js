@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { isAccessSessionActive } from '../refreshSessionService.js';
-import { openRegistration } from './sealedRegistration.js';
+import { Prisma } from '@prisma/client';
+import { openRegistration, openWebSubscription } from './sealedRegistration.js';
 
 const minutes = (n) => n * 60_000;
 const leaseLength = minutes(2);
@@ -8,10 +9,28 @@ const maximumDelay = minutes(5);
 const staleDeviceAge = minutes(30 * 24 * 60);
 const maximumAttempts = 4;
 
-export async function queueDirectWake(db, message, now = new Date()) {
-  const eligible = await db.pushDevice.findMany({
+const android = {
+  device: 'pushDevice',
+  wake: 'pushWake',
+  deviceTable: Prisma.sql`"PushDevice"`,
+  wakeTable: Prisma.sql`"PushWake"`,
+  registrationHash: 'identifierHash',
+  decode: (device, key) => openRegistration(device.sealedIdentifier, device.userId, device.familyId, key),
+};
+const browser = {
+  device: 'webPushSubscription',
+  wake: 'webPushWake',
+  deviceTable: Prisma.sql`"WebPushSubscription"`,
+  wakeTable: Prisma.sql`"WebPushWake"`,
+  registrationHash: 'endpointHash',
+  decode: (device, key) => openWebSubscription(device.sealedSubscription, device.userId, device.familyId, key),
+};
+
+async function enqueue(channel, db, message, now = new Date()) {
+  const eligible = await db[channel.device].findMany({
     where: {
       userId: { not: message.senderId }, updatedAt: { gt: new Date(now.getTime() - staleDeviceAge) },
+      ...(channel === browser ? { OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] } : {}),
       user: { accountStatus: 'active', conversationMemberships: {
         some: { conversationId: message.conversationId, lastReadAt: { lt: message.createdAt }, conversation: { type: 'direct' } },
       } },
@@ -23,26 +42,26 @@ export async function queueDirectWake(db, message, now = new Date()) {
   for (const device of eligible) {
     if (!await isAccessSessionActive(device.userId, device.familyId)) continue;
     await db.$executeRaw`
-      INSERT INTO "PushWake" ("deviceId", "messageId", "messageAt", "retryAt", "expiresAt")
-      SELECT id, ${message.id}, ${message.createdAt}, ${now}, ${expiresAt} FROM "PushDevice" WHERE id = ${device.id}
+      INSERT INTO ${channel.wakeTable} ("deviceId", "messageId", "messageAt", "retryAt", "expiresAt")
+      SELECT id, ${message.id}, ${message.createdAt}, ${now}, ${expiresAt} FROM ${channel.deviceTable} WHERE id = ${device.id}
       ON CONFLICT ("deviceId") DO UPDATE SET "messageId" = EXCLUDED."messageId", "messageAt" = EXCLUDED."messageAt",
-        "retryAt" = EXCLUDED."retryAt", "expiresAt" = EXCLUDED."expiresAt", "revision" = "PushWake"."revision" + 1, "attempts" = 0
-      WHERE ("PushWake"."messageAt", "PushWake"."messageId") < (EXCLUDED."messageAt", EXCLUDED."messageId")
+        "retryAt" = EXCLUDED."retryAt", "expiresAt" = EXCLUDED."expiresAt", "revision" = ${channel.wakeTable}."revision" + 1, "attempts" = 0
+      WHERE (${channel.wakeTable}."messageAt", ${channel.wakeTable}."messageId") < (EXCLUDED."messageAt", EXCLUDED."messageId")
     `;
   }
 }
 
-async function claim(db, now, requestedLimit) {
+async function claim(channel, db, now, requestedLimit) {
   const limit = Number.isInteger(requestedLimit) ? Math.max(1, Math.min(10, requestedLimit)) : 10;
   return db.$transaction(async (tx) => {
     const ready = await tx.$queryRaw`
-      SELECT "deviceId", revision, attempts FROM "PushWake"
+      SELECT "deviceId", revision, attempts FROM ${channel.wakeTable}
       WHERE "expiresAt" > ${now} AND "retryAt" <= ${now}
       AND ("leasedUntil" IS NULL OR "leasedUntil" <= ${now})
       ORDER BY "retryAt", "deviceId" LIMIT ${limit} FOR UPDATE SKIP LOCKED
     `;
     const leaseToken = randomUUID();
-    await tx.pushWake.updateMany({
+    await tx[channel.wake].updateMany({
       where: { deviceId: { in: ready.map(({ deviceId }) => deviceId) } },
       data: { leaseToken, leasedUntil: new Date(now.getTime() + leaseLength) },
     });
@@ -50,9 +69,9 @@ async function claim(db, now, requestedLimit) {
   });
 }
 
-async function deliver(db, claimRow, transport, key, now) {
+async function deliver(channel, db, claimRow, transport, key, now) {
   const match = { deviceId: claimRow.deviceId, revision: claimRow.revision, leaseToken: claimRow.leaseToken };
-  const current = await db.pushWake.findFirst({
+  const current = await db[channel.wake].findFirst({
     where: { ...match, expiresAt: { gt: now } },
     include: {
       device: { include: { user: { select: { accountStatus: true } } } },
@@ -67,26 +86,27 @@ async function deliver(db, claimRow, transport, key, now) {
   });
   const eligible = !message.isDeleted && member && member.lastReadAt < message.createdAt &&
     device.updatedAt > new Date(now.getTime() - staleDeviceAge) && device.user.accountStatus === 'active' &&
+    (channel !== browser || !device.expiresAt || device.expiresAt > now) &&
     await isAccessSessionActive(device.userId, device.familyId);
   if (!eligible) {
-    await db.pushWake.deleteMany({ where: match });
+    await db[channel.wake].deleteMany({ where: match });
     return 'skipped';
   }
   let id;
-  try { id = openRegistration(device.sealedIdentifier, device.userId, device.familyId, key); }
+  try { id = channel.decode(device, key); }
   catch {
-    await db.pushWake.deleteMany({ where: match });
+    await db[channel.wake].deleteMany({ where: match });
     return 'invalid_registration';
   }
   let result;
   try { result = await transport.sendWake(id); } catch { result = { status: 'retryable' }; }
   if (result.status === 'unregistered') {
-    await db.pushDevice.deleteMany({
-      where: { id: device.id, familyId: device.familyId, identifierHash: device.identifierHash, updatedAt: device.updatedAt },
+    await db[channel.device].deleteMany({
+      where: { id: device.id, familyId: device.familyId, [channel.registrationHash]: device[channel.registrationHash], updatedAt: device.updatedAt },
     });
   }
   if (['retryable', 'credentials_unavailable'].includes(result.status) && claimRow.attempts + 1 < maximumAttempts) {
-    await db.pushWake.updateMany({
+    await db[channel.wake].updateMany({
       where: match,
       data: {
         attempts: { increment: 1 }, retryAt: new Date(now.getTime() + 5_000 * 2 ** claimRow.attempts),
@@ -94,28 +114,28 @@ async function deliver(db, claimRow, transport, key, now) {
       },
     });
   } else {
-    await db.pushWake.deleteMany({ where: match });
+    await db[channel.wake].deleteMany({ where: match });
   }
   return result.status;
 }
 
 /** Explicit worker pass: does not load credentials or contact a provider unless caller supplies a transport. */
-export async function drainPushWakes(db, { transport, key, now = () => new Date(), limit = 10 }) {
+async function drain(channel, db, { transport, key, now = () => new Date(), limit = 10 }) {
   const start = now();
-  const expired = await db.pushWake.findMany({
+  const expired = await db[channel.wake].findMany({
     where: { expiresAt: { lte: start } }, select: { deviceId: true }, take: 100,
   });
-  await db.pushWake.deleteMany({
+  await db[channel.wake].deleteMany({
     where: { deviceId: { in: expired.map(({ deviceId }) => deviceId) }, expiresAt: { lte: start } },
   });
-  const batch = await claim(db, start, limit);
+  const batch = await claim(channel, db, start, limit);
   const summary = {};
   for (const item of batch) {
     let status;
-    try { status = await deliver(db, item, transport, key, now()); }
+    try { status = await deliver(channel, db, item, transport, key, now()); }
     finally {
       // A new wake can supersede a worker while the provider request is in flight.
-      await db.pushWake.updateMany({
+      await db[channel.wake].updateMany({
         where: { deviceId: item.deviceId, leaseToken: item.leaseToken },
         data: { leaseToken: null, leasedUntil: null },
       });
@@ -124,3 +144,8 @@ export async function drainPushWakes(db, { transport, key, now = () => new Date(
   }
   return summary;
 }
+
+export const queueDirectWake = (...args) => enqueue(android, ...args);
+export const queueDirectBrowserWake = (...args) => enqueue(browser, ...args);
+export const drainPushWakes = (...args) => drain(android, ...args);
+export const drainBrowserWakes = (...args) => drain(browser, ...args);

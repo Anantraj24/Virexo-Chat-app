@@ -450,3 +450,9 @@ A signed-in user can create a private or public space. Private entries are absen
 - Verified 14 focused PostgreSQL tests across browser/Android registration and Android queue. Browser cases cover default-off gating, expired and unsupported subscriptions, public-key validation, opaque account/session-bound storage, concurrent account ownership, redacted reads and revocation on actual logout.
 - The browser seal cannot be opened as an Android installation even using the same test key. The additive migration matched Prisma, and pre-existing synthetic attachment bytes were preserved.
 - Registration does not request a browser permission, deliver a notification or activate a provider. Browser UI and delivery queue are a separate checkpoint.
+
+## Browser wake delivery and Settings
+
+- The opt-in browser dispatcher and its shared Android regression suite passed 17 focused PostgreSQL and provider-contract tests. Tests include actual committed message enqueue, duplicate-claim protection, excluded or expired browser registrations, and standards-compatible encrypted request generation without network delivery.
+- Seven worker/permission contracts and a real Chromium Settings journey passed with synthetic browser permission and subscription operations. The journey verified no permission request on load, explicit consent, distinct worker scope, enrollment through API/DB, registration after reload, and revocation. Early runs found a duplicate bell/tab locator, missing provider APIs in packaged Chromium and a duplicate Axios response unwrap. All were corrected; the original enrollment and revoke assertions passed.
+- The disabled dispatcher exited without sending. The enabled web bundle included its dedicated worker, and the new migration matched Prisma while preserving legacy test data. No VAPID provider, browser notification receipt, physical Android device or production deployment was exercised.

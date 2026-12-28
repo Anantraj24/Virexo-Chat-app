@@ -25,7 +25,8 @@
     "verify:local": "node scripts/verify-local.mjs",
     "verify:chat-products": "node scripts/verify-chat-products.mjs",
     "verify:calls": "node scripts/verify-calls.mjs",
-    "verify:android-transport": "node scripts/verify-android-transport.mjs"
+    "verify:android-transport": "node scripts/verify-android-transport.mjs",
+    "verify:browser-push": "node scripts/verify-browser-push.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^9.20.0",

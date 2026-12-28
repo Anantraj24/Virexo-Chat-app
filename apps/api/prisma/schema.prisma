@@ -231,6 +231,7 @@ model Message {
   @@index([isPinned, createdAt(sort: Desc)])
   savedBy SavedMessage[]
   pushWakes PushWake[]
+  webPushWakes WebPushWake[]
 }
 
 model PrivateUpload {
@@ -558,6 +559,26 @@ model WebPushSubscription {
   updatedAt DateTime @updatedAt
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
+  wake WebPushWake?
+
   @@unique([userId, familyId])
   @@index([updatedAt])
+}
+
+model WebPushWake {
+  deviceId String @id
+  messageId String
+  messageAt DateTime
+  revision Int @default(1)
+  attempts Int @default(0)
+  retryAt DateTime
+  expiresAt DateTime
+  leaseToken String?
+  leasedUntil DateTime?
+  device WebPushSubscription @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  message Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+
+  @@index([retryAt])
+  @@index([expiresAt])
+  @@index([messageId])
 }

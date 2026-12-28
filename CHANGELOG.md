@@ -56,3 +56,5 @@
 - Add a guarded Chromium CI lane for local private media, reconnect, private invitations, moderation, channel threads and polls.
 
 - Add an off-by-default browser notification subscription registry that isolates each login and clears it on session revocation.
+
+- Add opt-in, session-scoped background notifications for supported Chromium browsers. The worker sends only a generic wake for an eligible unread direct message; provider delivery requires staging configuration.

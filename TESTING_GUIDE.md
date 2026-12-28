@@ -147,3 +147,7 @@ The Android wake-queue checkpoint on main was `c1199277009626410c085958e85e3b24e
 After generating Prisma and migrating the disposable database as above, run `npm run verify:chat-products`. This launches a dedicated loopback API and Vite server, enables local test storage and the opt-in community features, and exercises reconnect, private attachment/media controls, invites, bans, threads, and polls in real Chromium. It refuses a non-disposable database and does not use Firebase, Cloudinary or production data.
 
 For release prerequisites use [manual tasks](MANUAL_TASKS.md), [known issues](KNOWN_ISSUES.md) and the [hosting runbook](docs/hosting-release.md). No APK or public release is produced by these commands. Do not apply migrations to production using this runbook.
+
+### Optional browser background notifications
+
+With the disposable PostgreSQL database already migrated and the Prisma client generated, run `npm run verify:browser-push`. The test creates a local account, confirms no prompt or registration on page load, grants simulated permission only after explicit consent, enrolls through the API, reloads, and revokes. It uses a real, separately scoped service worker with synthetic browser subscription and permission. No browser-provider message is sent. See [staging configuration](docs/push-staging.md#browser-wake-delivery-and-settings) for the manual provider check.

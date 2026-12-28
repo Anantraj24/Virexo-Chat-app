@@ -51,6 +51,10 @@ jobs:
         run: npm run verify:chat-products
         env:
           DATABASE_URL: postgresql://virexo:virexo-ci-test-only@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/virexo_test
+      - name: Exercise browser push opt-in with synthetic permission and subscription
+        run: npm run verify:browser-push
+        env:
+          DATABASE_URL: postgresql://virexo:virexo-ci-test-only@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/virexo_test
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
         with:
           distribution: temurin
