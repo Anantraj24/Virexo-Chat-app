@@ -33,3 +33,4 @@
 - Wire the opt-in browser private-file flow to chat upload and authenticated download controls.
 - Remove local private attachment bytes when messages are deleted and add a guarded cleanup command for expired drafts.
 - Add authenticated on-demand image and media previews for private attachments; preserve the download action.
+- Prepare an authenticated Cloudinary storage adapter for private attachments without changing the active storage provider.

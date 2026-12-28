@@ -179,3 +179,8 @@
 
 - Passed an opt-in two-browser Chromium test: decoded a private PNG preview, closed it, and downloaded identical bytes; recorded synthetic microphone audio with the browser, published its private draft, and opened and played it in the recipient’s chat. No user microphone, live provider, or external media asset was used.
 - Audio and image preview behavior was verified locally. Video controls are present but were not exercised with a video file. PDFs remain download-only. Cloudinary and production delivery remain unverified.
+
+## Private Cloudinary storage adapter
+
+- Three isolated adapter tests passed, plus repository lint and the API build. Tests used SDK and fetch doubles to check authenticated upload, bounded server-side delivery, deletion, and failure handling.
+- The adapter is not wired into routes. No Cloudinary credentials, provider network calls, production migrations, or deployment verification were involved.

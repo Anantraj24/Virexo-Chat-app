@@ -51,3 +51,9 @@ node apps/api/scripts/prune-private-media.mjs
 ```
 
 With a disposable `virexo_dev` or `virexo_test` database on loopback and the local feature flag enabled, pass `--apply` to remove that batch. Linked attachments and unexpired pending drafts are not included. This command refuses production or remote databases. It does not clean legacy Cloudinary files or run on a schedule.
+
+### Cloudinary provider preparation (not enabled)
+
+`apps/api/src/services/privateCloudStorage.js` prepares authenticated Cloudinary uploads, uses server-only download URLs expiring after one minute, and restricts cleanup to app-generated private object IDs. Downloads are accepted only from the expected Cloudinary API endpoint and are bounded by the stored byte size. See [Cloudinary’s media access documentation](https://cloudinary.com/documentation/control_access_to_media).
+
+The adapter has no route caller yet. Do not consider it a rollout or enable a provider. A follow-on must wire storage metadata and authenticated delivery, verify removal/retention on the intended account, and rehearse existing legacy assets separately. No existing public assets were modified.
