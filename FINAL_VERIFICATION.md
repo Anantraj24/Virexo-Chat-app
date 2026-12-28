@@ -24,3 +24,8 @@
 - This is a PostgreSQL check, not a Redis test. The live Render health and readiness endpoints returned 404 before this checkpoint was pushed. No live database was accessed.
 - At this checkpoint, repository lint, Prisma Client generation, production web build and 13 readiness/health/test-safety checks passed. The transaction regression passed in its own real PostgreSQL run. The web bundle-size warning remains.
 - The default API run passed 133/134 and timed out in one message-pinning test at Vitest's five-second limit. A separate run against fresh disposable PostgreSQL with `npm run test -w apps/api -- --testTimeout=30000 --hookTimeout=30000 --maxWorkers=1` passed all 134; no assertions changed. The web suite passed 70/70 with one worker and the same test/hook time budget. These are local results, not a GitHub Actions or production deployment check.
+
+## Server lifecycle checkpoint
+
+- Disposable loopback PostgreSQL was migrated, then the test launched the actual API, confirmed readiness, connected an authenticated WebSocket and sent SIGTERM. The process exited successfully with transport and database cleanup logged, without hitting the forced shutdown deadline.
+- Repository lint, Prisma generation and 14 targeted checks across lifecycle, socket, health and readiness passed. The web source was not changed. The full suites were last run at the previous checkpoint; Redis and the live Render deployment remain unverified.

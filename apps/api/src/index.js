@@ -1,4 +1,4 @@
-import http from 'http';
+import http from 'node:http';
 import app from './app.js';
 import { env } from './config/env.js';
 import { connectDB, disconnectDB } from './config/db.js';
@@ -6,60 +6,62 @@ import { logger } from './utils/logger.js';
 import { initSocketServer } from './socket/socketServer.js';
 
 let httpServer;
+let socketServer;
+let stopping = false;
 
 async function startServer() {
   try {
-    // Attempt DB connection in non-test mode
-    if (!env.isTest) {
-      try {
-        await connectDB();
-      } catch (dbErr) {
-        logger.warn(`[PostgreSQL] Initial connection attempt deferred: ${dbErr.message}`);
-      }
-    }
+    await connectDB();
+    if (stopping) return;
 
     httpServer = http.createServer(app);
-
-    // Initialize Socket.IO Server
-    initSocketServer(httpServer);
-
-    httpServer.listen(env.PORT, () => {
-      logger.info(`[Virexo API] Server running on port ${env.PORT} in ${env.NODE_ENV} mode`);
+    socketServer = initSocketServer(httpServer);
+    httpServer.on('error', () => {
+      logger.error('[Server] HTTP listener failed to start or stopped unexpectedly.');
+      void gracefulShutdown('SERVER_ERROR', 1);
     });
-  } catch (err) {
-    logger.error(`[Server Start Failure] ${err.message}`);
-    process.exit(1);
+    httpServer.listen(env.PORT, () => {
+      logger.info(`[Virexo API] Server running on port ${httpServer.address().port} in ${env.NODE_ENV} mode`);
+    });
+  } catch {
+    logger.error('[Server] Startup failed.');
+    await gracefulShutdown('START_FAILURE', 1);
   }
 }
 
-// Graceful Shutdown Lifecycle
-async function gracefulShutdown(signal) {
-  logger.info(`[Shutdown] ${signal} signal received. Closing server gracefully...`);
+async function gracefulShutdown(reason, exitCode = 0) {
+  if (stopping) return;
+  stopping = true;
+  logger.info(`[Shutdown] ${reason}: closing Socket.IO, HTTP and PostgreSQL.`);
 
-  if (httpServer) {
-    httpServer.close(async () => {
-      logger.info('[Shutdown] HTTP & Socket.IO server closed.');
-      await disconnectDB();
-      logger.info('[Shutdown] Cleanup complete. Exiting process.');
-      process.exit(0);
-    });
+  const deadline = setTimeout(() => {
+    logger.error('[Shutdown] Cleanup deadline exceeded.');
+    process.exit(1);
+  }, 10000);
 
-    // Force shutdown after 10 seconds
-    setTimeout(() => {
-      logger.error('[Shutdown] Forced shutdown after timeout.');
-      process.exit(1);
-    }, 10000);
-  } else {
+  try {
+    if (socketServer) {
+      // Socket.IO closes upgraded connections as well as its HTTP listener.
+      await socketServer.close();
+    } else if (httpServer?.listening) {
+      await new Promise((resolve, reject) => {
+        httpServer.close((error) => error ? reject(error) : resolve());
+      });
+    }
     await disconnectDB();
-    process.exit(0);
+    logger.info('[Shutdown] Transport and database closed.');
+  } catch {
+    logger.error('[Shutdown] Cleanup did not finish cleanly.');
+    exitCode = 1;
+  } finally {
+    clearTimeout(deadline);
+    process.exit(exitCode);
   }
 }
 
 if (!env.isTest) {
-  startServer();
-
-  process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
-  process.on('SIGINT', () => gracefulShutdown('SIGINT'));
+  process.on('SIGTERM', () => { void gracefulShutdown('SIGTERM'); });
+  process.on('SIGINT', () => { void gracefulShutdown('SIGINT'); });
 
   process.on('unhandledRejection', (reason) => {
     logger.error('[Unhandled Rejection]', { reason: reason?.message || reason });
@@ -67,8 +69,10 @@ if (!env.isTest) {
 
   process.on('uncaughtException', (err) => {
     logger.error('[Uncaught Exception]', { error: err.message, stack: err.stack });
-    gracefulShutdown('UNCAUGHT_EXCEPTION');
+    void gracefulShutdown('UNCAUGHT_EXCEPTION', 1);
   });
+
+  void startServer();
 }
 
 export { app, httpServer };
