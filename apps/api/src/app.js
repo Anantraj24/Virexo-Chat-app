@@ -80,8 +80,9 @@ app.get('/health', (req, res) => {
 });
 
 // Readiness Endpoint (/ready)
-app.get('/ready', (req, res) => {
-  const dbStatus = isDBConnected();
+app.get('/ready', async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const dbStatus = await isDBConnected();
   if (dbStatus) {
     return res.status(200).json(
       createApiResponse(true, {

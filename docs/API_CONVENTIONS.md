@@ -12,12 +12,9 @@ All API endpoints are prefixed with the current version namespace:
 ```json
 {
   "success": true,
-  "data": { ... },
-  "meta": {
-    "page": 1,
-    "limit": 30,
-    "hasMore": true
-  }
+  "data": {},
+  "error": null,
+  "timestamp": "2026-12-28T08:00:00.000Z"
 }
 ```
 
@@ -25,6 +22,7 @@ All API endpoints are prefixed with the current version namespace:
 ```json
 {
   "success": false,
+  "data": null,
   "error": {
     "code": "INVALID_INPUT",
     "message": "Validation failed for request parameters",
@@ -42,43 +40,53 @@ All API endpoints are prefixed with the current version namespace:
 
 | Endpoint Group | Window | Max Requests | Action on Exceed |
 | :--- | :--- | :--- | :--- |
-| `/auth/login`, `/auth/register` | 15 minutes | 5 requests | HTTP 429 Too Many Requests |
-| `/upload` | 15 minutes | 10 requests | HTTP 429 Too Many Requests |
-| `/reports` | 1 hour | 5 requests | HTTP 429 Too Many Requests |
-| Global API Standard | 1 minute | 100 requests | HTTP 429 Too Many Requests |
+| `/auth/login`, `/auth/signup` | 15 minutes | 10 requests | HTTP 429 Too Many Requests |
+| Message creation and media upload | 15 minutes | 10 requests (shared auth limiter) | HTTP 429 |
+| `/search/*` | 1 minute | 30 requests | HTTP 429 |
+| General API limiter | 5 minutes | 300 requests | HTTP 429 |
+
+The figures above are production defaults. Limiters are process-local; do not scale replicas as though these counters are shared.
 
 ---
 
 ## 2. REST Endpoint Inventory
 
 ### 2.1 Authentication (`/auth`)
-- `POST /auth/register` - Register a new user account.
+- `POST /auth/signup` - Register a new user account.
 - `POST /auth/login` - Authenticate user, issue access token & HttpOnly refresh cookie.
 - `POST /auth/refresh` - Rotate refresh token & issue new in-memory access token.
 - `POST /auth/logout` - Clear refresh cookie & revoke active refresh token hash.
 - `GET /auth/me` - Fetch authenticated user profile data.
 
 ### 2.2 Users & Profiles (`/users`)
-- `GET /users/me` - Get current user profile.
-- `PATCH /users/me` - Update profile bio, status, or display settings.
-- `POST /users/avatar` - Upload new user avatar (multipart form).
+- `GET /users/profile` - Get current user profile.
+- `PATCH /users/profile` - Update profile bio, status, or display settings.
+- `PATCH /users/privacy` and `PATCH /users/notifications` - Update preference groups.
 - `GET /users/search?q=query` - Search users by username (Rate-limited: 30/min).
 
 ### 2.3 Conversations & Channels (`/conversations`)
 - `GET /conversations` - List conversations for current user.
-- `POST /conversations` - Create a new DM or Group Channel.
+- `POST /conversations/direct` and `POST /conversations/group` - Create or open a DM, or create a group.
 - `GET /conversations/:id` - Fetch conversation details & member list.
 - `POST /conversations/:id/members` - Add member to channel (Admin only).
 - `DELETE /conversations/:id/members/:userId` - Remove/kick member (Admin only).
 
-### 2.4 Messages (`/conversations/:id/messages`)
-- `GET /conversations/:id/messages?before=<msgId>&limit=30` - Fetch paginated message history.
-- `POST /conversations/:id/messages` - Send a message via REST (Fallback if Socket is offline).
-- `PATCH /messages/:id` - Edit message content.
-- `DELETE /messages/:id` - Delete message (Soft deletion).
+### 2.4 Messages
+- `GET /messages/conversation/:conversationId?cursor=<ISO timestamp>&limit=50` - Read history for a conversation you belong to. Limits are 1–100. Use `data.pagination.nextCursor` and `hasNextPage`.
+- `POST /messages` - Persist a message. Omit optional ID fields when absent rather than sending null.
+- `PUT /messages/:id` - Edit text. Only the message author can edit.
+- `DELETE /messages/:id` and `DELETE /messages/:id/everyone` - Separate deletion actions.
 
-### 2.5 Media Uploads (`/upload`)
-- `POST /upload` - Upload image/document attachment to Cloudinary (Multipart stream, max 5MB).
+Example body for a plain send:
+
+```json
+{"conversationId":"synthetic-conversation","content":"Hello","idempotencyKey":"synthetic-client-message-01"}
+```
+
+A new message returns HTTP 201 with `data.message`. That status acknowledges persistence, not that the recipient saw it. An identical retry may return HTTP 200 and `data.isExisting`; the current global key and timestamp-only pagination are not a final offline sync contract.
+
+### 2.5 Media uploads
+- `POST /media/upload` - Upload the multipart field `file` with bearer authentication. Private object access, validated media formats and cleanup remain separate work.
 
 ---
 

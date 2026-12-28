@@ -16,3 +16,11 @@
 - Cleanup guard and health suite: 11 passed. Socket suite with corrected connection waiting and cleanup: 6 passed. Auth suite in isolation with a 30-second integration budget: 15 passed, no assertions changed.
 - Full API run with the default five-second per-test budget: 127 passed, 4 failed across auth and user tests; timeouts and a resulting missing-cookie fixture failure. A controlled full rerun with a 30-second integration budget is separate from the default run.
 - Compose template and one-command launcher are supplied for local use. Docker/Redis runtime and a full run of the launcher have not been verified. The launcher's refusal to use an unspecified target was verified. No schema or settings changed in production.
+
+## PostgreSQL readiness and rollback checkpoint
+
+- Started the API with disposable loopback PostgreSQL and the baseline migration. Before interruption `/ready` returned 200. After stopping PostgreSQL it returned 503 while `/health` stayed 200. Restarting PostgreSQL restored 200 readiness without restarting the API.
+- A real transaction regression inserted a synthetic conversation and membership, forced an abort, then verified that both writes rolled back and the existing test user remained.
+- This is a PostgreSQL check, not a Redis test. The live Render health and readiness endpoints returned 404 before this checkpoint was pushed. No live database was accessed.
+- At this checkpoint, repository lint, Prisma Client generation, production web build and 13 readiness/health/test-safety checks passed. The transaction regression passed in its own real PostgreSQL run. The web bundle-size warning remains.
+- The default API run passed 133/134 and timed out in one message-pinning test at Vitest's five-second limit. A separate run against fresh disposable PostgreSQL with `npm run test -w apps/api -- --testTimeout=30000 --hookTimeout=30000 --maxWorkers=1` passed all 134; no assertions changed. The web suite passed 70/70 with one worker and the same test/hook time budget. These are local results, not a GitHub Actions or production deployment check.

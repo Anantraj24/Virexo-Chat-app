@@ -7,3 +7,4 @@
 
 - Add an initial PostgreSQL migration snapshot and restrict destructive test cleanup to an explicitly disposable loopback database.
 - Tighten test socket lifecycle to avoid missing already-fired connection events and releasing a test process with clients still connected.
+- Make API readiness reflect the real PostgreSQL connection rather than reporting ready during a database outage. Keep the process liveness check independent.

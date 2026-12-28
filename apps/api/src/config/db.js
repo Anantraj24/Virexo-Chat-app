@@ -20,12 +20,24 @@ export const disconnectDB = async () => {
   console.log('[PostgreSQL] Disconnected cleanly');
 };
 
+// Coalesce simultaneous probes so a stalled pool does not queue a query for every caller.
+let databaseProbe;
+
 export const isDBConnected = async () => {
+  if (!databaseProbe) {
+    databaseProbe = prisma.$queryRaw`SELECT 1`.then(
+      () => true,
+      () => false
+    ).finally(() => { databaseProbe = undefined; });
+  }
+
+  let timeout;
   try {
-    // Simple query to verify connection
-    await prisma.$queryRaw`SELECT 1`;
-    return true;
-  } catch {
-    return false;
+    return await Promise.race([
+      databaseProbe,
+      new Promise((resolve) => { timeout = setTimeout(resolve, 2000, false); }),
+    ]);
+  } finally {
+    clearTimeout(timeout);
   }
 };

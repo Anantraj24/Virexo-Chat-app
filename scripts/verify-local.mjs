@@ -1,4 +1,6 @@
 import { spawnSync } from 'node:child_process';
+import process from 'node:process';
+import console from 'node:console';
 import { assertDisposableDatabase } from '../apps/api/src/__tests__/disposableDatabase.js';
 
 const env = { ...process.env, NODE_ENV: 'test', EMAIL_PROVIDER: 'console' };

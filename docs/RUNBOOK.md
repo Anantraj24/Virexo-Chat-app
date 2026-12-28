@@ -1,6 +1,6 @@
 # Virexo local runbook
 
-Start with TESTING_GUIDE.md. Keep live databases and provider credentials out of the local environment. Ports: web 5173, API 5000. API liveness: GET /health; readiness: GET /ready. Check readiness before testing login or messages.
+Start with TESTING_GUIDE.md. Keep live databases and provider credentials out of the local environment. Ports: web 5173, API 5000. API liveness: GET /health; readiness: GET /ready. Check readiness before testing login or messages. A live HTTP process can report `/health` 200 while PostgreSQL is down. `/ready` probes PostgreSQL (about two seconds maximum for the response), returns 503 during an outage, and is not cached. A stalled query is shared across concurrent probes rather than queued repeatedly.
 
 ## Database baseline
 
