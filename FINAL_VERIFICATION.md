@@ -316,3 +316,6 @@ Using the corrected configuration, the production Vite build passed, the workspa
 
 ### Phase 06: upload bounds and progress
 The private-draft API rejected a mismatched image MIME and a file larger than 10 MiB without persisting either draft. Eleven private-upload, attachment and gallery API tests passed against disposable PostgreSQL. The upload progress component now uses an indeterminate native progress indicator when the byte total is unavailable. Two unit checks, targeted lint, a Vite build, and Chromium's camera-denial/retry and late-response cancellation journeys passed. This is not verification against live Cloudinary.
+
+### Phase 07: account-bound group invitation API
+The additive migration matches the Prisma schema and the existing private-upload upgrade fixture survived unchanged. Fourteen API tests passed on disposable PostgreSQL. These cover owner/admin issuance, non-manager denial, recipient binding, private group isolation, rotation, expiry, revocation, former admin denial and concurrent single-use acceptance. The recipient joins as a member and can see the same group history as a directly added member. The API flag is off by default; this is not a browser, real notification or production verification.

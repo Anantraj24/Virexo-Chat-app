@@ -19,6 +19,7 @@ export const env = {
   JWT_REFRESH_SECRET: process.env.JWT_REFRESH_SECRET || 'development_refresh_token_secret_32chars_min',
   EMAIL_PROVIDER: process.env.EMAIL_PROVIDER || 'console',
   SAVED_MESSAGES_ENABLED: process.env.SAVED_MESSAGES_ENABLED === 'true',
+  GROUP_INVITES_ENABLED: process.env.GROUP_INVITES_ENABLED === 'true',
   DRAFT_SYNC_ENABLED: process.env.DRAFT_SYNC_ENABLED === 'true',
   PRIVATE_MEDIA_CLOUD_ENABLED: process.env.PRIVATE_MEDIA_CLOUD_ENABLED === 'true',
   PRIVATE_MEDIA_LOCAL_ENABLED: process.env.PRIVATE_MEDIA_LOCAL_ENABLED === 'true',

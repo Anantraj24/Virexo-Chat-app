@@ -1,4 +1,6 @@
 import express from 'express';
+import { acceptGroupInvite, issueGroupInvite, requireGroupInvites, revokeGroupInvite } from '../controllers/groupInviteController.js';
+import { authLimiter } from '../middleware/rateLimiter.js';
 import { listConversationMedia } from '../controllers/conversationMediaController.js';
 import { getDraft, putDraft, requireDraftSync } from '../controllers/conversationDraftController.js';
 import {
@@ -34,6 +36,10 @@ router.use(authenticate);
 // Direct & Group creation
 router.post('/direct', createDirectRules, createOrGetDirect);
 router.post('/group', createGroupRules, createGroup);
+
+router.post('/invitations/accept', requireGroupInvites, authLimiter, acceptGroupInvite);
+router.post('/:id/invitations', requireGroupInvites, authLimiter, issueGroupInvite);
+router.delete('/:id/invitations/:inviteId', requireGroupInvites, authLimiter, revokeGroupInvite);
 
 // List conversations with cursor pagination
 router.get('/', listConversationsRules, listConversations);

@@ -23,6 +23,7 @@ const localOnly = {
   CLOUDINARY_API_SECRET: '',
   REDIS_URL: '',
   SOCKET_REDIS_URL: '',
+  GROUP_INVITES_ENABLED: 'false',
   DRAFT_SYNC_ENABLED: 'false',
   VITE_DRAFT_SYNC_ENABLED: 'false',
   SAVED_MESSAGES_ENABLED: 'false',

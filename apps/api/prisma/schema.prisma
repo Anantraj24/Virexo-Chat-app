@@ -7,6 +7,8 @@ datasource db {
 }
 
 model User {
+  issuedGroupInvites GroupInvite[] @relation("GroupInviteIssuer")
+  receivedGroupInvites GroupInvite[] @relation("GroupInviteRecipient")
   id                       String    @id @default(cuid())
   username                 String    @unique
   displayName              String    @default("")
@@ -64,6 +66,7 @@ model RefreshToken {
 }
 
 model Conversation {
+  groupInvites GroupInvite[]
   id            String   @id @default(cuid())
   type          String
   name          String   @default("")
@@ -81,6 +84,25 @@ model Conversation {
 
   @@index([type, isPrivate])
   privateUploads PrivateUpload[]
+}
+
+model GroupInvite {
+  id             String    @id @default(cuid())
+  conversationId String
+  inviterId      String
+  recipientId    String
+  codeHash       String    @unique
+  expiresAt      DateTime
+  acceptedAt     DateTime?
+  revokedAt      DateTime?
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  inviter User @relation("GroupInviteIssuer", fields: [inviterId], references: [id], onDelete: Cascade)
+  recipient User @relation("GroupInviteRecipient", fields: [recipientId], references: [id], onDelete: Cascade)
+
+  @@unique([conversationId, recipientId])
+  @@index([recipientId])
+  @@index([inviterId])
 }
 
 model ConversationMember {
