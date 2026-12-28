@@ -235,10 +235,9 @@ export function MessageComposer({
               
               {att.uploading && (
                 <div className="absolute inset-0 bg-black/60 flex flex-col items-center justify-center">
-                  <div className="text-[10px] text-white font-medium">{att.progress}%</div>
-                  <div className="w-3/4 h-1 bg-zinc-700 rounded-full mt-1 overflow-hidden">
-                    <div className="h-full bg-blue-500 transition-all duration-300" style={{ width: `${att.progress}%` }} />
-                  </div>
+                  <span className="text-[9px] text-white">{att.progress == null ? 'Uploading' : `${att.progress}%`}</span>
+                  <progress className="w-3/4 h-1 mt-1 accent-blue-500"
+                    aria-label={`Uploading ${att.file.name}`} value={att.progress ?? undefined} max={100} />
                 </div>
               )}
 

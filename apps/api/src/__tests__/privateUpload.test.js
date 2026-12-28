@@ -59,6 +59,21 @@ describe('Local private upload drafts', () => {
     expect(await prisma.privateUpload.count()).toBe(0);
   });
 
+  it('rejects mislabeled and oversized files without storing a private draft', async () => {
+    const { sender, room } = await fixture();
+    const path = `${root}/conversations/${room.id}/drafts`;
+    const mislabeled = await as(sender, 'post', path)
+      .attach('file', Buffer.from('plain text'), { filename: 'sample.png', contentType: 'image/png' }).expect(400);
+    expect(mislabeled.body.error.code).toBe('MEDIA_CONTENT_MISMATCH');
+
+    const oversized = Buffer.alloc(10 * 1024 * 1024 + 1);
+    PNG.copy(oversized);
+    const rejected = await as(sender, 'post', path)
+      .attach('file', oversized, { filename: 'large.png', contentType: 'image/png' }).expect(413);
+    expect(rejected.body.error.code).toBe('FILE_TOO_LARGE');
+    expect(await prisma.privateUpload.count()).toBe(0);
+  });
+
   it('expires old drafts and keeps the per-account storage bound under concurrent uploads', async () => {
     const { sender, room } = await fixture();
     const first = await upload(sender, room.id).expect(201);

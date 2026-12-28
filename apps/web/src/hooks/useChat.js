@@ -3,6 +3,7 @@ import { useAuthStore } from '../store/useAuthStore';
 import { useToast } from '../components/ui/Toast';
 import { useSocketStore } from '../store/useSocketStore';
 import { socketClientManager } from '../lib/socketClient';
+import { uploadPercentage } from '../lib/uploadProgress.js';
 import { useTextOutbox } from './useTextOutbox';
 import { reconcileChatHistory } from '../lib/reconcileChatHistory';
 import { readPrivateTextHistory, revokePrivateTextHistory, savePrivateTextHistory } from '../lib/privateHistoryCache';
@@ -508,7 +509,7 @@ export function useChat(conversationId, jumpToMessageId = null, { online = true 
       clientId,
       conversationId: room,
       file,
-      progress: 0,
+      progress: null,
       uploading: true,
       error: null,
       attachment: null,
@@ -518,7 +519,7 @@ export function useChat(conversationId, jumpToMessageId = null, { online = true 
 
     try {
       const data = await uploadMediaRequest(file, (progressEvent) => {
-        const percentCompleted = Math.round((progressEvent.loaded * 100) / progressEvent.total);
+        const percentCompleted = uploadPercentage(progressEvent);
         setPendingAttachments((prev) =>
           prev.map((a) => (a.clientId === clientId ? { ...a, progress: percentCompleted } : a))
         );
