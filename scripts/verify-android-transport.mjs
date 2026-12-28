@@ -3,7 +3,7 @@ import http from 'node:http';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import process from 'node:process';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, URL } from 'node:url';
 import { localVerificationEnv } from './verification-env.mjs';
 
 Object.assign(process.env, localVerificationEnv(process.env));
@@ -20,11 +20,11 @@ try {
   await once(server, 'listening');
   const origin = `http://127.0.0.1:${server.address().port}`;
   const post = async (path, payload, accessToken) => {
-    const response = await fetch(`${origin}/api/v1${path}`, {
+    const response = await globalThis.fetch(`${origin}/api/v1${path}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}) },
       body: JSON.stringify(payload),
-      signal: AbortSignal.timeout(15_000),
+      signal: globalThis.AbortSignal.timeout(15_000),
     });
     if (!response.ok) throw new Error(`Synthetic API setup failed (${response.status} at ${path}).`);
     return (await response.json()).data;
