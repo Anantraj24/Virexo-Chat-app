@@ -43,3 +43,9 @@
 - A member removed through one API could not rejoin from the other and received no subsequent conversation message in the test. Suspended accounts are now rejected during the Socket.IO handshake, and the prior regression no longer treats a successful connection as a pass.
 - Presence updates are disabled when using distributed fanout; tested real-time delivery is not durable, exactly-once, or a production capacity result. No hosting or production credentials changed.
 - Lint, Prisma generation and all 18 targeted tests passed in the final run, with real disposable PostgreSQL and Redis. The full web and API suites were last run at earlier checkpoints.
+
+## Shared V1 socket contract checkpoint
+
+- The server accepts the existing web payload shapes and legacy room ID strings for join and leave. Contract fixture tests cover bounded IDs, optional delivery IDs and explicit validation errors.
+- Real Socket.IO tests verified invalid events do not interrupt a valid session, typing does not emit before joining, and leaving clears the typing indicator. PostgreSQL confirmed an explicit delivery receipt cannot move the cursor for a nonexistent message or a message belonging to another conversation.
+- Lint, Prisma generation, the production web build and 35 targeted tests passed locally, including the two-node Redis recovery test. No Android client was run, and no production settings changed.

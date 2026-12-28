@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "room": [
+    { "event": "conversation:join", "payload": { "conversationId": "chat_01" }, "conversationId": "chat_01" },
+    { "event": "conversation:leave", "payload": "chat_01", "conversationId": "chat_01" },
+    { "event": "typing:start", "payload": { "conversationId": "chat_01" }, "conversationId": "chat_01" },
+    { "event": "typing:stop", "payload": { "conversationId": "chat_01" }, "conversationId": "chat_01" },
+    { "event": "message:read", "payload": { "conversationId": "chat_01" }, "conversationId": "chat_01" }
+  ],
+  "invalidRoom": [
+    { "event": "conversation:join", "payload": null },
+    { "event": "typing:stop", "payload": "chat_01" },
+    { "event": "message:read", "payload": { "conversationId": "" } }
+  ],
+  "delivery": [
+    { "payload": { "conversationId": "chat_01", "messageId": "msg_02" }, "expected": { "conversationId": "chat_01", "messageId": "msg_02" } },
+    { "payload": { "conversationId": "chat_01" }, "expected": { "conversationId": "chat_01" } },
+    { "payload": { "conversationId": "chat_01", "messageId": null }, "expected": null }
+  ],
+  "acknowledgements": {
+    "joined": { "success": true, "conversationId": "chat_01" },
+    "left": { "success": true },
+    "noMembership": { "success": false, "code": "NOT_A_MEMBER", "error": "Not a member of conversation" },
+    "invalidRoom": { "success": false, "code": "INVALID_PAYLOAD", "error": "Valid conversation ID required" },
+    "joinUnavailable": { "success": false, "code": "CHAT_UNAVAILABLE", "error": "Could not join conversation" }
+  }
+}

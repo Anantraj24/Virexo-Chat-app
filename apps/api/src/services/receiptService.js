@@ -16,8 +16,12 @@ export async function markDelivered(conversationId, userId, messageId) {
 
     let targetDate = new Date();
     if (messageId) {
-      const msg = await prisma.message.findUnique({ where: { id: messageId } });
-      if (msg) targetDate = msg.createdAt;
+      const msg = await prisma.message.findFirst({
+        where: { id: messageId, conversationId, isDeleted: false },
+        select: { createdAt: true },
+      });
+      if (!msg) return null;
+      targetDate = msg.createdAt;
     }
 
     // Idempotent check: set lastDeliveredAt to max date
@@ -158,6 +162,6 @@ export async function syncReceiptsForUser(userId) {
 
     return syncData;
   } catch {
-    return {};
+    return null;
   }
 }

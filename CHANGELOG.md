@@ -11,3 +11,4 @@
 - Close upgraded Socket.IO connections during deployment shutdown before disconnecting PostgreSQL.
 - Support an optional shared Redis rate-limit store and fail closed when it is unavailable.
 - Add optional Socket.IO delivery between API instances with Redis, transport recovery, and suspended-account rejection at socket sign-in.
+- Validate incoming chat events and scope explicit delivery receipts to their conversation. Share V1 socket fixtures with future clients.

@@ -140,3 +140,12 @@ Virexo uses **Cursor-Based Pagination** anchored to the `id` of messages (cuid s
   });
   ```
 - **Rationale**: Prevents missing or duplicate messages when new real-time messages are inserted into the conversation while the user scrolls historical logs.
+
+## V1 socket input boundaries
+
+Reusable examples: [socket-v1.examples.json](../packages/shared/contracts/socket-v1.examples.json). The file is plain JSON so non-JavaScript client tests can load the same examples. The wire event names and successful acknowledgement shapes are unchanged. Optional rejection codes are additive.
+
+- `conversation:join` and `conversation:leave` accept `{ "conversationId": "chat_01" }` or the legacy bare ID string. The server verifies membership before joining. An unauthorized or unknown room returns one `NOT_A_MEMBER` acknowledgement and is not joined.
+- Typing and read events accept objects with a string `conversationId`. Typing is accepted only in joined rooms; its timer is cleaned up when leaving or disconnecting. A malformed typing or receipt event is ignored without mutating chat state.
+- `message:delivered` also accepts an optional string `messageId`. If present, it must identify an existing, nondeleted message in that conversation. Omitting it retains the legacy conversation-level receipt.
+- IDs contain 1–128 ASCII letters, digits, underscores or hyphens. `sync:receipts` retains an acknowledgement-only request: a read failure now reports `CHAT_UNAVAILABLE` instead of returning fabricated empty history. These versioned examples cover incoming realtime events only; Android and broader REST contracts are not implied.

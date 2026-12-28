@@ -52,6 +52,33 @@ describe('Delivery & Read State Integration Tests (Phase 11)', () => {
     expect(member2.lastDeliveredAt).toBeDefined();
   });
 
+  it('uses only an existing message from the same conversation for a delivery receipt', async () => {
+    const sender = await createTestUser('receipt_sender', 'receipt_sender@example.test');
+    const recipient = await createTestUser('receipt_recipient', 'receipt_recipient@example.test');
+    const chat = await prisma.conversation.create({ data: {
+      type: 'group',
+      members: { create: [{ userId: sender.id }, { userId: recipient.id }] },
+    } });
+    const secondChat = await prisma.conversation.create({ data: {
+      type: 'group',
+      members: { create: [{ userId: sender.id }] },
+    } });
+    const memberKey = { userId_conversationId: { userId: recipient.id, conversationId: chat.id } };
+    const before = await prisma.conversationMember.findUnique({ where: memberKey });
+    const secondMessage = await prisma.message.create({ data: {
+      conversationId: secondChat.id, senderId: sender.id, content: 'Second conversation',
+    } });
+    expect(await markDelivered(chat.id, recipient.id, secondMessage.id)).toBeNull();
+    expect(await markDelivered(chat.id, recipient.id, 'not_a_stored_message')).toBeNull();
+    expect((await prisma.conversationMember.findUnique({ where: memberKey })).lastDeliveredAt)
+      .toEqual(before.lastDeliveredAt);
+
+    const actual = await prisma.message.create({ data: {
+      conversationId: chat.id, senderId: sender.id, content: 'First conversation',
+    } });
+    expect(await markDelivered(chat.id, recipient.id, actual.id)).toEqual(actual.createdAt);
+  });
+
   it('should update lastReadAt and calculate zero unreadCount when user marks conversation read', async () => {
     const user1 = await createTestUser('sender_user', 'sender_p@example.com', 'everyone');
     const user2 = await createTestUser('private_user', 'private@example.com', 'nobody');

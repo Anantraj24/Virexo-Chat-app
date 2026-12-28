@@ -1,14 +1,21 @@
-import { SOCKET_EVENTS } from '@virexo/shared';
+import { SOCKET_EVENTS, parseConversationId, parseDeliveryPayload } from '@virexo/shared';
 import prisma from '../config/prisma.js';
 import { env } from '../config/env.js';
 import { presenceManager } from './presenceManager.js';
 import { markDelivered, markRead, syncReceiptsForUser } from '../services/receiptService.js';
 
-const typingTimers = new Map();
+function sendAck(ack, result) {
+  if (typeof ack === 'function') ack(result);
+}
+
+function invalidRoom(ack) {
+  sendAck(ack, { success: false, code: 'INVALID_PAYLOAD', error: 'Valid conversation ID required' });
+}
 
 export function setupSocketHandlers(io, socket) {
   const userId = socket.userId;
   const user = socket.user;
+  const typingTimers = new Map();
 
   socket.join(`user:${userId}`);
 
@@ -24,103 +31,97 @@ export function setupSocketHandlers(io, socket) {
   }
 
   socket.on(SOCKET_EVENTS.JOIN_CONVERSATION, async (data, ack) => {
+    const conversationId = parseConversationId(data, { allowLegacyString: true });
+    if (!conversationId) return invalidRoom(ack);
     try {
-      const conversationId = typeof data === 'string' ? data : data?.conversationId;
-      if (!conversationId) {
-        if (typeof ack === 'function') ack({ success: false, error: 'Conversation ID required' });
-        return;
-      }
-
-      const conversation = await prisma.conversation.findUnique({
-        where: { id: conversationId },
-        include: { members: true }
+      const member = await prisma.conversationMember.findUnique({
+        where: { userId_conversationId: { userId, conversationId } },
+        select: { role: true },
       });
-      
-      if (!conversation) {
-        if (typeof ack === 'function') ack({ success: false, error: 'Conversation not found' });
-        return;
+      if (!member) {
+        return sendAck(ack, { success: false, code: 'NOT_A_MEMBER', error: 'Not a member of conversation' });
       }
-
-      const isMember = conversation.members.some((m) => m.userId === userId);
-      if (!isMember) {
-        if (typeof ack === 'function') ack({ success: false, error: 'Not a member of conversation' });
-        return;
-      }
-
-      socket.join(`conversation:${conversationId}`);
-      if (typeof ack === 'function') ack({ success: true, conversationId });
-    } catch (err) {
-      if (typeof ack === 'function') ack({ success: false, error: err.message });
+      if (!socket.connected) return;
+      await socket.join(`conversation:${conversationId}`);
+      sendAck(ack, { success: true, conversationId });
+    } catch {
+      sendAck(ack, { success: false, code: 'CHAT_UNAVAILABLE', error: 'Could not join conversation' });
     }
   });
 
-  socket.on(SOCKET_EVENTS.LEAVE_CONVERSATION, (data, ack) => {
-    const conversationId = typeof data === 'string' ? data : data?.conversationId;
-    if (conversationId) {
-      socket.leave(`conversation:${conversationId}`);
+  function typingUpdate(conversationId, isTyping) {
+    const room = `conversation:${conversationId}`;
+    if (!socket.rooms.has(room)) return;
+    socket.to(room).emit(SOCKET_EVENTS.TYPING_INDICATOR, {
+      conversationId,
+      userId,
+      username: user.displayName || user.username,
+      isTyping,
+    });
+  }
+
+  function stopTyping(conversationId) {
+    const timer = typingTimers.get(conversationId);
+    if (!timer) return;
+    clearTimeout(timer);
+    typingTimers.delete(conversationId);
+    typingUpdate(conversationId, false);
+  }
+
+  socket.on(SOCKET_EVENTS.LEAVE_CONVERSATION, async (data, ack) => {
+    const conversationId = parseConversationId(data, { allowLegacyString: true });
+    if (!conversationId) return invalidRoom(ack);
+    stopTyping(conversationId);
+    try {
+      await socket.leave(`conversation:${conversationId}`);
+      sendAck(ack, { success: true });
+    } catch {
+      sendAck(ack, { success: false, code: 'CHAT_UNAVAILABLE', error: 'Could not leave conversation' });
     }
-    if (typeof ack === 'function') ack({ success: true });
   });
 
-  socket.on(SOCKET_EVENTS.MESSAGE_DELIVERED, async ({ conversationId, messageId }) => {
-    if (!conversationId) return;
-    await markDelivered(conversationId, userId, messageId);
+  socket.on(SOCKET_EVENTS.MESSAGE_DELIVERED, async (data) => {
+    const ids = parseDeliveryPayload(data);
+    if (ids) await markDelivered(ids.conversationId, userId, ids.messageId);
   });
 
-  socket.on(SOCKET_EVENTS.MESSAGE_READ, async ({ conversationId }) => {
-    if (!conversationId) return;
-    await markRead(conversationId, userId);
+  socket.on(SOCKET_EVENTS.MESSAGE_READ, async (data) => {
+    const conversationId = parseConversationId(data);
+    if (conversationId) await markRead(conversationId, userId);
   });
 
   socket.on(SOCKET_EVENTS.RECEIPTS_SYNC, async (ack) => {
+    if (typeof ack !== 'function') return;
     const syncData = await syncReceiptsForUser(userId);
-    if (typeof ack === 'function') ack({ success: true, syncData });
+    if (syncData === null) {
+      return sendAck(ack, { success: false, code: 'CHAT_UNAVAILABLE', error: 'Could not sync receipts' });
+    }
+    sendAck(ack, { success: true, syncData });
   });
 
-  socket.on(SOCKET_EVENTS.TYPING_START, ({ conversationId }) => {
-    if (!conversationId) return;
+  socket.on(SOCKET_EVENTS.TYPING_START, (data) => {
+    const conversationId = parseConversationId(data);
+    if (!conversationId || !socket.rooms.has(`conversation:${conversationId}`)) return;
 
-    const timerKey = `${conversationId}:${userId}`;
-
-    if (typingTimers.has(timerKey)) {
-      clearTimeout(typingTimers.get(timerKey));
+    const existing = typingTimers.get(conversationId);
+    if (existing) {
+      existing.refresh();
+      return;
     }
 
-    socket.to(`conversation:${conversationId}`).emit(SOCKET_EVENTS.TYPING_INDICATOR, {
-      conversationId,
-      userId,
-      username: user.displayName || user.username,
-      isTyping: true,
-    });
-
-    const timer = setTimeout(() => {
-      typingTimers.delete(timerKey);
-      socket.to(`conversation:${conversationId}`).emit(SOCKET_EVENTS.TYPING_INDICATOR, {
-        conversationId,
-        userId,
-        username: user.displayName || user.username,
-        isTyping: false,
-      });
-    }, 5000);
-
-    typingTimers.set(timerKey, timer);
+    typingUpdate(conversationId, true);
+    const timer = setTimeout(() => stopTyping(conversationId), 5000);
+    timer.unref();
+    typingTimers.set(conversationId, timer);
   });
 
-  socket.on(SOCKET_EVENTS.TYPING_STOP, ({ conversationId }) => {
-    if (!conversationId) return;
+  socket.on(SOCKET_EVENTS.TYPING_STOP, (data) => {
+    const conversationId = parseConversationId(data);
+    if (conversationId) stopTyping(conversationId);
+  });
 
-    const timerKey = `${conversationId}:${userId}`;
-    if (typingTimers.has(timerKey)) {
-      clearTimeout(typingTimers.get(timerKey));
-      typingTimers.delete(timerKey);
-    }
-
-    socket.to(`conversation:${conversationId}`).emit(SOCKET_EVENTS.TYPING_INDICATOR, {
-      conversationId,
-      userId,
-      username: user.displayName || user.username,
-      isTyping: false,
-    });
+  socket.on('disconnecting', () => {
+    for (const conversationId of typingTimers.keys()) stopTyping(conversationId);
   });
 
   socket.on(SOCKET_EVENTS.DISCONNECT, () => {

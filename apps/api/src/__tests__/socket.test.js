@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from 'vitest';
-import http from 'http';
+import http from 'node:http';
+import { setTimeout as wait } from 'node:timers/promises';
 import { io as ClientIO } from 'socket.io-client';
 import app from '../app.js';
 import { setupTestDB, teardownTestDB, cleanCollections, prisma } from './testSetup.js';
@@ -134,6 +135,47 @@ describe('Socket.IO Real-Time Foundation Integration Tests', () => {
     client1.disconnect();
     client2.disconnect();
   }, 15000);
+
+  it('keeps the transport usable after an invalid event and requires joining before typing', async () => {
+    const alice = await createTestUser('boundary_a', 'boundary_a@example.test');
+    const bob = await createTestUser('boundary_b', 'boundary_b@example.test');
+    const conversation = await prisma.conversation.create({
+      data: {
+        type: 'group',
+        name: 'Contract test',
+        members: { create: [{ userId: alice.user.id, role: 'owner' }, { userId: bob.user.id, role: 'member' }] },
+      },
+    });
+    const sender = createSocketClient(alice.token);
+    const viewer = createSocketClient(bob.token);
+    await Promise.all([waitConnected(sender), waitConnected(viewer)]);
+    const conversationId = conversation.id;
+    const received = [];
+    viewer.on(SOCKET_EVENTS.TYPING_INDICATOR, (event) => received.push(event.isTyping));
+
+    expect(await sender.timeout(2000).emitWithAck(SOCKET_EVENTS.JOIN_CONVERSATION, null))
+      .toMatchObject({ success: false, code: 'INVALID_PAYLOAD' });
+    expect(await viewer.timeout(2000).emitWithAck(SOCKET_EVENTS.JOIN_CONVERSATION, { conversationId }))
+      .toMatchObject({ success: true });
+
+    sender.emit(SOCKET_EVENTS.MESSAGE_READ, null);
+    sender.emit(SOCKET_EVENTS.MESSAGE_DELIVERED, null);
+    sender.emit(SOCKET_EVENTS.TYPING_START, null);
+    sender.emit(SOCKET_EVENTS.TYPING_START, { conversationId });
+    await wait(150);
+    expect(received).toEqual([]);
+
+    expect(await sender.timeout(2000).emitWithAck(SOCKET_EVENTS.JOIN_CONVERSATION, conversationId))
+      .toMatchObject({ success: true, conversationId });
+    sender.emit(SOCKET_EVENTS.TYPING_START, { conversationId });
+    await wait(150);
+    expect(received).toEqual([true]);
+
+    expect(await sender.timeout(2000).emitWithAck(SOCKET_EVENTS.LEAVE_CONVERSATION, { conversationId }))
+      .toMatchObject({ success: true });
+    await wait(150);
+    expect(received).toEqual([true, false]);
+  });
 
   it('should broadcast typing indicator and handle auto-stop', async () => {
     const user1 = await createTestUser('typer_1', 't1@example.com');
