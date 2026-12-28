@@ -29,3 +29,6 @@ export function getPrivateAttachmentRequest(path, signal) {
   if (!isPrivateAttachmentPath(path)) throw new Error('Invalid private attachment.');
   return apiClient.get(path, { responseType: 'blob', signal });
 }
+
+export const getConversationMediaRequest = (roomId, params, signal) =>
+  apiClient.get(`/api/v1/conversations/${encodeURIComponent(roomId)}/media`, { params, signal });

@@ -296,3 +296,6 @@ A clean lockfile install (`npm ci --ignore-scripts`, 1,210 packages) and product
 
 ### Phase 05: bounded private text fallback
 The opt-in reconnection test uses Chromium, a disposable PostgreSQL database and the real local auth/socket server. It verifies text saved from a live authorized response, an injected transport failure, read-only recovery, removal on a simulated HTTP 403, a working error-state retry and clearing on sign-out. This is local verification, not evidence of production deployment.
+
+### Phase 06: cross-history shared files
+Local API cases cover stable pagination, private-only results, drafts, lost membership, deleted messages and input validation. A 390px touch-enabled Chromium context verified category filters, preview, byte-identical download and Escape dismissal against real disposable PostgreSQL and a generated synthetic PNG. This is not physical-device or live-provider verification.

@@ -497,3 +497,48 @@ test('uses bounded saved text on a transport failure and clears it on denied acc
     await Promise.all([reader.close(), sender.close()]);
   }
 });
+
+test('browses and downloads private shared photos in the mobile details panel', async ({ browser }) => {
+  test.skip(process.env.VITE_PRIVATE_MEDIA_LOCAL !== 'true', 'Requires the optional private-media service.');
+  const baseURL = 'http://127.0.0.1:4178';
+  const sender = await browser.newContext({ baseURL });
+  const reader = await browser.newContext({ baseURL, viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  try {
+    const a = await signUp(sender, 'gallery_a');
+    const b = await signUp(reader, 'gallery_b');
+    const direct = await sender.request.post(`${api}/conversations/direct`, {
+      headers: a.headers, data: { recipientId: b.user.id },
+    });
+    expect(direct.status()).toBe(201);
+    const { data: { conversation: { id } } } = await direct.json();
+    const photo = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64');
+    const upload = await sender.request.post(`${api}/media/conversations/${id}/drafts`, {
+      headers: a.headers, multipart: { file: { name: 'gallery.png', mimeType: 'image/png', buffer: photo } },
+    });
+    expect(upload.status()).toBe(201);
+    const { data: { draft } } = await upload.json();
+    const sent = await sender.request.post(`${api}/messages`, {
+      headers: a.headers, data: { conversationId: id, idempotencyKey: randomUUID(), attachments: [{ draftId: draft.id }] },
+    });
+    expect(sent.status()).toBe(201);
+    const page = await reader.newPage();
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    await page.goto(`/dms/${id}`);
+    await page.getByRole('button', { name: 'Conversation details' }).click();
+    const panel = page.getByRole('dialog', { name: 'Conversation details' });
+    await panel.getByLabel('File type').selectOption('document');
+    await expect(panel.getByText('No shared private files match this filter.')).toBeVisible();
+    await panel.getByLabel('File type').selectOption('image');
+    await panel.getByRole('button', { name: 'Preview gallery.png' }).click();
+    await expect(panel.getByRole('img', { name: 'gallery.png' })).toBeVisible();
+    const downloaded = page.waitForEvent('download');
+    await panel.getByRole('button', { name: 'Download gallery.png' }).click();
+    expect(await readFile(await (await downloaded).path())).toEqual(photo);
+    await page.keyboard.press('Escape');
+    await expect(panel).toHaveCount(0);
+    expect(errors).toEqual([]);
+  } finally {
+    await Promise.all([sender.close(), reader.close()]);
+  }
+});

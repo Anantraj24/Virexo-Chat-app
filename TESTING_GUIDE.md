@@ -85,3 +85,6 @@ The sign-out browser case in `playwright.reconnect.config.js` uses two synthetic
 
 ### Optional text history (Phase 05)
 Set `VITE_PRIVATE_TEXT_HISTORY=true` only for a pilot build on a secure browser origin. Set it at build time for a production bundle. Load a conversation online before simulating an outage. A signed-in tab can show up to 30 recent text entries in each of the 10 most recently cached rooms for 12 hours. A cold offline start still requires reconnecting to unlock the account. To verify, use the existing disposable local reconnect harness for the case matching `uses bounded saved text`. The storage-only cases run in the workspace Playwright suite.
+
+### Shared private media gallery (Phase 06)
+With private media enabled, open Conversation details to browse photos, videos, audio or documents from conversation history, not only from loaded messages. The gallery returns private message attachments, not unfinished drafts or legacy public links. Preview and download both use the membership-checked private content endpoint. Run the shared-photos browser case in the disposable reconnect harness and `conversationMedia.test.js` in the API test workspace.
