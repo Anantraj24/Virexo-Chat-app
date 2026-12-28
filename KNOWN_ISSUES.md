@@ -1,7 +1,7 @@
 # Known issues
 
 - Authentication: password sessions and opt-in email-code login were exercised locally. Google link and login code is gated off by default and passed local provider-double checks. Real Google consent and login, unlinking, and live email delivery are not verified.
-- Offline messaging: an already-open chat can queue text and replay it from the signed-in inbox after reconnect or a persistent browser profile restart. Optional manual draft synchronization is available in local tests. An optional static shell loads offline without chat history; automatic draft saving and logout cleanup remain open.
+- Offline messaging: an already-open chat can queue text and replay it from the signed-in inbox after reconnect or a persistent browser profile restart. Optional manual draft synchronization is available in local tests. An optional static shell loads offline without chat history; automatic draft saving and offline chat history remain open. Other devices’ local queues are not erased by server session revocation.
 - Private media: local private file and voice-note behavior was verified over the API and in Chromium. Cloudinary routes remain off by default; live media formats, storage cleanup, legacy public asset retention, and native mobile behavior are not verified.
 - Deployment: Firebase Hosting is documented as manual. Render auto-deploy is configured in source, but the public API health endpoint returned HTTP 404. No current production backend deployment is verified.
 - PostgreSQL: test migrations were run on disposable databases only. Existing installations require backup and schema comparison before an operator considers applying or marking migrations.

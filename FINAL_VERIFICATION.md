@@ -254,3 +254,8 @@
 - All 92 web tests, targeted lint and production builds with the option on and off passed. The off build emitted no service worker. The opt-in build applies a two-mebibyte static asset limit.
 - One real persistent Chromium test loaded a production preview while signed in, closed the browser, reopened the same profile offline, and loaded a locked Settings URL without showing protected controls. Cache inspection found only the anonymous index and static build assets. On reconnect it revalidated the session against the local API and restored Settings.
 - No cached API results, tokens or private history are used by this worker. This is not a test of a live deployment or physical device.
+
+## Explicit sign-out and the local outbox
+
+- All 92 web tests, targeted lint and the production Vite build passed. A Chromium case used a real browser IndexedDB and disposable PostgreSQL to test cancel, failed logout, keep-and-sign-out and discard-and-sign-out. A second account’s queue remained intact. The discarded text had not been delivered to the server.
+- The discard option only affects this browser, after a successful explicit logout. An automatic session failure or failed logout does not clear queued messages.

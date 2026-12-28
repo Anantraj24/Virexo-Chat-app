@@ -20,7 +20,11 @@ Use a separate local database for manual testing (not the disposable database th
 
 The workspace layout browser suite controls API responses in Playwright only; these fixtures are not shipped in the client and do not prove server, realtime or sync behavior. API or end-to-end results must be logged separately. There is no built Android APK or approved beta.
 
-Latest verified web checkpoint: `67e88118d4d866bb0103b338cd4507f8edfa804e`. See DEVELOPMENT_PROGRESS.md for newer work. API cleanup requires NODE_ENV=test plus a loopback connection URL ending in /virexo_test, with no URL options.
+Verified baseline for the cold-offline web shell: `8419591b776ef87d7917ce6910c0618478b024eb`. See [development progress](DEVELOPMENT_PROGRESS.md) and [verification results](FINAL_VERIFICATION.md) for newer checkpoints.
+
+- **Local browser and database:** message recovery, private drafts, offline shell, and account-scoped queue choices use a loopback API and disposable PostgreSQL.
+- **Simulated provider:** Google browser sign-in and cloud storage integration use provider doubles. They do not establish real provider operation.
+- **Production:** no current deployment or backend health is verified. Do not use production URLs or credentials for the checks below. API cleanup requires NODE_ENV=test plus a loopback connection URL ending in /virexo_test, with no URL options.
 
 ## Browser reconnect check (isolated database)
 
@@ -70,3 +74,7 @@ In another terminal, run `VIREXO_GOOGLE_BROWSER_FIXTURE=true npx --no-install pl
 ### Cold offline shell
 
 Build with `VITE_ANONYMOUS_OFFLINE_SHELL=true VITE_API_URL=http://127.0.0.1:5589 npm run build -w apps/web` and run the local API on port 5589, allowing the preview origin `http://127.0.0.1:4178`. Run `VITE_ANONYMOUS_OFFLINE_SHELL=true npx --no-install playwright test --config=playwright.offline.config.js`. The persistent browser profile restarts offline and verifies that only the locked shell appears until the signed-in session is verified again. It does not store or expose offline conversations. The standard build stays off by default.
+
+### Local queue on sign-out
+
+The sign-out browser case in `playwright.reconnect.config.js` uses two synthetic account scopes in the same browser. It verifies that cancellation, failed logout and keeping the queue preserve unsent text, and only the explicit discard option clears this account’s queue on this browser.

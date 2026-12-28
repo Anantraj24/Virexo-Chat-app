@@ -47,3 +47,4 @@
 - Add opt-in Google sign-in and explicit linking controls to the web app. The SDK loads only after a user starts the flow.
 - Keep protected routes locked during an API startup outage and restore the same route after reconnect.
 - Add a default-off anonymous static shell for cold offline launches without caching credentials or chat history.
+- Let users keep or explicitly discard their own unsent queue when signing out, without deleting queued text after a sign-out failure.

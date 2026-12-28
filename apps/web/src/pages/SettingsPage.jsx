@@ -8,6 +8,8 @@ import { Input } from '../components/ui/Input';
 import { Button } from '../components/ui/Button';
 import { Avatar } from '../components/ui/Avatar';
 import { LoginSessions } from '../components/settings/LoginSessions';
+import { SignOutQueueDialog } from '../components/settings/SignOutQueueDialog';
+import { clearAccountOutbox, countAccountOutbox } from '../lib/messageOutbox';
 import { GoogleSignIn } from '../components/auth/GoogleSignIn';
 import {
   updateProfileRequest,
@@ -38,18 +40,46 @@ export function SettingsPage() {
   const { addToast } = useToast();
   const navigate = useNavigate();
   const [signingOut, setSigningOut] = useState(false);
+  const [queueChoice, setQueueChoice] = useState(null);
 
-  async function signOut(all) {
+  async function finishSignOut({ all, accountId }, discard = false) {
+    if (useAuthStore.getState().user?.id !== accountId) return;
     setSigningOut(true);
+    const queuedThrough = Date.now();
     try {
       await (all ? logoutAllRequest() : logoutRequest());
-      clearAuth();
-      navigate('/login', { replace: true });
+      if (useAuthStore.getState().user?.id === accountId) {
+        clearAuth();
+        navigate('/login', { replace: true });
+      }
+      if (discard) {
+        try { await clearAccountOutbox(accountId, queuedThrough); }
+        catch { addToast({ message: 'Signed out, but the local queue could not be cleared.', type: 'error' }); }
+      }
     } catch {
-      addToast({ message: 'Could not end the session. Check your connection and try again.', type: 'error' });
+      addToast({ message: 'Could not end the session. Your queued messages are unchanged.', type: 'error' });
     } finally {
       setSigningOut(false);
     }
+  }
+
+  async function signOut(all) {
+    const accountId = useAuthStore.getState().user?.id;
+    if (!accountId || signingOut) return;
+    setSigningOut(true);
+    let pending = 0;
+    try { pending = await countAccountOutbox(accountId); }
+    catch { /* A locked or unavailable local store is left untouched. */ }
+    if (useAuthStore.getState().user?.id !== accountId) {
+      setSigningOut(false);
+      return;
+    }
+    if (pending) {
+      setQueueChoice({ all, accountId, pending });
+      setSigningOut(false);
+      return;
+    }
+    await finishSignOut({ all, accountId });
   }
 
   const [activeTab, setActiveTab] = useState('profile'); // profile | appearance | privacy | notifications
@@ -231,6 +261,9 @@ export function SettingsPage() {
         <button type="button" disabled={signingOut} onClick={() => signOut(true)}>Sign out all devices</button>
         {user?.role === 'admin' && <Link to="/admin">Admin dashboard</Link>}
       </div>
+      {queueChoice && queueChoice.accountId === user?.id && <SignOutQueueDialog pending={queueChoice.pending} busy={signingOut}
+        onCancel={() => setQueueChoice(null)} onKeep={() => void finishSignOut(queueChoice)}
+        onDiscard={() => void finishSignOut(queueChoice, true)} />}
       {/* Navigation Tabs */}
       <div className="flex border-b border-zinc-800/80 space-x-2 overflow-x-auto pb-1 scrollbar-none">
         <button

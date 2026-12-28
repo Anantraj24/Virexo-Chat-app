@@ -83,15 +83,23 @@ export async function removeQueuedText(accountId, idempotencyKey) {
   return transact('readwrite', (store) => store.delete([accountId, idempotencyKey]));
 }
 
-export async function clearAccountOutbox(accountId) {
+export async function clearAccountOutbox(accountId, queuedThrough = Infinity) {
   assertId(accountId);
   return transact('readwrite', (store) => {
     const request = store.index('byAccount').openCursor(accountId);
     request.onsuccess = () => {
       const cursor = request.result;
       if (!cursor) return;
-      cursor.delete();
+      if (cursor.value.queuedAt <= queuedThrough) cursor.delete();
       cursor.continue();
     };
+  });
+}
+
+export async function countAccountOutbox(accountId) {
+  assertId(accountId);
+  return transact('readonly', (store, setResult) => {
+    const request = store.index('byAccount').count(accountId);
+    request.onsuccess = () => setResult(request.result);
   });
 }
