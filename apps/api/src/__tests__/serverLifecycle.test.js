@@ -21,6 +21,7 @@ describe('API server lifecycle', () => {
         NODE_ENV: 'development',
         PORT: '0',
         DATABASE_URL: env.DATABASE_URL,
+        REDIS_URL: '',
         JWT_ACCESS_SECRET: env.JWT_ACCESS_SECRET,
         EMAIL_PROVIDER: 'console',
       },

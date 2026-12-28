@@ -16,4 +16,10 @@ See ROLLBACK_HISTORY.md. A Git revert does not undo a database migration. Keep d
 
 Firebase continues to use apps/web/dist with SPA rewrites. Do not run its manual deploy as part of this checkpoint. Render may build on main pushes; validate build and service readiness if dashboard access is available. No private beta, native APK or third-party provider work is implied.
 
-A loopback-only Compose template (`docker compose -f compose.local.yaml up -d --wait`) provides an **ephemeral** PostgreSQL test database and an optional Redis service. PostgreSQL is on 55432; Redis is on 56379. Compose resources are local-only; stopping/recreating the database container can erase its temporary data. Use the Docker config only for disposable tests, not development accounts you want to retain. Redis application integration and Docker runtime verification are pending.
+A loopback-only Compose template (`docker compose -f compose.local.yaml up -d --wait`) provides an **ephemeral** PostgreSQL test database and an optional Redis service. PostgreSQL is on 55432; Redis is on 56379. Compose resources are local-only; stopping/recreating the database container can erase its temporary data. Use the Docker config only for disposable tests, not development accounts you want to retain. Docker runtime verification is pending.
+
+## Optional shared HTTP rate limits
+
+For disposable local Redis, use `REDIS_URL=redis://127.0.0.1:56379`. Use an isolated Redis database for each environment; instances in that environment must target the same database. Prefer TLS (`rediss://`) where supported and keep the connection secret out of logs. An omitted URL preserves the current single-process limits. App environment files are fallbacks: explicit process environment overrides take precedence.
+
+When Redis is configured and unreachable, the API stays live but `/ready` and rate-limited routes return 503. Clients reconnect automatically; creating new processes does not bypass a shared quota. Restarting an empty or nonpersistent Redis drops its in-memory counters, so configure persistence for quotas that must survive restarts. It is not the source of truth for messages. Multi-instance Socket.IO fanout and presence still require separate work. Production settings were not changed.

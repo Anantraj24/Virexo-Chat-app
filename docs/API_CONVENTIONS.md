@@ -45,7 +45,7 @@ All API endpoints are prefixed with the current version namespace:
 | `/search/*` | 1 minute | 30 requests | HTTP 429 |
 | General API limiter | 5 minutes | 300 requests | HTTP 429 |
 
-The figures above are production defaults. Limiters are process-local; do not scale replicas as though these counters are shared.
+The figures above are production defaults. With no REDIS_URL, HTTP counters remain process-local. With REDIS_URL configured, API instances connected to the same Redis database share the counters, and guarded routes return 503 rather than proceeding if the store is unavailable. This does not distribute Socket.IO delivery, typing or presence.
 
 ---
 

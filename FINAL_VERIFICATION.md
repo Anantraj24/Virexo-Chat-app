@@ -29,3 +29,9 @@
 
 - Disposable loopback PostgreSQL was migrated, then the test launched the actual API, confirmed readiness, connected an authenticated WebSocket and sent SIGTERM. The process exited successfully with transport and database cleanup logged, without hitting the forced shutdown deadline.
 - Repository lint, Prisma generation and 14 targeted checks across lifecycle, socket, health and readiness passed. The web source was not changed. The full suites were last run at the previous checkpoint; Redis and the live Render deployment remain unverified.
+
+## Shared HTTP rate-limit checkpoint
+
+- With real disposable PostgreSQL and Redis, two production-mode local API processes shared the same 10-request authentication quota: five requests to each exhausted it, then both returned 429.
+- Stopping Redis made both readiness endpoints and guarded login requests return 503 while liveness stayed 200. Restarting Redis restored both processes without restarting either API. The test Redis instance was nonpersistent; it did not test quota retention across Redis restarts.
+- Repository lint, Prisma Client generation, three rate-limit configuration tests and 14 API lifecycle/socket/health/readiness regression checks passed locally. No production settings changed. This does not add or verify cross-instance Socket.IO fanout or distributed presence.

@@ -3,6 +3,7 @@ import app from './app.js';
 import { env } from './config/env.js';
 import { connectDB, disconnectDB } from './config/db.js';
 import { logger } from './utils/logger.js';
+import { closeRateLimitRedis, startRateLimitRedis } from './config/rateLimitRedis.js';
 import { initSocketServer } from './socket/socketServer.js';
 
 let httpServer;
@@ -14,6 +15,7 @@ async function startServer() {
     await connectDB();
     if (stopping) return;
 
+    startRateLimitRedis();
     httpServer = http.createServer(app);
     socketServer = initSocketServer(httpServer);
     httpServer.on('error', () => {
@@ -48,6 +50,7 @@ async function gracefulShutdown(reason, exitCode = 0) {
         httpServer.close((error) => error ? reject(error) : resolve());
       });
     }
+    closeRateLimitRedis();
     await disconnectDB();
     logger.info('[Shutdown] Transport and database closed.');
   } catch {

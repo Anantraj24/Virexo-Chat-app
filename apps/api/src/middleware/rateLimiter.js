@@ -1,8 +1,11 @@
 import { rateLimit } from 'express-rate-limit';
 import { env } from '../config/env.js';
+import { rateLimitStore } from '../config/rateLimitRedis.js';
 import { createApiResponse } from '@virexo/shared';
 
 export const authLimiter = rateLimit({
+  store: rateLimitStore('auth'),
+  passOnStoreError: false,
   windowMs: 15 * 60 * 1000, // 15 minutes
   max: env.isDevelopment ? 100 : 10, // Max 10 auth requests per IP in prod
   standardHeaders: true,
@@ -19,6 +22,8 @@ export const authLimiter = rateLimit({
 });
 
 export const searchLimiter = rateLimit({
+  store: rateLimitStore('search'),
+  passOnStoreError: false,
   windowMs: 1 * 60 * 1000, // 1 minute
   max: 30, // Max 30 search requests per IP per minute
   standardHeaders: true,
@@ -35,6 +40,8 @@ export const searchLimiter = rateLimit({
 });
 
 export const apiLimiter = rateLimit({
+  store: rateLimitStore('api'),
+  passOnStoreError: false,
   windowMs: 5 * 60 * 1000, // 5 minutes
   max: 300, // Max 300 requests per IP per 5 minutes
   standardHeaders: true,

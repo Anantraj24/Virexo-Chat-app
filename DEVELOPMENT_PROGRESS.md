@@ -5,7 +5,7 @@ Original `main`: `b0718d00850e33c9412ad7450c45e77bd5fa13d5`. This is an incremen
 | Phase | Status | Evidence and next gate |
 | --- | --- | --- |
 | 01 Web UX | PARTIALLY COMPLETE | Removed stock conversations, sample messages, invented user details and disabled stand-in actions from authenticated chat. Rebuilt shell, inbox, header, conversation details, composer, notifications and account actions around existing API contracts. Workspace slice tested locally; finish dependent screens when their APIs are implemented. See FINAL_VERIFICATION.md. |
-| 02 Backend/database | PARTIALLY COMPLETE | PostgreSQL baseline and safe disposable test target verified. Real database outage and recovery verified; transaction rollback passed on synthetic data. API contract notes now match core routes. Graceful shutdown with an authenticated WebSocket verified. Continue shared runtime contracts and Redis disconnect recovery before closing this phase. |
+| 02 Backend/database | PARTIALLY COMPLETE | PostgreSQL baseline and safe disposable test target verified. Real database outage and recovery verified; transaction rollback passed on synthetic data. API contract notes now match core routes. Graceful shutdown with an authenticated WebSocket verified. Shared Redis HTTP rate limits and reconnect verified across two instances. Socket fanout, distributed presence and shared runtime contracts remain. |
 | 03 Identity | NOT STARTED | Existing password sign-in and cookies are retained. Verify refresh lifecycles, then add supported Google/OTP and device-session flows. |
 | 04 Realtime chat | NOT STARTED | Existing API/socket features require integrated two-client test and stable idempotency/ordering evidence. |
 | 05 Offline and sync | NOT STARTED | Establish account-scoped storage and durable outbox before claiming offline send. |
@@ -23,6 +23,8 @@ Original `main`: `b0718d00850e33c9412ad7450c45e77bd5fa13d5`. This is an incremen
 - Phase 02 readiness and rollback: local PostgreSQL shutdown changed `/ready` to HTTP 503 while `/health` stayed HTTP 200. PostgreSQL restart restored HTTP 200 readiness without restarting the API. No production database or deployment changes.
 
 - Phase 02 server lifecycle: SIGTERM closed an authenticated WebSocket and released the API/database connection with a successful process exit. See FINAL_VERIFICATION.md.
+
+- Phase 02 Redis rate-limit boundary: optional Redis shares HTTP rate limits across API instances; if configured and unreachable, guarded routes return 503 until Redis recovers. Realtime delivery is not distributed yet.
 
 ## Resume
 

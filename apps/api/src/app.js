@@ -5,6 +5,7 @@ import cookieParser from 'cookie-parser';
 import { APP_NAME, APP_VERSION, createApiResponse } from '@virexo/shared';
 import { env, validateEnv, getAllowedOrigins } from './config/env.js';
 import { isDBConnected } from './config/db.js';
+import { isRateLimitReady } from './config/rateLimitRedis.js';
 import { requestIdMiddleware } from './middleware/requestId.js';
 import { errorHandler } from './middleware/errorHandler.js';
 import { NotFoundError } from './utils/errors.js';
@@ -83,6 +84,15 @@ app.get('/health', (req, res) => {
 app.get('/ready', async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   const dbStatus = await isDBConnected();
+  if (dbStatus && !isRateLimitReady()) {
+    return res.status(503).json(
+      createApiResponse(false, null, {
+        code: 'RATE_LIMIT_UNAVAILABLE',
+        message: 'Rate-limit store is not connected',
+        database: 'connected',
+      })
+    );
+  }
   if (dbStatus) {
     return res.status(200).json(
       createApiResponse(true, {
