@@ -921,7 +921,7 @@ test('community directory can create, discover and join a public space without e
     await page.goto('/');
     await page.getByRole('button', { name: 'Communities', exact: true }).click();
     const directory = page.getByRole('dialog', { name: 'Community directory' });
-    await expect(directory.getByText('Not in public discovery')).toBeVisible();
+    await expect(directory.getByText('Not in public discovery', { exact: true })).toBeVisible();
     await directory.getByText('Create a community', { exact: true }).click();
     await directory.getByLabel('Community name').fill('Public engineering club');
     await directory.getByLabel('Visibility').selectOption('public');

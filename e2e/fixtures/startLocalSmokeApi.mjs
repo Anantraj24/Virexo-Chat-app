@@ -9,7 +9,7 @@ Object.assign(process.env, {
   CLOUDINARY_CLOUD_NAME: '',
   CLOUDINARY_API_KEY: '',
   CLOUDINARY_API_SECRET: '',
-  PRIVATE_MEDIA_LOCAL_ENABLED: 'false',
+  PRIVATE_MEDIA_LOCAL_ENABLED: process.env.VIREXO_SMOKE_PRIVATE_MEDIA === 'true' ? 'true' : 'false',
   PRIVATE_MEDIA_CLOUD_ENABLED: 'false',
   GOOGLE_SIGN_IN_ENABLED: 'false',
   EMAIL_OTP_ENABLED: 'false',

@@ -5,7 +5,9 @@
 - Private media: local private images, voice notes and a synthetic silent video were verified over the API and in Chromium. Cloudinary routes remain off by default; live media formats, storage cleanup, legacy public asset retention, and native mobile behavior are not verified.
 - Deployment: Firebase Hosting is documented as manual. Render auto-deploy is configured in source, but the public API health endpoint returned HTTP 404. No current production backend deployment is verified.
 - PostgreSQL: test migrations were run on disposable databases only. Existing installations require backup and schema comparison before an operator considers applying or marking migrations.
-- Android, calling, push notifications, and communities are outside the currently verified checkpoints.
+- Android and notifications: Kotlin/JVM transport and the Android wake queue are verified locally with synthetic accounts. There is no verified native UI, APK, Room/WorkManager, browser Web Push or Firebase device receipt.
+- Calling: one-to-one Chromium calls pass with synthetic media over loopback and a local relay. Public TLS TURN, different-network sessions, physical devices, group callers and native clients are not verified.
+- Communities: closed/private access, invitation redemption, channel moderation, threads and polls have local API and browser coverage; multi-node revocation and production activation are not verified.
 
 - An already signed-in offline tab cannot learn about remote room revocation or edits until it reconnects. The optional text-only cache has a 12-hour limit; the app discards the room after a verified denial and clears the current account cache on explicit successful sign-out. It does not shield against origin compromise or device access.
 

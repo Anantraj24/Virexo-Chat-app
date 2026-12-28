@@ -20,7 +20,7 @@ Use a separate local database for manual testing (not the disposable database th
 
 The workspace layout browser suite controls API responses in Playwright only; these fixtures are not shipped in the client and do not prove server, realtime or sync behavior. API or end-to-end results must be logged separately. There is no built Android APK or approved beta.
 
-Verified baseline for the cold-offline web shell: `8419591b776ef87d7917ce6910c0618478b024eb`. See [development progress](DEVELOPMENT_PROGRESS.md) and [verification results](FINAL_VERIFICATION.md) for newer checkpoints.
+Historical cold-offline web shell baseline: `8419591b776ef87d7917ce6910c0618478b024eb`. See [development progress](DEVELOPMENT_PROGRESS.md) and [verification results](FINAL_VERIFICATION.md) for newer checkpoints.
 
 - **Local browser and database:** message recovery, private drafts, offline shell, and account-scoped queue choices use a loopback API and disposable PostgreSQL.
 - **Simulated provider:** Google browser sign-in and cloud storage integration use provider doubles. They do not establish real provider operation.
@@ -139,3 +139,11 @@ The [push staging notes](docs/push-staging.md) explain the optional Android inst
 With the local community flags enabled, open **Channel polls** in a community channel. An account allowed to post can create a poll; an enrolled reader can vote even in an announcement channel. Refresh the dialog to retrieve current totals. Verify closure with `e2e/community-polls.spec.js` and the reconnect Playwright configuration.
 
 The optional wake dispatcher is documented in [push staging](docs/push-staging.md). Run the Kotlin and PostgreSQL smoke tests with disposable data; the worker integration tests use an injected sender and never call real FCM.
+
+## Phase 6–10 release gates
+
+The Android wake-queue checkpoint on main was `c1199277009626410c085958e85e3b24e4683e03`. Look up CI results for the exact checkout you use; a later push does not validate an earlier revision.
+
+After generating Prisma and migrating the disposable database as above, run `npm run verify:chat-products`. This launches a dedicated loopback API and Vite server, enables local test storage and the opt-in community features, and exercises reconnect, private attachment/media controls, invites, bans, threads, and polls in real Chromium. It refuses a non-disposable database and does not use Firebase, Cloudinary or production data.
+
+For release prerequisites use [manual tasks](MANUAL_TASKS.md), [known issues](KNOWN_ISSUES.md) and the [hosting runbook](docs/hosting-release.md). No APK or public release is produced by these commands. Do not apply migrations to production using this runbook.
