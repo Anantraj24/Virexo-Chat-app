@@ -311,3 +311,5 @@ A real local Chromium uploader removed a photo after the API created its private
 
 ### Phase 03–06 local regression
 The local PostgreSQL run passed 228 API tests; one optional Redis-binary test was skipped. The web run hit one five-second timeout under the default runner. The worker limit had been in Vite's configuration, but this repository's separate Vitest configuration takes precedence. Moving the limit into the active Vitest configuration passed all 92 web tests without changing a test, assertion, or timeout. Providers remain unverified outside isolated fixtures.
+
+Using the corrected configuration, the production Vite build passed, the workspace Chromium suite passed 10/10, and the real local onboarding/session suite passed 4/4. Workspace coverage includes inbox and details at four viewport widths in light and dark themes, outbox recovery, and actual IndexedDB text-cache storage. Separately opted-in Chromium cases verified private bookmarks, media gallery, offline recovery, out-of-order history protection, and upload cancellation. These are separate local gates; none proves a production deploy or live provider readiness.
