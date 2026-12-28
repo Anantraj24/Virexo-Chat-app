@@ -45,6 +45,7 @@ model User {
   receivedReports         Report[]             @relation("ReportedUser")
   adminLogs               AdminAuditLog[]
   emailLoginChallenge       EmailLoginChallenge?
+  googleIdentityChallenges  GoogleIdentityChallenge[]
   privateUploads PrivateUpload[]
 }
 
@@ -297,4 +298,19 @@ model EmailLoginChallenge {
   expiresAt  DateTime
   attempts   Int       @default(0)
   consumedAt DateTime?
+}
+
+model GoogleIdentityChallenge {
+  proofDigest String   @id
+  origin      String
+  purpose     String
+  userId      String?
+  nonce       String
+  expiresAt   DateTime
+  createdAt   DateTime @default(now())
+
+  user User? @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([expiresAt])
+  @@index([userId])
 }

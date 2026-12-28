@@ -228,3 +228,8 @@
 
 - Seven targeted API tests passed, including four Google adapter cases. An ephemeral synthetic RSA fixture passed through the pinned Google SDK with an injected certificate fetch, and a token for a different audience was rejected. Nonce mismatches and invalid responses returned sanitized errors. API lint and build passed.
 - No requests to Google, account linking, browser challenge, sign-in route, live credentials or deployment were used.
+
+## Single-use Google challenges
+
+- Seventy-five targeted API tests passed in 14 suites, plus API lint, build and disposable PostgreSQL migration without schema drift. Four challenge tests covered concurrent consumption, binding to origin/purpose/account/proof, expiry before and during verification, and bounded expiry cleanup.
+- Only synthetic inputs were used. No Google request, browser cookie, sign-in endpoint, production migration or deployment was exercised.

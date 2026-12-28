@@ -42,3 +42,4 @@
 - Add a versioned, private draft API with conflict detection, behind a disabled-by-default flag.
 - Add opt-in web controls to save, use and clear a private draft without silently replacing typed text.
 - Add an offline-tested Google ID token verification adapter. No sign-in endpoint is enabled yet.
+- Add single-use Google identity challenges bound to browser proof, origin, purpose and account. No public auth route is enabled.

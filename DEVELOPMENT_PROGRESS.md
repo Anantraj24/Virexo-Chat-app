@@ -92,6 +92,8 @@ Original `main`: `b0718d00850e33c9412ad7450c45e77bd5fa13d5`. This is an incremen
 
 - Phase 03 Google identity adapter: uses the official SDK to verify ID tokens and checks the server nonce before returning the stable subject. No browser challenge, account linking or sign-in route is exposed in this checkpoint.
 
+- Phase 03 Google challenge service: verifies a server-generated nonce through the identity adapter and consumes a browser proof once. Origin, purpose, expiry and optional local-account binding are tested; no route or cookie integration is enabled yet.
+
 ## Resume
 
 1. Check `git status`, `git log` and `git ls-remote origin refs/heads/main`. Never force-push or start a new branch.
