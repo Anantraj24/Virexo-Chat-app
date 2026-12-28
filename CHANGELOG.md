@@ -35,3 +35,4 @@
 - Add authenticated on-demand image and media previews for private attachments; preserve the download action.
 - Prepare an authenticated Cloudinary storage adapter for private attachments without changing the active storage provider.
 - Add private cloud storage reservations and a transactional deletion queue without enabling cloud uploads.
+- Add a bounded private cloud deletion processor with dry-run default, concurrent leasing and retry backoff. No background worker is enabled.

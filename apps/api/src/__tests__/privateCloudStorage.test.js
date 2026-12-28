@@ -46,7 +46,7 @@ describe('Authenticated Cloudinary storage adapter', () => {
       type: 'authenticated', resource_type: 'image', expires_at: expect.any(Number),
     }));
     expect(fetchImpl).toHaveBeenCalledWith(expect.any(URL), expect.objectContaining({ redirect: 'error', signal: expect.any(AbortSignal) }));
-    await storage.remove(descriptor);
+    await storage.remove({ key, resourceType: 'image' });
     expect(client.uploader.destroy).toHaveBeenCalledWith(key, expect.objectContaining({ type: 'authenticated', resource_type: 'image' }));
   });
 

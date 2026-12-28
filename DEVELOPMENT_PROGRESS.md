@@ -78,6 +78,8 @@ Original `main`: `b0718d00850e33c9412ad7450c45e77bd5fa13d5`. This is an incremen
 
 - Phase 06 cloud storage persistence: checked storage descriptors and a transactionally queued deletion notice, including on draft cascades. Local APIs still accept and deliver only database-backed drafts. The provider and deletion worker are not active.
 
+- Phase 06 cloud deletion processor: a bounded, dry-run-first batch with per-job leasing and backoff. Verified with real disposable database state and a storage double, not an installed background worker.
+
 ## Resume
 
 1. Check `git status`, `git log` and `git ls-remote origin refs/heads/main`. Never force-push or start a new branch.

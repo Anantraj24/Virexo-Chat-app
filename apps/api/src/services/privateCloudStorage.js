@@ -107,9 +107,11 @@ export function createPrivateCloudStorage({ client, cloudName, fetchImpl = fetch
   }
 
   async function remove(object) {
-    validateObject(object);
+    if (!object || !validKey(object.key) || !resources.has(object.resourceType)) throw unavailable();
     try {
-      const result = await client.uploader.destroy(object.key, { type: 'authenticated', resource_type: object.resourceType, invalidate: true });
+      const result = await client.uploader.destroy(object.key, {
+        type: 'authenticated', resource_type: object.resourceType, invalidate: true, timeout: TIMEOUT_MS,
+      });
       if (!['ok', 'not found'].includes(result?.result)) throw unavailable();
     } catch {
       throw unavailable();

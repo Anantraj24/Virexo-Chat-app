@@ -190,3 +190,8 @@
 - Fresh disposable PostgreSQL migration completed with no Prisma schema drift. A separate pre-migration fixture retained its original file bytes.
 - Seventeen tests passed across private attachment, private draft, media API and provider adapter suites. The new cases cover invalid storage shapes, unavailable pending uploads, rollback-safe deletion recording and a deletion delay for incomplete uploads. API lint and build passed.
 - Existing routes still use local bytes when enabled. No worker, live Cloudinary calls, production migration or deployment was verified.
+
+## Private cloud deletion processor
+
+- Twenty-one media, private upload, adapter and deletion-queue tests passed. Four queue tests used disposable PostgreSQL with a storage double: no calls in dry-run mode, one successful claim across competing workers, delayed retry after provider failure, and no deletion when a draft still references the key.
+- API lint and build passed. No recurring job, CLI for live deletion, production database activity, or provider calls were enabled.
