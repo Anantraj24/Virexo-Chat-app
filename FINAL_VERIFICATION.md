@@ -392,3 +392,9 @@ A signed-in user can create a private or public space. Private entries are absen
 - Passed 12 focused PostgreSQL API tests including hidden private spaces, an outsider with a valid code, expiry, rotation, revocation, atomic concurrent acceptance and channel enrollment. The migration had no Prisma drift and preserved pre-existing synthetic attachment bytes.
 - Passed a three-profile Chromium journey with owner, intended recipient and outsider. The outsider could not join or see the private community; the intended account redeemed the same code and saw the community. Lint and the community-enabled web build passed locally. The raw code is returned once on creation and is not stored in the database or put in the URL.
 - No private-community admission is enabled by default. Users share their own code; automatic notices, private join requests, community-level member removal and bans, and production qualification are not part of this checkpoint.
+
+## Kotlin outbox policy checkpoint
+
+- On the exact base with private community admission, the isolated Kotlin verifier passed six tests without skips. The real local API accepted the account's queued transmission once under a repeated key, rejected a queued item for a different account before sending it, preserved stored history, and logged out. Unit cases cover retry keys, backoff, account scope, same-room ordering and conditional acknowledgement.
+- The preceding admission checkpoint passed 255 backend tests (one optional Redis test skipped), 94 web tests, 14 default Chromium cases and the opt-in Chromium media journey locally. A separate Chromium test verified private invitation delivery to the intended recipient only. These checks do not establish a deployed build.
+- No durable Android storage, WorkManager integration, native UI/device build, notifications, APK or production database was involved.

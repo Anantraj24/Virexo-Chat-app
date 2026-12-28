@@ -4,6 +4,7 @@ import org.junit.Assume.assumeTrue
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import kotlin.test.assertFailsWith
 
 class LocalBackendTest {
     @Test fun authenticatesAndSendsViaTheRealLocalApi() {
@@ -15,13 +16,21 @@ class LocalBackendTest {
         val username = requireNotNull(System.getenv("VIREXO_ANDROID_TEST_USER"))
         val password = requireNotNull(System.getenv("VIREXO_ANDROID_TEST_PASSWORD"))
         val roomId = requireNotNull(System.getenv("VIREXO_ANDROID_TEST_ROOM_ID"))
-        assertEquals(username, api.login(username, password).username)
+        val identity = api.login(username, password)
+        assertEquals(username, identity.username)
         assertTrue(api.conversations().any { it.id == roomId })
         val key = "synthetic-android-transport-key"
         val first = api.sendText(roomId, "Synthetic Android network test", key)
         val same = api.sendText(roomId, "Synthetic Android network test", key)
         assertEquals(first, same)
         assertEquals(listOf(first), api.recentMessages(roomId).filter { it.content == "Synthetic Android network test" }.map { it.id })
+        val queued = PendingText.create(identity.id, roomId, "Synthetic offline item", System.currentTimeMillis())
+        val wrong = queued.copy(accountId = "different_account", text = "This must not send")
+        assertEquals("SESSION_CHANGED", assertFailsWith<ApiFailure> { api.sendQueuedText(wrong) }.code)
+        val replayed = api.sendQueuedText(queued)
+        assertEquals(replayed, api.sendQueuedText(queued))
+        assertEquals(1, api.recentMessages(roomId).count { it.content == queued.text && it.id == replayed })
+        assertTrue(api.recentMessages(roomId).none { it.content == wrong.text })
         api.logout()
     }
 }

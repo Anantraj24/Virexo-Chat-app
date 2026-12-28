@@ -13,7 +13,7 @@ data class ChatMessage(val id: String, val senderId: String, val content: String
 
 class ApiFailure(val status: Int, val code: String) : Exception("Virexo API request failed: $code")
 
-private data class Session(val accessToken: String, val refreshCookie: String?, val generation: UUID)
+private data class Session(val accountId: String, val accessToken: String, val refreshCookie: String?, val generation: UUID)
 
 /** Blocking API transport. Call from Dispatchers.IO in Android. Tokens stay in memory. */
 class VirexoApi(baseUrl: String, allowLocalHttp: Boolean = false) {
@@ -37,7 +37,7 @@ class VirexoApi(baseUrl: String, allowLocalHttp: Boolean = false) {
         val identity = result.data.getValue("user").jsonObject.run {
             Identity(required("id"), required("username"), string("displayName").orEmpty())
         }
-        session = Session(result.data.required("accessToken"), result.refreshCookie, UUID.randomUUID())
+        session = Session(identity.id, result.data.required("accessToken"), result.refreshCookie, UUID.randomUUID())
         return identity
     }
 
@@ -68,18 +68,29 @@ class VirexoApi(baseUrl: String, allowLocalHttp: Boolean = false) {
         }
 
     /** Generate the send key once per draft; pass the same key explicitly when retrying it. */
-    fun sendText(chatId: String, text: String, sendKey: String): String {
+    fun sendText(chatId: String, text: String, sendKey: String): String =
+        postText(chatId, text, sendKey, null)
+
+    fun sendQueuedText(pending: PendingText): String =
+        postText(pending.chatId, pending.text, pending.sendKey, pending.accountId)
+
+    private fun postText(chatId: String, text: String, sendKey: String, expectedAccountId: String?): String {
         require(text.isNotBlank() && text.length <= 2000)
-        require(sendKey.isNotBlank() && sendKey.length <= 128)
+        require(sendKey.isNotBlank() && sendKey.length <= 100)
         return authenticated("POST", "/messages", buildJsonObject {
             put("conversationId", pathId(chatId))
             put("content", text)
             put("idempotencyKey", sendKey)
-        }).getValue("message").jsonObject.required("id")
+        }, expectedAccountId).getValue("message").jsonObject.required("id")
     }
 
-    private fun authenticated(method: String, path: String, payload: JsonObject? = null): JsonObject {
+    private fun authenticated(
+        method: String, path: String, payload: JsonObject? = null, expectedAccountId: String? = null,
+    ): JsonObject {
         val current = session ?: throw ApiFailure(401, "SIGN_IN_REQUIRED")
+        if (expectedAccountId != null && current.accountId != expectedAccountId) {
+            throw ApiFailure(401, "SESSION_CHANGED")
+        }
         val response = try {
             request(method, path, payload, current).data
         } catch (issue: ApiFailure) {
@@ -101,7 +112,7 @@ class VirexoApi(baseUrl: String, allowLocalHttp: Boolean = false) {
             if (issue.status == 401 || issue.status == 403) session = null
             throw issue
         }
-        val updated = Session(result.data.required("accessToken"), result.refreshCookie ?: previous.refreshCookie, previous.generation)
+        val updated = Session(previous.accountId, result.data.required("accessToken"), result.refreshCookie ?: previous.refreshCookie, previous.generation)
         session = updated
         return updated
     }
