@@ -38,3 +38,9 @@ export const leaveGroupRequest = (id) =>
 
 export const transferOwnershipRequest = (id, { newOwnerId }) =>
   apiClient.post(`${CONV_BASE}/${id}/transfer-ownership`, { newOwnerId });
+
+export const getDraftRequest = (id, options) =>
+  apiClient.get(`${CONV_BASE}/${id}/draft`, options);
+
+export const putDraftRequest = (id, data, options) =>
+  apiClient.put(`${CONV_BASE}/${id}/draft`, data, options);

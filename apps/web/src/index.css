@@ -284,3 +284,8 @@ html.light .vx-shell {
 .vx-notification-dot {position:absolute; width:7px; height:7px; right:8px; top:7px; border-radius:50%; background:var(--vx-accent);}
 .vx-notifications-panel {position:fixed; z-index:25; top:calc(62px + env(safe-area-inset-top)); right:max(8px,env(safe-area-inset-right)); width:min(330px,calc(100% - 16px)); max-height:74dvh; overflow:auto; border:1px solid #3c4844; border-radius:12px; background:#1c2523; color:#eaf2ee;}
 .vx-date {font-size:.76rem; font-weight:620; color:var(--vx-muted); background:var(--vx-pane); border:1px solid var(--vx-line); border-radius:12px; padding:3px 10px;}
+
+.vx-draft-sync {border-top:1px solid var(--vx-line); color:var(--vx-muted); padding:6px 12px;}
+.vx-draft-button {min-height:38px; padding:0 8px; border-radius:6px; font-size:.8rem;}
+.vx-draft-button:enabled:hover {background:var(--vx-hover); color:var(--vx-text);}
+.vx-draft-button:disabled {opacity:.5; cursor:not-allowed;}

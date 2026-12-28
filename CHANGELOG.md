@@ -40,3 +40,4 @@
 - Add dry-run-first expiry for abandoned cloud drafts and keep the local cleanup command unavailable in production.
 - Replay queued text from other conversations at signed-in workspace reconnect, without requiring the user to open those chats.
 - Add a versioned, private draft API with conflict detection, behind a disabled-by-default flag.
+- Add opt-in web controls to save, use and clear a private draft without silently replacing typed text.

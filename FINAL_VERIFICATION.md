@@ -217,3 +217,9 @@
 - Forty-four targeted API tests passed across ten suites; API lint and build passed. Two independently authenticated sessions shared their own saved draft while another member had a separate draft and a nonmember was denied.
 - Simultaneous writes accepted one revision; stale writes and old membership scopes were rejected. A clear kept a tombstone revision. Removal of membership erased its draft. Malformed writes were rejected without publishing a message.
 - Fresh disposable PostgreSQL migration completed with no Prisma schema drift. No live migration or deployment was performed. The API remains off by default and no web controls are claimed in this checkpoint.
+
+## Private draft controls in the browser
+
+- One real Chromium scenario with disposable PostgreSQL passed: two signed-in sessions for the same account shared a draft, a stale save preserved the current composer, and another conversation member could not see it. Clearing the synced draft did not erase unsent local text.
+- Targeted lint passed. All 86 existing web tests passed in a limited-worker rerun after a timeout in an unrelated email-code test when Chromium ran concurrently. The new controls are off by default and require explicit save/load actions; automatic saving, cold offline launch, and live deployments were not tested.
+- Production web builds passed both with draft sync off and with the draft controls included.

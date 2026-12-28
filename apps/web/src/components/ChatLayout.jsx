@@ -2,6 +2,7 @@ import { useChat } from '../hooks/useChat';
 import { ChatHeader } from './chat/ChatHeader';
 import { MessageList } from './chat/MessageList';
 import { MessageComposer } from './chat/MessageComposer';
+import { SyncedDraftControls } from './chat/SyncedDraftControls';
 import { TypingIndicator } from './chat/TypingIndicator';
 import { ForwardMessageModal } from './chat/ForwardMessageModal';
 import { ContactDetailsSidebar } from './chat/ContactDetailsSidebar';
@@ -85,6 +86,10 @@ export function ChatLayout() {
 
         <TypingIndicator typingUsers={chat.typingUsers} />
 
+        {import.meta.env.VITE_DRAFT_SYNC_ENABLED === 'true' && chat.currentUser?.id && chat.conversation?.id === id && !chat.editingMessage && (
+          <SyncedDraftControls key={`${chat.currentUser.id}:${id}`} accountId={chat.currentUser.id} roomId={id}
+            online={online !== false} text={chat.inputText} onLoad={chat.setInputText} />
+        )}
         <MessageComposer
           inputText={chat.inputText}
           onInputChange={chat.handleInputChange}
