@@ -18,6 +18,7 @@ it('allows moderators to remove members but not managers, peers, or change any r
   const remove = (actor, target) => as(actor, 'delete', `${base}/${target.user.id}`);
 
   await setRole(owner, moderator, 'moderator').expect(200);
+  await setRole(owner, moderator, 'moderator').expect(200);
   await setRole(owner, otherModerator, 'moderator').expect(200);
   await setRole(admin, member, 'moderator').expect(403);
   await setRole(moderator, member, 'admin').expect(403);
@@ -30,4 +31,19 @@ it('allows moderators to remove members but not managers, peers, or change any r
   await remove(owner, admin).expect(200);
   const remaining = await prisma.conversationMember.findMany({ where: { conversationId: group.id } });
   expect(remaining.map(({ role }) => role).sort()).toEqual(['moderator', 'owner']);
+
+  const events = await prisma.groupModerationEvent.findMany({
+    where: { conversationId: group.id },
+    select: { action: true, actorId: true, targetId: true, previousRole: true, newRole: true },
+  });
+  expect(events).toHaveLength(5);
+  expect(events).toEqual(expect.arrayContaining([
+    { action: 'role_assigned', actorId: owner.user.id, targetId: moderator.user.id, previousRole: 'member', newRole: 'moderator' },
+    { action: 'member_removed', actorId: moderator.user.id, targetId: member.user.id, previousRole: 'member', newRole: null },
+  ]));
+  await prisma.user.delete({ where: { id: member.user.id } });
+  const removal = await prisma.groupModerationEvent.findFirst({
+    where: { conversationId: group.id, actorId: moderator.user.id, action: 'member_removed' },
+  });
+  expect(removal.targetId).toBeNull();
 });

@@ -422,6 +422,9 @@ export async function removeMember(req, res, next) {
         throw new BadRequestError('Group owner must transfer ownership before leaving', 'OWNER_MUST_TRANSFER');
       }
       await db.conversationMember.delete({ where: { userId_conversationId: { userId, conversationId: id } } });
+      if (!isSelf) await db.groupModerationEvent.create({
+        data: { conversationId: id, actorId: currentUserId, targetId: userId, action: 'member_removed', previousRole: target.role },
+      });
     });
 
     revokeGroupSubscription(userId, id);
@@ -476,9 +479,14 @@ export async function updateMemberRole(req, res, next) {
       const target = locked.find((member) => member.userId === userId);
       if (!target) throw new NotFoundError('Target user is not a member of this conversation', 'TARGET_NOT_MEMBER');
       if (target.role === 'owner') throw new BadRequestError('Use transfer ownership to change the owner', 'INVALID_OPERATION');
+      if (target.role === role) return;
       await db.conversationMember.update({
         where: { userId_conversationId: { userId, conversationId: id } },
         data: { role },
+      });
+      await db.groupModerationEvent.create({
+        data: { conversationId: id, actorId: currentUserId, targetId: userId,
+          action: 'role_assigned', previousRole: target.role, newRole: role },
       });
     });
 

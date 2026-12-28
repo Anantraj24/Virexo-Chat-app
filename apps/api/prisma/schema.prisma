@@ -7,6 +7,8 @@ datasource db {
 }
 
 model User {
+  groupAuditActions GroupModerationEvent[] @relation("GroupAuditActor")
+  groupAuditTargets GroupModerationEvent[] @relation("GroupAuditTarget")
   issuedGroupInvites GroupInvite[] @relation("GroupInviteIssuer")
   receivedGroupInvites GroupInvite[] @relation("GroupInviteRecipient")
   id                       String    @id @default(cuid())
@@ -66,6 +68,7 @@ model RefreshToken {
 }
 
 model Conversation {
+  groupModerationEvents GroupModerationEvent[]
   groupInvites GroupInvite[]
   id            String   @id @default(cuid())
   type          String
@@ -103,6 +106,25 @@ model GroupInvite {
   @@unique([conversationId, recipientId])
   @@index([recipientId])
   @@index([inviterId])
+}
+
+model GroupModerationEvent {
+  id             String   @id @default(cuid())
+  conversationId String
+  actorId        String?
+  targetId       String?
+  action         String
+  previousRole   String
+  newRole        String?
+  createdAt      DateTime @default(now())
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  actor User? @relation("GroupAuditActor", fields: [actorId], references: [id], onDelete: SetNull)
+  target User? @relation("GroupAuditTarget", fields: [targetId], references: [id], onDelete: SetNull)
+
+  @@index([conversationId, createdAt, id])
+  @@index([actorId])
+  @@index([targetId])
 }
 
 model ConversationMember {

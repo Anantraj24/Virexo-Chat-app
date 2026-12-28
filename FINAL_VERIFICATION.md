@@ -328,3 +328,6 @@ Two local Chromium journeys passed against disposable PostgreSQL. The new remova
 
 ### Phase 07: explicit group moderator role
 A group owner can assign moderator, admin or member. Moderators can remove ordinary members only; they cannot edit group details, remove managers or peers, issue invites or assign roles. Removal and assignment recheck locked membership records in PostgreSQL. Fifteen affected API cases, two Chromium journeys, lint and the production Vite build passed. Persistent moderation audit, bans, and broader policy are not implemented by this checkpoint.
+
+### Phase 07: minimal moderation audit
+Successful cross-user removals and changed role assignments now record the action, room, actor, target and before/after role in the same database transaction. Denials and repeated no-op assignments add no record. Deleted accounts detach from audit events; deleting the room removes its events. Ten affected API tests passed, including account detachment. The additive migration matched Prisma and preserved the existing attachment fixture. Audit records are not exposed to clients in this checkpoint.
