@@ -343,3 +343,8 @@ A Gradle 8.13 Kotlin/JVM build passed three tests (none skipped). Two synthetic 
 
 ### Phase 07: community directory and public membership
 A signed-in user can create a private or public space. Private entries are absent from other users’ discovery, details and join responses. Public membership is idempotent under concurrent joins. Twelve API tests passed on disposable PostgreSQL; a real Chromium journey created and joined a public space while keeping a private entry out of the other account’s list. The accessible modal and web build passed. API and web flags remain off by default. This checkpoint does not create community channels or private join approval workflows.
+
+## Integrated default-mode regression (d646aeb)
+
+- Passed locally against disposable PostgreSQL: 238 API tests, 94 web tests, 14 Chromium cases (10 fixture-backed layouts and 4 real API onboarding/settings), and 2 verification environment guard tests. One optional Redis test was skipped. Prisma generation/migrations, lint and the Vite production build completed.
+- The default-mode gate does not replace opt-in feature checks. The community directory was separately tested with the API and web flags enabled. This is not proof of a live deployment, Android APK, push delivery, calls or external media.

@@ -94,3 +94,7 @@ Apply the additive saved-message migration in an isolated development database. 
 
 ### Release regression safety
 `npm run verify:local` refuses a database target unless it is loopback PostgreSQL named `virexo_test`. The wrapper forces console email and disables inherited live Google, Cloudinary and Redis configuration, as well as the optional feature flags. It first tests those environment boundaries, then runs the local API/build/browser suites. Provider-specific suites use the separate disposable harness or an explicitly approved staging setup; never point the local verifier at staging or production.
+
+### GitHub verification
+
+The **Verify web and API** workflow runs on main pushes and manual dispatch. It provisions a temporary PostgreSQL 16 service and installs the locked Chromium test dependency. Check Actions for the run on the exact commit. The local equivalent is `npm run verify:local` with a disposable loopback `virexo_test` database; see the local setup above. Neither path configures production or tests native APKs, provider credentials or every opt-in feature.
