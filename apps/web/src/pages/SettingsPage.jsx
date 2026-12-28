@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { logoutRequest, logoutAllRequest } from '../api/authApi';
+import { listAuthMethodsRequest, logoutRequest, logoutAllRequest } from '../api/authApi';
 import { useAuthStore } from '../store/useAuthStore';
 import { usePreferencesStore } from '../store/usePreferencesStore';
 import { useToast } from '../components/ui/Toast';
@@ -8,6 +8,7 @@ import { Input } from '../components/ui/Input';
 import { Button } from '../components/ui/Button';
 import { Avatar } from '../components/ui/Avatar';
 import { LoginSessions } from '../components/settings/LoginSessions';
+import { GoogleSignIn } from '../components/auth/GoogleSignIn';
 import {
   updateProfileRequest,
   updatePrivacyRequest,
@@ -52,6 +53,16 @@ export function SettingsPage() {
   }
 
   const [activeTab, setActiveTab] = useState('profile'); // profile | appearance | privacy | notifications
+  const [googleAvailable, setGoogleAvailable] = useState(false);
+
+  useEffect(() => {
+    if (activeTab !== 'privacy' || !user?.id) return;
+    const controller = new AbortController();
+    listAuthMethodsRequest(controller.signal).then(({ data }) => {
+      if (!controller.signal.aborted) setGoogleAvailable(data?.google === true);
+    }).catch(() => { if (!controller.signal.aborted) setGoogleAvailable(false); });
+    return () => controller.abort();
+  }, [activeTab, user?.id]);
 
   // Profile Form State
   const [username, setUsername] = useState(user?.username || '');
@@ -545,6 +556,14 @@ export function SettingsPage() {
       )}
 
       {activeTab === 'privacy' && user?.id && <LoginSessions key={user.id} />}
+
+      {activeTab === 'privacy' && user?.id && googleAvailable && (
+        <div className="rounded-xl border p-4">
+          <h2 className="font-semibold">Link your Google account</h2>
+          <p className="text-sm">Use Google to sign in to this Virexo account. This won’t change your password.</p>
+          <GoogleSignIn key={user.id} mode="link" />
+        </div>
+      )}
 
       {activeTab === 'notifications' && (
         <form onSubmit={handleSaveNotifications} className="space-y-6">

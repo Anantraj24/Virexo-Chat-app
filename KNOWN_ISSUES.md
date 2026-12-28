@@ -1,6 +1,6 @@
 # Known issues
 
-- Authentication: password sessions and opt-in email-code login were exercised locally. Live email delivery and Google sign-in are not verified; Google sign-in is not exposed.
+- Authentication: password sessions and opt-in email-code login were exercised locally. Google link and login code is gated off by default and passed local provider-double checks. Real Google consent and login, unlinking, and live email delivery are not verified.
 - Offline messaging: an already-open chat can queue text and replay it from the signed-in inbox after reconnect or a persistent browser profile restart. Optional manual draft synchronization is available in local tests. Automatic draft saving, cold offline launch, and logout cleanup are not complete.
 - Private media: local private file and voice-note behavior was verified over the API and in Chromium. Cloudinary routes remain off by default; live media formats, storage cleanup, legacy public asset retention, and native mobile behavior are not verified.
 - Deployment: Firebase Hosting is documented as manual. Render auto-deploy is configured in source, but the public API health endpoint returned HTTP 404. No current production backend deployment is verified.

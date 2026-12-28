@@ -55,3 +55,14 @@ These tests exercise authenticated API delivery, expiry, and deletion retries wi
 ### Cross-device composer drafts
 
 On the migrated disposable database, set `DRAFT_SYNC_ENABLED=true` for the API and `VITE_DRAFT_SYNC_ENABLED=true` for the Vite development server and Playwright runner. Run the draft-sync case in `playwright.reconnect.config.js`. The test uses two sessions for one account plus the other conversation member; a stale save must not replace the server draft or clear locally typed text. Save and clear are explicit actions. The feature is disabled by default.
+
+### Google linkage and sign-in with synthetic providers
+
+In a migrated disposable PostgreSQL setup, keep all real credentials unset. Start the API with the guarded test-only provider and test client settings:
+
+```sh
+NODE_ENV=test CLIENT_URL=http://127.0.0.1:4178 GOOGLE_SIGN_IN_ENABLED=true GOOGLE_CLIENT_ID=1234567-abcdefghijklmnop.apps.googleusercontent.com \
+node --import ./e2e/fixtures/googleTestProvider.mjs --input-type=module -e 'import http from "node:http"; import app from "./apps/api/src/app.js"; import { initSocketServer } from "./apps/api/src/socket/socketServer.js"; const server = http.createServer(app); initSocketServer(server); server.listen(5589, "127.0.0.1");'
+```
+
+In another terminal, run `VIREXO_GOOGLE_BROWSER_FIXTURE=true npx --no-install playwright test --config=playwright.reconnect.config.js -g "links and signs in through the web UI"`. The browser substitutes the Google SDK script; the API fixture refuses non-test execution or a database outside the disposable loopback target. This verifies app behavior, not real Google consent or credentials.

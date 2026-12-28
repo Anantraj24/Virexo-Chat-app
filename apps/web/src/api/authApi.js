@@ -46,3 +46,9 @@ export const forgotPasswordRequest = ({ email }) =>
 
 export const resetPasswordRequest = ({ token, password }) =>
   apiClient.post(`${AUTH_BASE}/reset-password`, { token, password });
+
+export const beginGoogleRequest = (mode, options) =>
+  apiClient.post(`${AUTH_BASE}/google/${mode === 'link' ? 'link' : 'login'}/challenge`, {}, options);
+
+export const completeGoogleRequest = (mode, credential, password, options) =>
+  apiClient.post(`${AUTH_BASE}/google/${mode === 'link' ? 'link' : 'login'}/complete`, { credential, password }, options);

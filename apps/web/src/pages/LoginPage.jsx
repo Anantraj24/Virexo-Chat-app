@@ -9,6 +9,7 @@ import { useAuthStore } from '../store/useAuthStore';
 import { validateIdentifier } from '../lib/validation';
 
 import { EmailCodeSignIn } from '../components/auth/EmailCodeSignIn';
+import { GoogleSignIn } from '../components/auth/GoogleSignIn';
 
 export function LoginPage() {
   const [identifier, setIdentifier] = useState('');
@@ -19,12 +20,16 @@ export function LoginPage() {
   const [loading, setLoading] = useState(false);
 
   const [emailCodeAvailable, setEmailCodeAvailable] = useState(false);
+  const [googleAvailable, setGoogleAvailable] = useState(false);
   const [useEmailCode, setUseEmailCode] = useState(false);
 
   useEffect(() => {
     const request = new AbortController();
     listAuthMethodsRequest(request.signal).then(({ data }) => {
-      if (!request.signal.aborted) setEmailCodeAvailable(data?.emailCode === true);
+      if (!request.signal.aborted) {
+        setEmailCodeAvailable(data?.emailCode === true);
+        setGoogleAvailable(data?.google === true);
+      }
     }).catch(() => { /* Password sign-in remains available. */ });
     return () => request.abort();
   }, []);
@@ -156,6 +161,8 @@ export function LoginPage() {
             </button>
           )}
         </form>)}
+
+        {googleAvailable && !useEmailCode && !loading && <GoogleSignIn mode="login" onComplete={finishSignIn} />}
 
         <div className="text-center text-xs pt-2" style={{ color: '#8696a0' }}>
           Don&apos;t have an account?{' '}

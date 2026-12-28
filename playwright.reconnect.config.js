@@ -2,7 +2,7 @@ import { defineConfig } from '@playwright/test';
 
 export default defineConfig({
   testDir: './e2e',
-  testMatch: ['chat-reconnect.spec.js', 'draft-sync.spec.js'],
+  testMatch: ['chat-reconnect.spec.js', 'draft-sync.spec.js', 'google-signin.spec.js'],
   workers: 1,
   timeout: 150_000,
   expect: { timeout: 35_000 },

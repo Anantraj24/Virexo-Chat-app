@@ -44,3 +44,4 @@
 - Add an offline-tested Google ID token verification adapter. No sign-in endpoint is enabled yet.
 - Add single-use Google identity challenges bound to browser proof, origin, purpose and account. No public auth route is enabled.
 - Add opt-in Google account linking and login routes using one-time browser proofs and ordinary Virexo sessions.
+- Add opt-in Google sign-in and explicit linking controls to the web app. The SDK loads only after a user starts the flow.

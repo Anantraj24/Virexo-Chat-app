@@ -238,3 +238,8 @@
 
 - Eighty-one targeted API tests in 16 suites passed, along with targeted lint, API build and a fresh disposable migration without schema drift. Six new tests checked account link authorization, separate browser login using an HttpOnly proof, one-time use, missing proofs, independent account ownership, suspension, and not linking or creating accounts based on email.
 - The official SDK adapter was exercised with a signed synthetic fixture; the route tests supplied a provider double and made no live Google request. The flag is off by default, and no live credentials, production migrations, or deployment were used.
+
+## Web Google account linking and sign-in
+
+- All 88 web tests passed, along with targeted lint and a production Vite build. The web suite verified user-initiated SDK loading, binding the server nonce, and aborting when the local account changes.
+- A real Chromium run verified linking from Settings, signing in from a second browser, and refreshing the resulting Virexo session. It used synthetic Google browser and server providers, real loopback API routes and disposable PostgreSQL. No request to Google or production deployment was performed.
