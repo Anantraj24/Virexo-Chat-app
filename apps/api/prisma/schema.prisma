@@ -142,6 +142,7 @@ model PrivateUpload {
   type           String
   size           Int
   data           Bytes
+  claimedAt      DateTime?
   expiresAt      DateTime
   createdAt      DateTime @default(now())
 
@@ -149,6 +150,7 @@ model PrivateUpload {
   conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
 
   @@index([ownerId, expiresAt])
+  attachmentLink PrivateAttachmentLink?
 }
 
 model Attachment {
@@ -164,6 +166,14 @@ model Attachment {
   height    Int?
 
   message Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  privateLink PrivateAttachmentLink?
+}
+
+model PrivateAttachmentLink {
+  attachmentId String @id
+  draftId      String @unique
+  attachment   Attachment    @relation(fields: [attachmentId], references: [id], onDelete: Cascade)
+  draft        PrivateUpload @relation(fields: [draftId], references: [id], onDelete: Restrict)
 }
 
 model Reaction {

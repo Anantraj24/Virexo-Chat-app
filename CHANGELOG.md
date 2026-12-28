@@ -29,3 +29,4 @@
 - Queue text from an already-open web chat while offline and retry with the same key when it comes back online.
 - Reject unsupported or mislabeled attachment content before calling storage and bound the multipart upload shape.
 - Add opt-in local private attachment drafts, scoped to the uploading account and conversation.
+- Publish local private drafts with a message and authorize attachment downloads against current chat membership.

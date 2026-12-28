@@ -204,4 +204,10 @@ Continue older history with `cursor=pagination.nextCursor` and `cursorId=paginat
 
 When `PRIVATE_MEDIA_LOCAL_ENABLED=true` on a development or test API, `POST /api/v1/media/conversations/:conversationId/drafts` accepts a single multipart `file` from a current conversation member. The response contains metadata and an opaque draft ID, not bytes, a public URL or provider data. Up to three pending drafts per account are kept and they expire after 30 minutes.
 
-The owner can download an unexpired draft from `GET /api/v1/media/drafts/:draftId/content` while still a member. The draft can be discarded with `DELETE /api/v1/media/drafts/:draftId`. Draft content is served as an attachment without caching. The owner’s expired drafts are removed on their next successful upload; this is not a scheduled cleanup. These drafts are not yet published as chat attachments. Existing public Cloudinary files remain outside this draft flow.
+The owner can download an unexpired draft from `GET /api/v1/media/drafts/:draftId/content` while still a member. The draft can be discarded with `DELETE /api/v1/media/drafts/:draftId`. Draft content is served as an attachment without caching. The owner’s expired drafts are removed on their next successful upload; this is not a scheduled cleanup. Existing public Cloudinary files remain outside this draft flow.
+
+### Publishing private drafts (local mode)
+
+In local private mode, send up to three owner-and-room-bound drafts via `POST /api/v1/messages` with an `idempotencyKey` and `attachments: [{ "draftId": "…" }]`. Draft claims and message creation are atomic. A valid key retry returns the original attachment ID without reclaiming a draft. Published drafts can no longer be downloaded through the draft endpoint or discarded as drafts.
+
+The private attachment URL is an authenticated API path, not a public link: `GET /api/v1/media/attachments/:attachmentId/content`. It returns bytes only to current conversation members while the message still exists and is visible. Clients must attach their bearer credential to the request. Private attachments cannot yet be forwarded. The local database provider is gated off in production. A separate cleanup policy is needed for stored data after message deletion.

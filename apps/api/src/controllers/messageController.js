@@ -6,6 +6,7 @@ import { advanceReceiptCursor } from '../services/receiptCursor.js';
 import { markRead } from '../services/receiptService.js';
 import { getIO } from '../socket/socketServer.js';
 import { deleteResource } from '../services/cloudinary.js';
+import { claimPrivateDrafts, isPrivateAttachment, privateMediaEnabled } from '../services/privateAttachmentService.js';
 import { triggerNotification } from './notificationController.js';
 
 const DELETE_FOR_EVERYONE_WINDOW_MS = 2 * 60 * 1000;
@@ -86,6 +87,22 @@ export async function createMessage(req, res, next) {
       }
 
       const now = new Date();
+      if (!Array.isArray(attachments)) throw new BadRequestError('Attachments must be a list.', 'INVALID_ATTACHMENTS');
+      if (!privateMediaEnabled() && attachments.some((item) => item?.draftId)) {
+        throw new BadRequestError('Private attachments are not enabled.', 'PRIVATE_UPLOAD_UNAVAILABLE');
+      }
+      const attachmentRows = privateMediaEnabled()
+        ? await claimPrivateDrafts(tx, { attachments, ownerId: currentUserId, conversationId, now, idempotencyKey })
+        : attachments.map((a) => ({
+          url: a.url,
+          publicId: a.publicId || '',
+          type: a.type,
+          filename: a.filename,
+          size: a.size,
+          duration: a.duration || null,
+          width: a.width || null,
+          height: a.height || null,
+        }));
       const saved = await tx.message.create({
         data: {
           conversationId,
@@ -95,18 +112,7 @@ export async function createMessage(req, res, next) {
           idempotencyKey: idempotencyKey || null,
           replyToId: replyTo || null,
           forwardedFromId: forwardedFrom || null,
-          attachments: {
-            create: attachments.map((a) => ({
-              url: a.url,
-              publicId: a.publicId || '',
-              type: a.type,
-              filename: a.filename,
-              size: a.size,
-              duration: a.duration || null,
-              width: a.width || null,
-              height: a.height || null,
-            })),
-          },
+          attachments: { create: attachmentRows },
           readBy: { create: { userId: currentUserId, readAt: now } },
           audit: { create: { createdById: currentUserId } },
         },
@@ -836,6 +842,10 @@ export async function forwardMessage(req, res, next) {
     }
 
     const now = new Date();
+
+    if (sourceMessage.attachments?.some(isPrivateAttachment)) {
+      throw new BadRequestError('Forwarding private attachments is not supported.', 'PRIVATE_FORWARD_UNAVAILABLE');
+    }
 
     const forwardedMessage = await prisma.message.create({
       data: {

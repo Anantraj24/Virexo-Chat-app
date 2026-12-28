@@ -158,3 +158,9 @@
 - Passed 17 PostgreSQL-backed API tests, including owner-only draft download, revocation on lost conversation membership, expiry, discard, concurrent quota and a disabled-by-default endpoint. Lint and Prisma generation passed.
 - The additive migration showed zero Prisma drift on a fresh database and on synthetic pre-existing schema/data. The legacy attachment retained its original URL, size, filename and message link.
 - Drafts are not sent chat attachments yet. No cloud provider, production data, production schema or live media delivery was used.
+
+## Local private attachment publish and delivery
+
+- Passed 28 API tests with disposable PostgreSQL, with zero schema drift. Verified all-or-nothing claims, one attachment ID on a concurrent retry, authorized bytes for a participant, and denial after membership removal or message deletion.
+- With both private media migrations omitted and private media disabled, ten legacy message and media API tests also passed. Lint and Prisma generation passed.
+- This uses the local development/test provider only. Published attachment browser integration, storage cleanup, and production Cloudinary delivery are separate gates.
