@@ -22,3 +22,13 @@ export const issueCommunityInviteRequest = (id, username, signal) => apiClient.p
 export const revokeCommunityInviteRequest = (id, inviteId, signal) =>
   apiClient.delete(`${invitesPath(id)}/${encodeURIComponent(inviteId)}`, { signal });
 export const acceptCommunityInviteRequest = (code) => apiClient.post(`${root}/invitations/accept`, { code });
+
+const communityPath = (id) => `${root}/${encodeURIComponent(id)}`;
+export const listCommunityMembersRequest = (id, banned, cursor, signal) =>
+  apiClient.get(`${communityPath(id)}/members`, { params: { ...(banned ? { banned: 'true' } : {}), ...(cursor ? { cursor } : {}) }, signal });
+export const updateCommunityBanRequest = (id, userId, banned, signal) =>
+  apiClient.request({
+    method: banned ? 'POST' : 'DELETE',
+    url: `${communityPath(id)}/bans/${encodeURIComponent(userId)}`,
+    signal,
+  });

@@ -398,3 +398,11 @@ A signed-in user can create a private or public space. Private entries are absen
 - On the exact base with private community admission, the isolated Kotlin verifier passed six tests without skips. The real local API accepted the account's queued transmission once under a repeated key, rejected a queued item for a different account before sending it, preserved stored history, and logged out. Unit cases cover retry keys, backoff, account scope, same-room ordering and conditional acknowledgement.
 - The preceding admission checkpoint passed 255 backend tests (one optional Redis test skipped), 94 web tests, 14 default Chromium cases and the opt-in Chromium media journey locally. A separate Chromium test verified private invitation delivery to the intended recipient only. These checks do not establish a deployed build.
 - No durable Android storage, WorkManager integration, native UI/device build, notifications, APK or production database was involved.
+
+## Community bans and active access
+
+- Passed 16 focused PostgreSQL API tests, additive migration drift check and synthetic legacy attachment preservation. Concurrent join/ban could not leave behind community or channel membership. A rejected ban of a channel owner left access intact until ownership can be transferred.
+- Passed local Chromium against actual Socket.IO: owner confirmation removed the connected member's active channel and sidebar entry; rejoin was refused while banned; lifting a ban did not silently restore channel access. Enabled Vite build and repository lint passed.
+- This checkpoint does not verify distributed revocation across multiple API nodes, device notification, production migration or release.
+
+- Integrated local regression at this checkpoint: 259 API tests passed (one optional Redis test skipped), 94 web tests, 14 default Chromium cases, lint and Vite build. The preceding Kotlin outbox commit 07f543a6381fcf7b945e899aed10a7cc8fd054e1 passed [hosted CI](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52373839029).

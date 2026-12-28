@@ -3,10 +3,12 @@ import { acceptCommunityInviteRequest, createCommunityRequest, joinCommunityRequ
 
 import { CommunityChannels } from './CommunityChannels.jsx';
 import { CommunityInvites } from './CommunityInvites.jsx';
+import { CommunityMembers } from './CommunityMembers.jsx';
 
 export function CommunityDirectoryModal({ onClose, onOpenChannel }) {
   const [expanded, setExpanded] = useState(null);
   const [inviteOwner, setInviteOwner] = useState(null);
+  const [manageId, setManageId] = useState(null);
   const [code, setCode] = useState('');
   const [items, setItems] = useState([]);
   const [cursor, setCursor] = useState(null);
@@ -127,6 +129,11 @@ export function CommunityDirectoryModal({ onClose, onOpenChannel }) {
             aria-expanded={item.id === expanded}
             onClick={() => setExpanded((current) => current === item.id ? null : item.id)}>Channels in {item.name}</button>}
           {item.viewerRole && item.id === expanded && <CommunityChannels key={item.id} community={item} onOpenChannel={onOpenChannel} />}
+          {item.viewerRole === 'owner' && <>
+            <button type="button" className="mr-3 min-h-11 underline" aria-expanded={manageId === item.id}
+              onClick={() => setManageId((current) => current === item.id ? null : item.id)}>Members of {item.name}</button>
+            {manageId === item.id && <CommunityMembers key={item.id} id={item.id} />}
+          </>}
           {item.visibility === 'private' && item.viewerRole === 'owner' && <>
             <button type="button" className="min-h-11 underline" aria-expanded={inviteOwner === item.id}
               onClick={() => setInviteOwner((current) => current === item.id ? null : item.id)}>Invitations for {item.name}</button>

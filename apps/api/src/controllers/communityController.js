@@ -69,6 +69,8 @@ export async function joinPublicCommunity(req, res, next) {
     const result = await prisma.$transaction(async (tx) => {
       const [current] = await tx.$queryRaw`SELECT "id", "visibility" FROM "CommunitySpace" WHERE "id" = ${communityId} FOR SHARE`;
       if (!current || current.visibility !== 'public') throw notAvailable();
+      const banned = await tx.communityBan.findUnique({ where: { communityId_userId: { communityId, userId } } });
+      if (banned) throw notAvailable();
       await tx.communitySpaceMember.createMany({ data: [{ communityId, userId, role: 'member' }], skipDuplicates: true });
       return tx.communitySpace.findUniqueOrThrow({ where: { id: communityId }, select: selection(userId) });
     });

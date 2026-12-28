@@ -143,3 +143,5 @@ Original `main`: `b0718d00850e33c9412ad7450c45e77bd5fa13d5`. This is an incremen
 - Phase 07 private community admission: owners can issue, rotate and revoke a 24-hour invitation for an exact Virexo username. Only that account can redeem it, once. Private spaces stay unlisted until admission, and channel membership is still separate. Both community flags remain off by default. Request-based admission and durable community bans are distinct remaining work.
 
 - Phase 08 account-scoped outbox core: Kotlin drains pending text by account, uses the same key after lost acknowledgement, pauses on sign-in loss, and distinguishes temporary retries from items that need review. This SDK-independent policy has no Room database or WorkManager binding in this checkpoint.
+
+- Phase 07 community moderation: an owner can voluntarily ban a community member with confirmation. Membership and channel access are revoked atomically, pending invitations are invalidated, and rejoin is denied until the ban is lifted. Other conversations are untouched. A channel owner must transfer their channel first. The community feature flags remain off by default.

@@ -46,7 +46,7 @@ export async function issueCommunityInvite(req, res, next) {
     const invite = await prisma.$transaction(async (tx) => {
       await requirePrivateOwner(tx, communityId, issuerId);
       const recipient = await tx.user.findFirst({
-        where: { username, accountStatus: 'active', communitySpaces: { none: { communityId } } }, select: { id: true },
+        where: { username, accountStatus: 'active', communitySpaces: { none: { communityId } }, communityBans: { none: { communityId } } }, select: { id: true },
       });
       if (!recipient) throw invalid();
       const recipientId = recipient.id;
@@ -71,6 +71,8 @@ export async function acceptCommunityInvite(req, res, next) {
       const invite = await tx.communityInvite.findFirst({ where: usable, select: { id: true, communityId: true, issuerId: true } });
       if (!invite) throw invalid();
       await requirePrivateOwner(tx, invite.communityId, invite.issuerId);
+      const banned = await tx.communityBan.findUnique({ where: { communityId_userId: { communityId: invite.communityId, userId } } });
+      if (banned) throw invalid();
       const [locked] = await tx.$queryRaw`SELECT id FROM "CommunityInvite" WHERE id = ${invite.id} FOR UPDATE`;
       if (!locked) throw invalid();
       const now = new Date();

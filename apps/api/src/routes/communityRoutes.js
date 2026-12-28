@@ -2,6 +2,7 @@ import express from 'express';
 import { createCommunity, getCommunity, joinPublicCommunity, listCommunities, requireCommunities } from '../controllers/communityController.js';
 import { createChannel, joinChannel, listChannels } from '../controllers/communityChannelController.js';
 import { acceptCommunityInvite, issueCommunityInvite, listCommunityInvites, revokeCommunityInvite } from '../controllers/communityInviteController.js';
+import { banCommunityMember, listCommunityMembers, unbanCommunityMember } from '../controllers/communityBanController.js';
 import { authenticate } from '../middleware/auth.js';
 import { authLimiter } from '../middleware/rateLimiter.js';
 
@@ -15,6 +16,9 @@ router.get('/:id/invitations', listCommunityInvites);
 router.post('/:id/invitations', authLimiter, issueCommunityInvite);
 router.delete('/:id/invitations/:inviteId', authLimiter, revokeCommunityInvite);
 router.post('/:id/join', authLimiter, joinPublicCommunity);
+router.get('/:id/members', listCommunityMembers);
+router.post('/:id/bans/:userId', authLimiter, banCommunityMember);
+router.delete('/:id/bans/:userId', authLimiter, unbanCommunityMember);
 router.get('/:id/channels', listChannels);
 router.post('/:id/channels', authLimiter, createChannel);
 router.post('/:id/channels/:channelId/join', authLimiter, joinChannel);
