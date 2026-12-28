@@ -88,12 +88,22 @@ model ConversationMember {
   joinedAt        DateTime @default(now())
   lastReadAt      DateTime @default(now())
   lastDeliveredAt DateTime @default(now())
+  draft           ConversationDraft?
 
   user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
   conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
 
   @@unique([userId, conversationId])
   @@index([userId, conversationId])
+}
+
+model ConversationDraft {
+  memberId  String   @id
+  body      String?
+  revision  Int
+  updatedAt DateTime @updatedAt
+
+  member ConversationMember @relation(fields: [memberId], references: [id], onDelete: Cascade)
 }
 
 model Message {

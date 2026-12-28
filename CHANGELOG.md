@@ -39,3 +39,4 @@
 - Connect the private cloud adapter to draft upload and authenticated file delivery behind a disabled-by-default switch.
 - Add dry-run-first expiry for abandoned cloud drafts and keep the local cleanup command unavailable in production.
 - Replay queued text from other conversations at signed-in workspace reconnect, without requiring the user to open those chats.
+- Add a versioned, private draft API with conflict detection, behind a disabled-by-default flag.

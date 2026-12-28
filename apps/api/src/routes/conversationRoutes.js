@@ -1,4 +1,5 @@
 import express from 'express';
+import { getDraft, putDraft, requireDraftSync } from '../controllers/conversationDraftController.js';
 import {
   createOrGetDirect,
   createGroup,
@@ -39,6 +40,8 @@ router.get('/', listConversationsRules, listConversations);
 // Conversation details & group management
 router.get('/:id', getConversationById);
 router.get('/:id/presence', getDirectPresence);
+router.get('/:id/draft', requireDraftSync, getDraft);
+router.put('/:id/draft', requireDraftSync, putDraft);
 router.patch('/:id', updateGroupRules, updateGroup);
 
 // Member management

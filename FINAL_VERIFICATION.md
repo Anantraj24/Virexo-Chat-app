@@ -211,3 +211,9 @@
 
 - All 86 web tests, targeted lint, and the production Vite build passed. The three new hook tests cover reconnect, account switching, and continued replay when another conversation is denied. Vite still warns about the main chunk exceeding 500 kB uncompressed.
 - Two live local Chromium scenarios passed with disposable PostgreSQL: a lost response retried with the same key, and a persistent browser profile delivered queued text from the reopened inbox before anyone opened the original chat. The latter verified exactly one server record, recipient delivery, and converged edit/deletion history across three sessions. No cold offline launch or live deployment was tested.
+
+## Private conversation draft API
+
+- Forty-four targeted API tests passed across ten suites; API lint and build passed. Two independently authenticated sessions shared their own saved draft while another member had a separate draft and a nonmember was denied.
+- Simultaneous writes accepted one revision; stale writes and old membership scopes were rejected. A clear kept a tombstone revision. Removal of membership erased its draft. Malformed writes were rejected without publishing a message.
+- Fresh disposable PostgreSQL migration completed with no Prisma schema drift. No live migration or deployment was performed. The API remains off by default and no web controls are claimed in this checkpoint.
