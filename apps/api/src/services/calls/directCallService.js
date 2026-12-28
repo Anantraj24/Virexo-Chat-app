@@ -1,5 +1,5 @@
 import { callView, expireCall, newDirectCall } from './directCallContract.js';
-import { nextCallTransition } from './callState.js';
+import { maySignalCall, nextCallTransition } from './callState.js';
 
 const codes = new Set(['accept', 'cancel', 'decline', 'busy', 'hangup']);
 const missing = () => ({ ok: false, code: 'CALL_UNAVAILABLE' });
@@ -54,6 +54,31 @@ export function createDirectCallService(prisma, { clock = Date.now } = {}) {
         });
         return success(callView(unpack(created), actor, now));
       });
+    },
+
+    async getOpen(actor) {
+      if (!actor?.userId || !actor.deviceId) return null;
+      const rows = await prisma.directCall.findMany({
+        where: { state: { in: ['ringing', 'active'] }, OR: [{ callerId: actor.userId }, { calleeId: actor.userId }] },
+        orderBy: { createdAt: 'desc' }, take: 10,
+      });
+      const now = clock();
+      const row = rows.map(unpack).find((call) => !expireCall(call, now));
+      return row ? callView(row, actor, now) : null;
+    },
+
+    async signalTarget({ callId, actor, kind }) {
+      if (!actor?.userId || !actor.deviceId) return null;
+      const row = await prisma.directCall.findFirst({
+        where: { id: callId, state: 'active', OR: [{ callerId: actor.userId }, { calleeId: actor.userId }] },
+        include: { caller: { select: { accountStatus: true } }, callee: { select: { accountStatus: true } } },
+      });
+      if (!row || [row.caller, row.callee].some(({ accountStatus }) => accountStatus !== 'active')) return null;
+      const call = unpack(row);
+      if (expireCall(call, clock()) || !maySignalCall(call, actor, kind)) return null;
+      return actor.userId === call.callerId
+        ? { userId: call.calleeId, familyId: call.calleeDeviceId }
+        : { userId: call.callerId, familyId: call.callerDeviceId };
     },
 
     async get({ callId, actor }) {

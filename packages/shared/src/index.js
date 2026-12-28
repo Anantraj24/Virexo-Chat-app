@@ -48,6 +48,8 @@ export const SOCKET_EVENTS = {
   RECEIPTS_SYNC: 'sync:receipts',
   NOTIFICATION_NEW: 'notification:new',
   NOTIFICATION_READ: 'notification:read',
+  CALL_CHANGED: 'call:changed',
+  CALL_SIGNAL: 'call:signal',
 };
 
 export const createApiResponse = (success, data = null, error = null) => ({

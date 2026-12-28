@@ -4,11 +4,19 @@ import { authenticate } from '../middleware/auth.js';
 import { env } from '../config/env.js';
 import prisma from '../config/prisma.js';
 import { AppError, BadRequestError, NotFoundError, UnauthorizedError } from '../utils/errors.js';
+import { notifyCallChanged } from '../socket/callSignalHandler.js';
+import { getIO } from '../socket/socketServer.js';
 import { createDirectCallService } from '../services/calls/directCallService.js';
 
 const router = express.Router();
 const calls = createDirectCallService(prisma);
 const validId = (value) => typeof value === 'string' && /^[a-z0-9_-]{1,100}$/i.test(value);
+function announce(call) {
+  let io;
+  try { io = getIO(); } catch { return; } // API-only processes don't deliver sockets.
+  notifyCallChanged(io, call);
+}
+
 const unavailable = () => new NotFoundError('Call unavailable.', 'CALL_UNAVAILABLE');
 const actor = (req) => ({ userId: req.user.id, deviceId: req.sessionFamilyId });
 
@@ -33,7 +41,16 @@ router.post('/', async (req, res, next) => {
     if (!validId(conversationId) || !['audio', 'video'].includes(kind)) {
       throw new BadRequestError('Choose a direct conversation and call type.', 'INVALID_CALL');
     }
-    sendResult(res, await calls.start({ conversationId, kind, actor: actor(req) }), 201);
+    const result = await calls.start({ conversationId, kind, actor: actor(req) });
+    if (result.ok) announce(result.call);
+    sendResult(res, result, 201);
+  } catch (error) { next(error); }
+});
+
+router.get('/active', async (req, res, next) => {
+  try {
+    const call = await calls.getOpen(actor(req));
+    res.json(createApiResponse(true, { call }));
   } catch (error) { next(error); }
 });
 
@@ -51,7 +68,9 @@ router.post('/:id/actions', async (req, res, next) => {
     if (!['accept', 'cancel', 'decline', 'busy', 'hangup'].includes(action)) {
       throw new BadRequestError('That call action is not supported.', 'INVALID_CALL_ACTION');
     }
-    sendResult(res, await calls.transition({ callId: req.params.id, actor: actor(req), action }));
+    const result = await calls.transition({ callId: req.params.id, actor: actor(req), action });
+    if (result.ok) announce(result.call);
+    sendResult(res, result);
   } catch (error) { next(error); }
 });
 

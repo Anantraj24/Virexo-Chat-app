@@ -1,11 +1,11 @@
 import { isAccessSessionActive } from '../services/refreshSessionService.js';
 
-const allRooms = (userId) => `bound-sessions:${userId}`;
-const oneRoom = (userId, familyId) => `bound-session:${userId}:${familyId}`;
+export const sessionAccountRoom = (userId) => `bound-sessions:${userId}`;
+export const sessionFamilyRoom = (userId, familyId) => `bound-session:${userId}:${familyId}`;
 
 export function trackBoundSocket(socket) {
   if (socket.sessionFamilyId === undefined) return;
-  socket.join([allRooms(socket.userId), oneRoom(socket.userId, socket.sessionFamilyId)]);
+  socket.join([sessionAccountRoom(socket.userId), sessionFamilyRoom(socket.userId, socket.sessionFamilyId)]);
 
   async function active() {
     try {
@@ -29,6 +29,6 @@ export function trackBoundSocket(socket) {
 }
 
 export function closeBoundSockets(io, userId, familyId) {
-  const room = familyId === undefined ? allRooms(userId) : oneRoom(userId, familyId);
+  const room = familyId === undefined ? sessionAccountRoom(userId) : sessionFamilyRoom(userId, familyId);
   io.in(room).disconnectSockets(true);
 }

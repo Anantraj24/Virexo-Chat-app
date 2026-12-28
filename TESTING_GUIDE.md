@@ -106,3 +106,5 @@ Apply the additive migration locally, then use `COMMUNITIES_ENABLED=true` in the
 ### Direct call lifecycle (local API only)
 
 With disposable loopback PostgreSQL, apply migrations and set `DIRECT_CALLS_ENABLED=true` for manual testing. Signed-in sessions can use `POST /api/v1/calls` with a direct `conversationId` and `kind` (`audio` or `video`), `GET /api/v1/calls/:id`, and `POST /api/v1/calls/:id/actions` with an `action` (`accept`, `decline`, `busy`, `cancel`, or `hangup`). These endpoints persist call metadata only; leave the flag off in production. With the disposable test database migrated, `npm run test -w apps/api -- src/__tests__/directCalls.test.js` covers concurrent creation and acceptance, expiry, and bound login authorization.
+
+With the call flag enabled in the same local API and Socket.IO process, `GET /api/v1/calls/active` returns an open call for that account. The scoped `call:changed` event is a prompt to read its current state. `call:signal` acknowledgements indicate authorized relay, not successful media delivery. Run `npm run test -w apps/api -- src/__tests__/callSignals.test.js` against a migrated disposable database.

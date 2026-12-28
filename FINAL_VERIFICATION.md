@@ -361,3 +361,8 @@ A signed-in user can create a private or public space. Private entries are absen
 - The preceding community channel commit f7ffb0fe51c42f1f3cf362cbce5d1b18ef74d13b passed [GitHub CI run 52364006509](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52364006509).
 - Passed locally: fresh SQL migration, zero Prisma schema drift, preservation of a synthetic existing attachment during schema upgrade, Prisma generation, lint, and 32 PostgreSQL-backed API tests (6 call lifecycle plus authentication and community regressions). Simultaneous starts across overlapping conversations produced one ringing call; concurrent login acceptance selected one session. The tests exercise metadata/state, not a WebRTC connection.
 - No call buttons are enabled. Signaling, media, TURN, missed-call delivery, revocation during media, disposal of ended call metadata, APK and production rollout remain separate.
+
+## One-to-one signaling
+
+- Passed locally: 14 PostgreSQL-backed tests including actual Socket.IO connections for a caller, callee, second callee login and unrelated account. Lifecycle notice, open-call readback, selected-session offer/answer/ICE relay after reconnect, oversized-message rejection, and logout/hangup refusal were exercised. Payloads were synthetic SDP/ICE; this did not exercise media.
+- Prisma schema matched, lint and production Vite build passed. No production configuration, credentials, feature activation, browser media or real TURN connectivity were verified.

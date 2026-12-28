@@ -1,6 +1,7 @@
 import { SOCKET_EVENTS, parseConversationId, parseDeliveryPayload } from '@virexo/shared';
 import prisma from '../config/prisma.js';
 import { env } from '../config/env.js';
+import { setupCallSignal } from './callSignalHandler.js';
 import { presenceManager } from './presenceManager.js';
 import { trackDistributedPresence } from './distributedPresence.js';
 import { markDelivered, markRead, syncReceiptsForUser } from '../services/receiptService.js';
@@ -19,6 +20,7 @@ export function setupSocketHandlers(io, socket) {
   const typingTimers = new Map();
 
   socket.join(`user:${userId}`);
+  setupCallSignal(io, socket);
 
   if (env.SOCKET_REDIS_URL) trackDistributedPresence(socket);
   const { isFirstTab } = env.SOCKET_REDIS_URL ? {} : presenceManager.trackConnect(userId, socket.id);
