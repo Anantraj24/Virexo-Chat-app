@@ -49,3 +49,4 @@
 - Add a default-off anonymous static shell for cold offline launches without caching credentials or chat history.
 - Let users keep or explicitly discard their own unsent queue when signing out, without deleting queued text after a sign-out failure.
 - Add a one-shot, dry-run-first private cloud maintenance command for disposable environments.
+- Add opt-in per-chat draft autosave with offline conflict protection and safe cleanup after an acknowledged send.

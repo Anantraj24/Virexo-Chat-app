@@ -269,3 +269,8 @@
 
 - Thirty-four targeted API tests in eight suites passed, with API lint and build. On disposable PostgreSQL, the maintenance service previewed both steps without touching storage, refused apply without a provider before changing any rows, and retired then drained a due synthetic deletion job using a storage double.
 - The CLI dry-run returned zero deletions. It refused apply without storage configuration and refused production mode even when aimed at a disposable database. No scheduled worker, live storage, or production data was touched.
+
+## Optional autosave and acknowledged-send cleanup
+
+- All 92 web tests and targeted lint passed, and the opt-in production Vite build passed. Two real Chromium scenarios passed with disposable PostgreSQL: manual cross-device draft save/restore and optional autosave with acknowledged-send clearing plus a conflicting offline edit.
+- The older device kept its typed text and stopped autosave when the server revision changed. An empty composer did not clear the remote draft by itself. No live deployment or offline chat-history cache was used.

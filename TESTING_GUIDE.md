@@ -58,7 +58,7 @@ These tests exercise authenticated API delivery, expiry, and deletion retries wi
 
 ### Cross-device composer drafts
 
-On the migrated disposable database, set `DRAFT_SYNC_ENABLED=true` for the API and `VITE_DRAFT_SYNC_ENABLED=true` for the Vite development server and Playwright runner. Run the draft-sync case in `playwright.reconnect.config.js`. The test uses two sessions for one account plus the other conversation member; a stale save must not replace the server draft or clear locally typed text. Save and clear are explicit actions. The feature is disabled by default.
+On the migrated disposable database, set `DRAFT_SYNC_ENABLED=true` for the API and `VITE_DRAFT_SYNC_ENABLED=true` for the Vite development server and Playwright runner. Run the draft-sync case in `playwright.reconnect.config.js`. The test uses two sessions for one account plus the other conversation member; a stale save must not replace the server draft or clear locally typed text. Save and clear are explicit unless the user enables autosave in that chat. An acknowledged send clears only a matching draft; stale offline text stops autosave without being overwritten. The feature is disabled by default.
 
 ### Google linkage and sign-in with synthetic providers
 

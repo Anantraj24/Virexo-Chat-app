@@ -88,7 +88,7 @@ export function ChatLayout() {
 
         {import.meta.env.VITE_DRAFT_SYNC_ENABLED === 'true' && chat.currentUser?.id && chat.conversation?.id === id && !chat.editingMessage && (
           <SyncedDraftControls key={`${chat.currentUser.id}:${id}`} accountId={chat.currentUser.id} roomId={id}
-            online={online !== false} text={chat.inputText} onLoad={chat.setInputText} />
+            online={online !== false} text={chat.inputText} onLoad={chat.setInputText} confirmedSend={chat.confirmedDraftSend} />
         )}
         <MessageComposer
           inputText={chat.inputText}

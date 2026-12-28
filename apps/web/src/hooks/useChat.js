@@ -75,6 +75,7 @@ export function useChat(conversationId, jumpToMessageId = null, { online = true 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [inputText, setInputText] = useState('');
+  const [confirmedDraftSend, setConfirmedDraftSend] = useState(null);
   const [sending, setSending] = useState(false);
 
   const [pagination, setPagination] = useState({ hasNextPage: false, nextCursor: null });
@@ -500,6 +501,7 @@ export function useChat(conversationId, jumpToMessageId = null, { online = true 
     try {
       const { data: { message } } = await sendMessageRequest(payload);
       if (!isCurrent()) return;
+      if (content) setConfirmedDraftSend({ accountId, conversationId: cid, idempotencyKey, text: content });
       setMessages((prev) => {
         const canonical = prev.some((item) => item.id === message.id);
         const transient = prev.some((item) => item.id === tempId);
@@ -856,6 +858,7 @@ export function useChat(conversationId, jumpToMessageId = null, { online = true 
     loading,
     error,
     inputText,
+    confirmedDraftSend,
     sending,
     pagination,
     loadingMore,
