@@ -22,6 +22,7 @@ export const env = {
   CALL_TURN_URLS: process.env.CALL_TURN_URLS || '',
   CALL_TURN_SECRET: process.env.CALL_TURN_SECRET || '',
   PUSH_DEVICE_REGISTRATION_ENABLED: process.env.PUSH_DEVICE_REGISTRATION_ENABLED === 'true',
+  PUSH_WAKE_QUEUE_ENABLED: process.env.PUSH_WAKE_QUEUE_ENABLED === 'true',
   PUSH_REGISTRY_KEY: process.env.PUSH_REGISTRY_KEY || '',
   DIRECT_CALLS_ENABLED: process.env.DIRECT_CALLS_ENABLED === 'true',
   COMMUNITIES_ENABLED: process.env.COMMUNITIES_ENABLED === 'true',

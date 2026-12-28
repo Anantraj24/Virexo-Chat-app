@@ -137,3 +137,5 @@ For channel threads, use a disposable local database, enable the community flags
 The [push staging notes](docs/push-staging.md) explain the optional Android installation registry. `npm run verify:android-transport` tests it against the disposable API with a generated test key, without live Firebase credentials, an SDK or a device.
 
 With the local community flags enabled, open **Channel polls** in a community channel. An account allowed to post can create a poll; an enrolled reader can vote even in an announcement channel. Refresh the dialog to retrieve current totals. Verify closure with `e2e/community-polls.spec.js` and the reconnect Playwright configuration.
+
+The optional wake dispatcher is documented in [push staging](docs/push-staging.md). Run the Kotlin and PostgreSQL smoke tests with disposable data; the worker integration tests use an injected sender and never call real FCM.

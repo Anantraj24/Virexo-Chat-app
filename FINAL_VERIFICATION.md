@@ -432,3 +432,9 @@ A signed-in user can create a private or public space. Private entries are absen
 - Local opt-in tests passed: 21 focused API cases across community checks, including one-vote-per-member concurrency, announcement posting restrictions, cross-poll option rejection and closing. The additive schema matched Prisma and synthetic private attachment bytes were preserved.
 - Two actual Chromium accounts tested owner creation in an announcement channel, member voting, count refresh and owner closure. Repository lint and the enabled Vite build passed locally. Votes are stored for uniqueness; member-facing results do not expose a voter list.
 - The poll dialog refreshes on request rather than using a separate realtime feed. No production changes or deployment followed this local check.
+
+## Android wake queue
+
+- Passed 53 focused PostgreSQL and contract tests, deliberate absence of live provider credentials, migration alignment, and preservation of the synthetic pre-existing attachment. Five tests cover real message enqueue, concurrent worker claims, read suppression, revoked sessions, backoff/pruning and an incoming message superseding a leased wake. Lint passed and the disabled dispatcher exited without sending.
+- The initial test found a missing runtime import on the direct-chat path; the import was restored and the original 201 assertion plus retry regressions passed. Tests use a synthetic sender, not Firebase or an Android device.
+- The worker receives generic wake data without chat contents. It is separate from the API startup and requires explicit staging configuration. Provider acceptance is not device receipt. Existing optional local verification strips provider flags and secrets.

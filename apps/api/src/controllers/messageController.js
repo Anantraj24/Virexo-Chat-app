@@ -1,4 +1,5 @@
 import prisma from '../config/prisma.js';
+import { env } from '../config/env.js';
 import { NotFoundError, ForbiddenError, BadRequestError } from '../utils/errors.js';
 import { canPostInConversation, createApiResponse, SOCKET_EVENTS } from '@virexo/shared';
 import { receiptMembersInclude, visibleReceiptCursor } from '../services/receiptVisibility.js';
@@ -8,6 +9,7 @@ import { getIO } from '../socket/socketServer.js';
 import { deleteResource } from '../services/cloudinary.js';
 import { deleteMessageAttachments } from '../services/privateMediaCleanup.js';
 import { claimPrivateDrafts, isPrivateAttachment, privateMediaEnabled } from '../services/privateAttachmentService.js';
+import { queueDirectWake } from '../services/push/pushWakeQueue.js';
 import { triggerNotification } from './notificationController.js';
 
 const DELETE_FOR_EVERYONE_WINDOW_MS = 2 * 60 * 1000;
@@ -150,6 +152,10 @@ export async function createMessage(req, res, next) {
     }, { isolationLevel: 'ReadCommitted' });
 
     if (isExisting) return res.status(200).json(createApiResponse(true, { message, isExisting }));
+
+    if (conversation.type === 'direct' && env.PUSH_DEVICE_REGISTRATION_ENABLED && env.PUSH_WAKE_QUEUE_ENABLED) {
+      void queueDirectWake(prisma, message).catch(() => {}); // Push never blocks a committed message.
+    }
 
     try {
       const io = getIO();

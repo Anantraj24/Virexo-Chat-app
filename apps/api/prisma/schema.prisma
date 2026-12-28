@@ -229,6 +229,7 @@ model Message {
   @@index([senderId, createdAt(sort: Desc)])
   @@index([isPinned, createdAt(sort: Desc)])
   savedBy SavedMessage[]
+  pushWakes PushWake[]
 }
 
 model PrivateUpload {
@@ -484,6 +485,8 @@ model PushDevice {
   updatedAt DateTime @updatedAt
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
+  wake PushWake?
+
   @@unique([userId, familyId])
   @@index([updatedAt])
 }
@@ -524,4 +527,22 @@ model CommunityPollVote {
 
   @@id([pollId, userId])
   @@index([optionId])
+}
+
+model PushWake {
+  deviceId String @id
+  messageId String
+  messageAt DateTime
+  revision Int @default(1)
+  attempts Int @default(0)
+  retryAt DateTime
+  expiresAt DateTime
+  leaseToken String?
+  leasedUntil DateTime?
+  device PushDevice @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  message Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+
+  @@index([retryAt])
+  @@index([expiresAt])
+  @@index([messageId])
 }

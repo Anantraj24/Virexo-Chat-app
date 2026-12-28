@@ -153,3 +153,5 @@ Original `main`: `b0718d00850e33c9412ad7450c45e77bd5fa13d5`. This is an incremen
 - Phase 08 optional push registration: an opted-in Android client can enroll and revoke a Firebase Installation ID on its signed-in session. Only sealed identifiers are stored, and sign-out removes affected registrations while enabled. Kotlin and the local API work end to end with synthetic IDs. The FCM sender is an adapter with mock coverage only, not an enabled notification delivery worker.
 
 - Phase 07 channel polls: community members create distinct choices where posting is allowed, cast/change one vote each and see aggregate counts without a voter list. The author or a channel manager can close a poll. Results refresh on demand. Existing community flags remain off by default.
+
+- Phase 08 optional push worker: committed direct messages can enqueue one generic wake per eligible installation. A bounded worker claims jobs atomically, checks the message and authenticated session before sending, and retries temporary errors without dropping newer jobs. The queue and dispatcher are off by default; a staged provider and real device must still be verified.
