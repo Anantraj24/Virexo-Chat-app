@@ -40,6 +40,7 @@ export const updatePrivacyRules = [
     .optional()
     .isIn(['everyone', 'friends', 'none'])
     .withMessage('allowDirectMessages must be one of: everyone, friends, none'),
+  body('readReceipts').optional().isIn(['everyone', 'nobody']).withMessage('readReceipts must be everyone or nobody'),
   handleValidationErrors,
 ];
 

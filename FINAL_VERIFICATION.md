@@ -117,3 +117,8 @@
 
 - Passed: 34 focused API tests with disposable PostgreSQL, and seven focused web tests. An older delivery update and concurrent read do not replace a newer delivery timestamp. Outgoing message status updates in the web view without fetching history again.
 - Lint, Prisma generation and web build passed. No schema, production database or provider was changed. Reconnect gap recovery and receipt privacy in stored snapshots are separate gates.
+
+## Shared receipt privacy checkpoint
+
+- Passed: 21 API tests on disposable PostgreSQL and all 80 web tests. The new privacy test turns sharing off, checks history, jump-to-message, conversation detail/list and reconnect snapshots from another member, then verifies the owner still sees their own read state and can turn sharing back on.
+- The web control is under Privacy & Security. Live network/provider tests and physical-device verification remain open. No production data, provider or schema changes were made.

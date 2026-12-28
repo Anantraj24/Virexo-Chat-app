@@ -102,7 +102,7 @@ export async function updateProfile(req, res, next) {
 // PATCH /api/v1/users/privacy — Update Privacy Settings
 export async function updatePrivacy(req, res, next) {
   try {
-    const { showOnlineStatus, showLastSeen, allowDirectMessages } = req.body;
+    const { showOnlineStatus, showLastSeen, allowDirectMessages, readReceipts } = req.body;
     const userId = req.user.id || req.user.id;
     
     const user = await prisma.user.findUnique({ where: { id: userId } });
@@ -116,6 +116,7 @@ export async function updatePrivacy(req, res, next) {
     if (showOnlineStatus !== undefined) privacySettings.showOnlineStatus = showOnlineStatus;
     if (showLastSeen !== undefined) privacySettings.showLastSeen = showLastSeen;
     if (allowDirectMessages !== undefined) privacySettings.allowDirectMessages = allowDirectMessages;
+    if (readReceipts !== undefined) privacySettings.readReceipts = readReceipts;
 
     const updatedUser = await prisma.user.update({
       where: { id: userId },

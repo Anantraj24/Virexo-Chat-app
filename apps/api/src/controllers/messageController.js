@@ -1,6 +1,7 @@
 import prisma from '../config/prisma.js';
 import { NotFoundError, ForbiddenError, BadRequestError } from '../utils/errors.js';
 import { createApiResponse, SOCKET_EVENTS } from '@virexo/shared';
+import { receiptMembersInclude, visibleReceiptCursor } from '../services/receiptVisibility.js';
 import { advanceReceiptCursor } from '../services/receiptCursor.js';
 import { markRead } from '../services/receiptService.js';
 import { getIO } from '../socket/socketServer.js';
@@ -22,7 +23,6 @@ const messageInclude = {
   },
   attachments: true,
   reactions: true,
-  readBy: true,
   audit: true
 };
 
@@ -187,7 +187,7 @@ export async function getMessageHistory(req, res, next) {
 
     const conversation = await prisma.conversation.findUnique({
       where: { id: conversationId },
-      include: { members: true }
+      include: { members: receiptMembersInclude }
     });
 
     if (!conversation) {
@@ -218,7 +218,8 @@ export async function getMessageHistory(req, res, next) {
     const nextBoundary = hasNextPage ? itemsDesc.at(-1) : null;
     const nextCursor = nextBoundary?.createdAt.toISOString() ?? null;
 
-    const otherMembers = conversation.members.filter((m) => m.userId !== currentUserId);
+    const memberCursors = conversation.members.map((m) => visibleReceiptCursor(m, currentUserId));
+    const otherMembers = memberCursors.filter((m) => m.userId !== currentUserId);
 
     const items = itemsDesc.reverse().map((msgObj) => {
       const msgDate = new Date(msgObj.createdAt);
@@ -254,7 +255,7 @@ export async function getMessageHistory(req, res, next) {
           nextCursorId: nextBoundary?.id ?? null,
         },
         unreadCount,
-        memberCursors: conversation.members,
+        memberCursors,
       })
     );
   } catch (error) {
@@ -269,7 +270,7 @@ export async function getMessagesAround(req, res, next) {
 
     const conversation = await prisma.conversation.findUnique({
       where: { id: conversationId },
-      include: { members: true }
+      include: { members: receiptMembersInclude }
     });
 
     if (!conversation) {
@@ -321,7 +322,8 @@ export async function getMessagesAround(req, res, next) {
       ...olderMessages,
     ];
 
-    const otherMembers = conversation.members.filter((m) => m.userId !== currentUserId);
+    const memberCursors = conversation.members.map((m) => visibleReceiptCursor(m, currentUserId));
+    const otherMembers = memberCursors.filter((m) => m.userId !== currentUserId);
 
     const items = combinedDesc.reverse().map((msgObj) => {
       const msgDate = new Date(msgObj.createdAt);

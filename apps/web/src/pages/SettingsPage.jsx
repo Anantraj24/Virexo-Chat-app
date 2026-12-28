@@ -71,6 +71,7 @@ export function SettingsPage() {
   const [allowDirectMessages, setAllowDirectMessages] = useState(
     user?.privacySettings?.allowDirectMessages || 'everyone'
   );
+  const [shareReceipts, setShareReceipts] = useState((user?.privacySettings?.readReceipts ?? 'everyone') === 'everyone');
   const [savingPrivacy, setSavingPrivacy] = useState(false);
 
   // Notification Settings State
@@ -166,6 +167,7 @@ export function SettingsPage() {
         showOnlineStatus,
         showLastSeen,
         allowDirectMessages,
+        readReceipts: shareReceipts ? 'everyone' : 'nobody',
       });
 
       if (user) {
@@ -500,6 +502,19 @@ export function SettingsPage() {
                   checked={showLastSeen}
                   onChange={(e) => setShowLastSeen(e.target.checked)}
                   className="w-4 h-4 rounded border-zinc-700 bg-zinc-800 text-indigo-600 focus:ring-indigo-500"
+                />
+              </label>
+
+              <label className="flex items-center justify-between gap-3 p-3.5 rounded-xl bg-zinc-950/50 border border-zinc-800 cursor-pointer">
+                <div>
+                  <div className="text-xs font-semibold text-zinc-200">Share delivery and read receipts</div>
+                  <div className="text-[11px] text-zinc-500 mt-0.5">Let other participants see when their messages arrive or are read.</div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={shareReceipts}
+                  onChange={(e) => setShareReceipts(e.target.checked)}
+                  className="w-4 h-4 shrink-0 rounded border-zinc-700 bg-zinc-800 text-indigo-600 focus:ring-indigo-500"
                 />
               </label>
 

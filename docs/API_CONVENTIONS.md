@@ -195,3 +195,7 @@ Keep the same `idempotencyKey` and original request body on a retry. With the sc
 ### Paginating message history
 
 Continue older history with `cursor=pagination.nextCursor` and `cursorId=pagination.nextCursorId`. Pages use descending creation time and descending message ID for the query, then return messages oldest to newest within a page. The continuation is a value boundary, so it still works if the boundary row is later removed. Legacy clients may send only the timestamp; that compatibility path can skip rows with the same timestamp. A cursor ID without a timestamp returns HTTP 400.
+
+### Shared receipt visibility
+
+`PATCH /api/v1/users/privacy` accepts `readReceipts: "everyone"` or `"nobody"`. The private setting suppresses delivery and read events to other participants and returns null shared cursors in history, conversations, and sync. The account still retains its own delivery/read state and unread counts. This setting cannot retract timestamps a client already received. Public message payloads no longer include the internal `readBy` rows; clients should use the filtered cursors and public status.

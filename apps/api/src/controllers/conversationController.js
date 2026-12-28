@@ -5,6 +5,7 @@ import { triggerNotification } from './notificationController.js';
 import { getIO } from '../socket/socketServer.js';
 import { env } from '../config/env.js';
 import { presenceManager } from '../socket/presenceManager.js';
+import { visibleReceiptCursor } from '../services/receiptVisibility.js';
 import { readDistributedPresence } from '../socket/distributedPresence.js';
 
 // Helper: Generate a unique string for a direct conversation between two users
@@ -23,12 +24,24 @@ const conversationInclude = {
           displayName: true,
           avatarUrl: true,
           bio: true,
-          role: true
+          role: true,
+          privacySettings: true
         }
       }
     }
   }
 };
+
+function serializeConversation(conversation, viewerId) {
+  return {
+    ...conversation,
+    members: conversation.members.map((member) => {
+      const publicUser = { ...member.user };
+      delete publicUser.privacySettings;
+      return { ...member, ...visibleReceiptCursor(member, viewerId), user: publicUser };
+    }),
+  };
+}
 
 // POST /api/v1/conversations/direct — Create or Retrieve Direct DM Conversation
 export async function createOrGetDirect(req, res, next) {
@@ -55,7 +68,7 @@ export async function createOrGetDirect(req, res, next) {
 
     if (conversation) {
       return res.status(200).json(
-        createApiResponse(true, { conversation, isExisting: true })
+        createApiResponse(true, { conversation: serializeConversation(conversation, currentUserId), isExisting: true })
       );
     }
 
@@ -76,7 +89,7 @@ export async function createOrGetDirect(req, res, next) {
     });
 
     res.status(201).json(
-      createApiResponse(true, { conversation, isExisting: false })
+      createApiResponse(true, { conversation: serializeConversation(conversation, currentUserId), isExisting: false })
     );
   } catch (error) {
     next(error);
@@ -125,7 +138,7 @@ export async function createGroup(req, res, next) {
       include: conversationInclude
     });
 
-    res.status(201).json(createApiResponse(true, { conversation }));
+    res.status(201).json(createApiResponse(true, { conversation: serializeConversation(conversation, currentUserId) }));
   } catch (error) {
     next(error);
   }
@@ -161,7 +174,7 @@ export async function listConversations(req, res, next) {
 
     res.status(200).json(
       createApiResponse(true, {
-        conversations: items,
+        conversations: items.map((item) => serializeConversation(item, currentUserId)),
         pagination: {
           limit,
           hasNextPage,
@@ -194,7 +207,7 @@ export async function getConversationById(req, res, next) {
       throw new ForbiddenError('You are not a member of this conversation', 'NOT_A_MEMBER');
     }
 
-    res.status(200).json(createApiResponse(true, { conversation }));
+    res.status(200).json(createApiResponse(true, { conversation: serializeConversation(conversation, currentUserId) }));
   } catch (error) {
     next(error);
   }
@@ -274,7 +287,7 @@ export async function updateGroup(req, res, next) {
     });
 
     res.status(200).json(
-      createApiResponse(true, { conversation: updatedConversation, message: 'Group updated successfully' })
+      createApiResponse(true, { conversation: serializeConversation(updatedConversation, currentUserId), message: 'Group updated successfully' })
     );
   } catch (error) {
     next(error);
@@ -346,7 +359,7 @@ export async function addMembers(req, res, next) {
     });
 
     res.status(200).json(
-      createApiResponse(true, { conversation: updatedConversation, message: `${newMemberIds.length} member(s) added successfully` })
+      createApiResponse(true, { conversation: serializeConversation(updatedConversation, currentUserId), message: `${newMemberIds.length} member(s) added successfully` })
     );
   } catch (error) {
     next(error);
@@ -482,7 +495,7 @@ export async function updateMemberRole(req, res, next) {
 
     res.status(200).json(
       createApiResponse(true, {
-        conversation: updatedConversation,
+        conversation: serializeConversation(updatedConversation, currentUserId),
         message: `Member role updated to ${role}`,
       })
     );
@@ -604,7 +617,7 @@ export async function transferOwnership(req, res, next) {
     });
 
     res.status(200).json(
-      createApiResponse(true, { conversation: updatedConversation, message: 'Group ownership transferred successfully' })
+      createApiResponse(true, { conversation: serializeConversation(updatedConversation, currentUserId), message: 'Group ownership transferred successfully' })
     );
   } catch (error) {
     next(error);

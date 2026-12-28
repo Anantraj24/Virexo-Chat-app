@@ -1,5 +1,6 @@
 import prisma from '../config/prisma.js';
 import { SOCKET_EVENTS } from '@virexo/shared';
+import { receiptMembersInclude, sharesReceipts, visibleReceiptCursor } from './receiptVisibility.js';
 import { advanceReceiptCursor } from './receiptCursor.js';
 import { getIO } from '../socket/socketServer.js';
 
@@ -18,17 +19,15 @@ export async function markDelivered(conversationId, userId, messageId) {
     const [member] = await advanceReceiptCursor(prisma, { conversationId, userId, date: targetDate });
     if (!member) return null;
 
-    // Broadcast delivery receipt to conversation room
     try {
-      const io = getIO();
-      io.to(`conversation:${conversationId}`).emit(SOCKET_EVENTS.RECEIPT_UPDATE, {
-        conversationId,
-        userId,
-        status: 'delivered',
-        lastDeliveredAt: member.lastDeliveredAt.toISOString(),
-      });
+      const user = await prisma.user.findUnique({ where: { id: userId }, select: { privacySettings: true } });
+      if (user && sharesReceipts(user.privacySettings)) {
+        getIO().to(`conversation:${conversationId}`).emit(SOCKET_EVENTS.RECEIPT_UPDATE, {
+          conversationId, userId, status: 'delivered', lastDeliveredAt: member.lastDeliveredAt.toISOString(),
+        });
+      }
     } catch {
-      // Ignore if socket IO server is not booted in test mode
+      // Persisted receipts remain available even without a socket transport.
     }
 
     return member.lastDeliveredAt;
@@ -64,14 +63,7 @@ export async function markRead(conversationId, userId) {
         unreadCount,
       });
 
-      // Privacy check: only broadcast read receipt if user's setting allows it
-      let privacySetting = 'everyone';
-      if (user.privacySettings) {
-        const ps = typeof user.privacySettings === 'string' ? JSON.parse(user.privacySettings) : user.privacySettings;
-        if (ps.readReceipts) privacySetting = ps.readReceipts;
-      }
-      
-      if (privacySetting !== 'nobody') {
+      if (sharesReceipts(user.privacySettings)) {
         io.to(`conversation:${conversationId}`).emit(SOCKET_EVENTS.RECEIPT_UPDATE, {
           conversationId,
           userId,
@@ -97,7 +89,7 @@ export async function syncReceiptsForUser(userId) {
           some: { userId }
         }
       },
-      include: { members: true }
+      include: { members: receiptMembersInclude }
     });
     
     const syncData = {};
@@ -119,11 +111,7 @@ export async function syncReceiptsForUser(userId) {
         unreadCount,
         lastReadAt: member.lastReadAt,
         lastDeliveredAt: member.lastDeliveredAt,
-        members: conv.members.map((m) => ({
-          userId: m.userId,
-          lastReadAt: m.lastReadAt,
-          lastDeliveredAt: m.lastDeliveredAt,
-        })),
+        members: conv.members.map((m) => visibleReceiptCursor(m, userId)),
       };
     }
 
