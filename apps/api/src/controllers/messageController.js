@@ -6,6 +6,7 @@ import { advanceReceiptCursor } from '../services/receiptCursor.js';
 import { markRead } from '../services/receiptService.js';
 import { getIO } from '../socket/socketServer.js';
 import { deleteResource } from '../services/cloudinary.js';
+import { deleteMessageAttachments } from '../services/privateMediaCleanup.js';
 import { claimPrivateDrafts, isPrivateAttachment, privateMediaEnabled } from '../services/privateAttachmentService.js';
 import { triggerNotification } from './notificationController.js';
 
@@ -460,29 +461,30 @@ export async function deleteMessage(req, res, next) {
     }
 
     // Delete attachments from DB
-    await prisma.attachment.deleteMany({ where: { messageId: id } });
-
-    const updatedMessage = await prisma.message.update({
-      where: { id },
-      data: {
-        isDeleted: true,
-        content: '[This message was deleted]',
-        audit: {
-          upsert: {
-            create: {
-              deletedAt: new Date(),
-              deletedById: currentUserId,
-              deletionScope: 'self'
-            },
-            update: {
-              deletedAt: new Date(),
-              deletedById: currentUserId,
-              deletionScope: 'self'
+    const updatedMessage = await prisma.$transaction(async (tx) => {
+      await deleteMessageAttachments(tx, id);
+      return tx.message.update({
+        where: { id },
+        data: {
+          isDeleted: true,
+          content: '[This message was deleted]',
+          audit: {
+            upsert: {
+              create: {
+                deletedAt: new Date(),
+                deletedById: currentUserId,
+                deletionScope: 'self'
+              },
+              update: {
+                deletedAt: new Date(),
+                deletedById: currentUserId,
+                deletionScope: 'self'
+              }
             }
           }
-        }
-      },
-      include: messageInclude
+        },
+        include: messageInclude
+      });
     });
 
     try {
@@ -537,29 +539,30 @@ export async function deleteMessageForEveryone(req, res, next) {
       }
     }
 
-    await prisma.attachment.deleteMany({ where: { messageId: id } });
-
-    const updatedMessage = await prisma.message.update({
-      where: { id },
-      data: {
-        isDeleted: true,
-        content: '[This message was deleted]',
-        audit: {
-          upsert: {
-            create: {
-              deletedAt: new Date(),
-              deletedById: currentUserId,
-              deletionScope: 'everyone'
-            },
-            update: {
-              deletedAt: new Date(),
-              deletedById: currentUserId,
-              deletionScope: 'everyone'
+    const updatedMessage = await prisma.$transaction(async (tx) => {
+      await deleteMessageAttachments(tx, id);
+      return tx.message.update({
+        where: { id },
+        data: {
+          isDeleted: true,
+          content: '[This message was deleted]',
+          audit: {
+            upsert: {
+              create: {
+                deletedAt: new Date(),
+                deletedById: currentUserId,
+                deletionScope: 'everyone'
+              },
+              update: {
+                deletedAt: new Date(),
+                deletedById: currentUserId,
+                deletionScope: 'everyone'
+              }
             }
           }
-        }
-      },
-      include: messageInclude
+        },
+        include: messageInclude
+      });
     });
 
     try {

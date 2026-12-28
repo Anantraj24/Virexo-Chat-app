@@ -41,3 +41,13 @@ Keep `EMAIL_OTP_ENABLED=false` until the additive email-login challenge migratio
 ## Message send-key index rollout
 
 Migration `20261228110500_scoped_message_send_keys` creates the conversation/sender/key uniqueness index before removing the old global key index. It changes no message IDs or content. On a database with the previous index, ordinary sends and same-scope retries remain valid, but using the exact same key in multiple scopes is not available until the operator applies the migration. Rehearse on a copy and plan for index-build write contention. Do not roll back to the global constraint after cross-scope duplicate keys exist without a separate data-preserving database plan. Do not run this migration automatically on a live database.
+
+## Local private attachment cleanup
+
+The development/test storage provider removes an attached file within the message deletion transaction. A local operator can inspect a batch of up to 100 expired or orphaned rows without deleting them:
+
+```sh
+node apps/api/scripts/prune-private-media.mjs
+```
+
+With a disposable `virexo_dev` or `virexo_test` database on loopback and the local feature flag enabled, pass `--apply` to remove that batch. Linked attachments and unexpired pending drafts are not included. This command refuses production or remote databases. It does not clean legacy Cloudinary files or run on a schedule.

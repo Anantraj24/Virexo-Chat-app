@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import request from 'supertest';
 import app from '../app.js';
+import { pruneLocalPrivateUploads } from '../services/privateMediaCleanup.js';
 import { env } from '../config/env.js';
 import { cleanCollections, createConversation, createTestUser, prisma } from './testSetup.js';
 
@@ -72,6 +73,27 @@ describe('Publishing private attachments to a conversation', () => {
     await prisma.conversationMember.delete({ where: { userId_conversationId: { userId: peer.user.id, conversationId: room.id } } });
     await as(peer, 'get', url).expect(404);
     await as(sender, 'delete', `/api/v1/messages/${message.id}/everyone`).expect(200);
+    expect(await prisma.privateUpload.findUnique({ where: { id: draft.id } })).toBeNull();
     await as(sender, 'get', url).expect(404);
   });
+
+  it('prunes expired and orphaned local bytes without removing live drafts or attached files', async () => {
+    const owner = await createTestUser();
+    const room = await createConversation([{ userId: owner.user.id }]);
+    const published = await prepare(owner, room);
+    await publish(owner, room, [published.id]).expect(201);
+    const [old, orphan, pending] = await Promise.all([
+      prepare(owner, room), prepare(owner, room), prepare(owner, room),
+    ]);
+    await prisma.privateUpload.update({ where: { id: old.id }, data: { expiresAt: new Date(0) } });
+    await prisma.privateUpload.update({ where: { id: orphan.id }, data: { claimedAt: new Date() } });
+    const dryRun = await pruneLocalPrivateUploads(prisma);
+    expect(dryRun).toEqual({ eligible: 2, deleted: 0 });
+    expect(await prisma.privateUpload.count()).toBe(4);
+    const applied = await pruneLocalPrivateUploads(prisma, { apply: true });
+    expect(applied).toEqual({ eligible: 2, deleted: 2 });
+    expect((await prisma.privateUpload.findMany({ select: { id: true } })).map(({ id }) => id).sort())
+      .toEqual([pending.id, published.id].sort());
+  });
+
 });

@@ -169,3 +169,8 @@
 
 - Passed all 83 web tests, lint, production web build, and one browser integration using two authenticated Chromium sessions and disposable PostgreSQL. The sender picked a synthetic PNG, published its private draft, and the recipient downloaded the same bytes and filename from the authenticated API.
 - The legacy upload path remains the default. Cloudinary/private production storage, private inline playback, permanent storage cleanup and mobile device testing were not verified.
+
+## Local private file cleanup
+
+- Passed 31 API tests on disposable PostgreSQL, plus API build and lint. Deleting a message removed its local private file bytes in the same transaction. A bounded prune retained linked attachments and active drafts while clearing synthetic expired and orphaned records. The local CLI dry-run completed without deleting anything.
+- No schema changes, production cleanup, scheduled retention, or Cloudinary deletion verification in this checkpoint.
