@@ -14,3 +14,4 @@
 - Validate incoming chat events and scope explicit delivery receipts to their conversation. Share V1 socket fixtures with future clients.
 - Show privacy-aware online status for the active direct chat using expiring per-device Redis leases when fanout is enabled.
 - Define reusable REST error fixtures, bound request IDs, and keep request content and internal exceptions out of HTTP logs.
+- Keep refresh sessions within their original lifetime and serialize sign-in, revocation, and password-reset session writes for each account.

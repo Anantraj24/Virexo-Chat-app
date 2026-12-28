@@ -1,0 +1,90 @@
+import prisma from '../config/prisma.js';
+import { generateRefreshTokenUntil, hashToken } from '../utils/token.js';
+
+async function withAccountSessionLock(userId, operation) {
+  return prisma.$transaction(async (tx) => {
+    // All rotation and logout operations for one account serialize on its existing user row.
+    const users = await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${userId} FOR UPDATE`;
+    if (users.length === 0) return null;
+    return operation(tx);
+  }, { isolationLevel: 'ReadCommitted' });
+}
+
+export function createAuthenticatedRefreshSession(userId, expectedPasswordHash, { token, familyId, expiresAt }) {
+  return withAccountSessionLock(userId, async (tx) => {
+    const user = await tx.user.findUnique({
+      where: { id: userId },
+      select: { passwordHash: true, accountStatus: true },
+    });
+    // Password verification happened before the lock; a reset may have changed the account.
+    if (user.accountStatus === 'suspended' || user.passwordHash !== expectedPasswordHash) return false;
+
+    await tx.refreshToken.deleteMany({ where: { userId, expiresAt: { lte: new Date() } } });
+    const overflow = await tx.refreshToken.findMany({
+      where: { userId },
+      select: { id: true },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      skip: 9,
+    });
+    if (overflow.length) {
+      await tx.refreshToken.deleteMany({ where: { userId, id: { in: overflow.map(({ id }) => id) } } });
+    }
+    await tx.refreshToken.create({ data: { userId, familyId, hash: hashToken(token), expiresAt } });
+    return true;
+  });
+}
+
+export async function rotateRefreshSession({ userId, familyId, exp }, rawToken) {
+  const hash = hashToken(rawToken);
+  return withAccountSessionLock(userId, async (tx) => {
+    const user = await tx.user.findUnique({
+      where: { id: userId },
+      select: { id: true, username: true, email: true, role: true, accountStatus: true },
+    });
+    const family = { userId, familyId };
+
+    if (user.accountStatus === 'suspended') {
+      await tx.refreshToken.deleteMany({ where: family });
+      return { error: 'ACCOUNT_SUSPENDED' };
+    }
+
+    const existing = await tx.refreshToken.findFirst({ where: { ...family, hash } });
+    if (!existing) {
+      await tx.refreshToken.deleteMany({ where: family });
+      return { error: 'TOKEN_REUSE_DETECTED' };
+    }
+
+    const expirySeconds = Math.min(exp, Math.floor(existing.expiresAt.getTime() / 1000));
+    if (expirySeconds <= Math.floor(Date.now() / 1000)) {
+      await tx.refreshToken.deleteMany({ where: family });
+      return { error: 'INVALID_REFRESH_TOKEN' };
+    }
+
+    const token = generateRefreshTokenUntil(user, familyId, expirySeconds);
+    const expiresAt = new Date(expirySeconds * 1000);
+    await tx.refreshToken.delete({ where: { id: existing.id } });
+    await tx.refreshToken.create({
+      data: { ...family, hash: hashToken(token), expiresAt },
+    });
+
+    return { token, expiresAt, user };
+  });
+}
+
+export function revokeRefreshSessions(userId, familyId) {
+  return withAccountSessionLock(userId, (tx) =>
+    tx.refreshToken.deleteMany({ where: { userId, ...(familyId ? { familyId } : {}) } })
+  );
+}
+
+export function updatePasswordAndRevokeSessions({ userId, resetHash, passwordHash }) {
+  return withAccountSessionLock(userId, async (tx) => {
+    const updated = await tx.user.updateMany({
+      where: { id: userId, passwordResetToken: resetHash, passwordResetExpires: { gt: new Date() } },
+      data: { passwordHash, passwordResetToken: null, passwordResetExpires: null },
+    });
+    if (updated.count !== 1) return false;
+    await tx.refreshToken.deleteMany({ where: { userId } });
+    return true;
+  });
+}

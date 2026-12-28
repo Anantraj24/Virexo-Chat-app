@@ -12,10 +12,12 @@ import { BadRequestError, UnauthorizedError } from '../utils/errors.js';
 import { createApiResponse } from '@virexo/shared';
 import { env } from '../config/env.js';
 import { sendVerificationEmail, sendPasswordResetEmail } from '../services/emailService.js';
+import { createAuthenticatedRefreshSession, rotateRefreshSession, revokeRefreshSessions, updatePasswordAndRevokeSessions } from '../services/refreshSessionService.js';
 
 // Constants
 const VERIFICATION_TOKEN_EXPIRY_HOURS = 24;
 const RESET_TOKEN_EXPIRY_MINUTES = 60;
+const DAY_MS = 24 * 60 * 60 * 1000;
 const RESEND_COOLDOWN_SECONDS = 60;
 
 // Helper to generate a cryptographically secure hex token
@@ -24,12 +26,12 @@ function generateSecureToken() {
 }
 
 // Helper to set HttpOnly refresh token cookie
-function setRefreshTokenCookie(res, token, expiresInDays) {
+function setRefreshTokenCookie(res, token, maxAgeMs) {
   res.cookie('refreshToken', token, {
     httpOnly: true,
     secure: env.isProduction,
     sameSite: env.isProduction ? 'none' : 'lax', // Support cross-origin Vercel/Render deployment
-    maxAge: expiresInDays * 24 * 60 * 60 * 1000,
+    maxAge: maxAgeMs,
     path: '/api/v1/auth',
   });
 }
@@ -94,14 +96,14 @@ export async function signup(req, res, next) {
         userId: user.id,
         hash: hashedRefresh,
         familyId,
-        expiresAt: new Date(Date.now() + expiresInDays * 24 * 60 * 60 * 1000),
+        expiresAt: new Date(Date.now() + expiresInDays * DAY_MS),
       }
     });
 
     // Fire-and-forget: send verification email (signup succeeds even if email fails)
     sendVerificationEmail(user.email, user.username, rawVerificationToken);
 
-    setRefreshTokenCookie(res, refreshToken, expiresInDays);
+    setRefreshTokenCookie(res, refreshToken, expiresInDays * DAY_MS);
     const accessToken = generateAccessToken(user);
 
     const safeUser = { ...user };
@@ -147,29 +149,14 @@ export async function login(req, res, next) {
 
     const familyId = crypto.randomUUID();
     const { token: refreshToken, expiresInDays } = generateRefreshToken(user, familyId, rememberMe);
-    const hashedRefresh = hashToken(refreshToken);
-
-    // Limit active sessions array to max 10 sessions per user
-    const userTokens = await prisma.refreshToken.findMany({
-      where: { userId: user.id },
-      orderBy: { createdAt: 'asc' }
+    const created = await createAuthenticatedRefreshSession(user.id, user.passwordHash, {
+      token: refreshToken,
+      familyId,
+      expiresAt: new Date(Date.now() + expiresInDays * DAY_MS),
     });
+    if (!created) throw new UnauthorizedError('Invalid username/email or password', 'INVALID_CREDENTIALS');
 
-    if (userTokens.length >= 10) {
-      // Delete the oldest token
-      await prisma.refreshToken.delete({ where: { id: userTokens[0].id } });
-    }
-
-    await prisma.refreshToken.create({
-      data: {
-        userId: user.id,
-        hash: hashedRefresh,
-        familyId,
-        expiresAt: new Date(Date.now() + expiresInDays * 24 * 60 * 60 * 1000),
-      }
-    });
-
-    setRefreshTokenCookie(res, refreshToken, expiresInDays);
+    setRefreshTokenCookie(res, refreshToken, expiresInDays * DAY_MS);
     const accessToken = generateAccessToken(user);
 
     const safeUser = { ...user };
@@ -197,59 +184,24 @@ export async function refresh(req, res, next) {
     }
 
     const decoded = verifyRefreshToken(rawRefreshToken);
-    if (!decoded) {
+    if (!decoded || typeof decoded.userId !== 'string' || !decoded.userId ||
+        typeof decoded.familyId !== 'string' || !decoded.familyId || !Number.isSafeInteger(decoded.exp)) {
       clearRefreshTokenCookie(res);
       throw new UnauthorizedError('Refresh token invalid or expired', 'INVALID_REFRESH_TOKEN');
     }
 
-    const hashedInput = hashToken(rawRefreshToken);
-    const user = await prisma.user.findUnique({ where: { id: decoded.userId } });
-
-    if (!user) {
+    const session = await rotateRefreshSession(decoded, rawRefreshToken);
+    if (!session || session.error) {
       clearRefreshTokenCookie(res);
-      throw new UnauthorizedError('User session not found', 'USER_NOT_FOUND');
+      const code = session?.error || 'USER_NOT_FOUND';
+      const message = code === 'TOKEN_REUSE_DETECTED'
+        ? 'This session was revoked. Please sign in again.'
+        : 'Refresh token invalid or expired';
+      throw new UnauthorizedError(message, code);
     }
 
-    const existingToken = await prisma.refreshToken.findFirst({
-      where: { 
-        userId: user.id,
-        hash: hashedInput 
-      }
-    });
-
-    // TOKEN REUSE DETECTION TRIGGERED
-    if (!existingToken) {
-      // Invalidate ALL tokens in this family
-      await prisma.refreshToken.deleteMany({
-        where: {
-          userId: user.id,
-          familyId: decoded.familyId
-        }
-      });
-      clearRefreshTokenCookie(res);
-      throw new UnauthorizedError(
-        'Security alert: Attempted reuse of revoked token. Session revoked.',
-        'TOKEN_REUSE_DETECTED'
-      );
-    }
-
-    // Token is valid -> ROTATE
-    await prisma.refreshToken.delete({ where: { id: existingToken.id } });
-
-    const { token: newRefreshToken, expiresInDays } = generateRefreshToken(user, decoded.familyId, true);
-    const newHashedRefresh = hashToken(newRefreshToken);
-
-    await prisma.refreshToken.create({
-      data: {
-        userId: user.id,
-        hash: newHashedRefresh,
-        familyId: decoded.familyId,
-        expiresAt: new Date(Date.now() + expiresInDays * 24 * 60 * 60 * 1000),
-      }
-    });
-
-    setRefreshTokenCookie(res, newRefreshToken, expiresInDays);
-    const accessToken = generateAccessToken(user);
+    setRefreshTokenCookie(res, session.token, Math.max(0, session.expiresAt.getTime() - Date.now()));
+    const accessToken = generateAccessToken(session.user);
 
     res.status(200).json(
       createApiResponse(true, {
@@ -266,16 +218,10 @@ export async function logout(req, res, next) {
   try {
     const rawRefreshToken = req.cookies?.refreshToken;
     if (rawRefreshToken) {
-      const hashedInput = hashToken(rawRefreshToken);
       const decoded = verifyRefreshToken(rawRefreshToken);
-
-      if (decoded?.userId) {
-        await prisma.refreshToken.deleteMany({
-          where: {
-            userId: decoded.userId,
-            hash: hashedInput
-          }
-        });
+      if (typeof decoded?.userId === 'string' && decoded.userId &&
+          typeof decoded.familyId === 'string' && decoded.familyId) {
+        await revokeRefreshSessions(decoded.userId, decoded.familyId);
       }
     }
 
@@ -290,9 +236,7 @@ export async function logout(req, res, next) {
 export async function logoutAll(req, res, next) {
   try {
     const userId = req.user.id || req.user.id;
-    await prisma.refreshToken.deleteMany({
-      where: { userId }
-    });
+    await revokeRefreshSessions(userId);
 
     clearRefreshTokenCookie(res);
     res.status(200).json(createApiResponse(true, { message: 'Logged out of all active sessions' }));
@@ -443,22 +387,9 @@ export async function resetPassword(req, res, next) {
       throw new BadRequestError('Reset token is invalid or has expired', 'INVALID_RESET_TOKEN');
     }
 
-    // Update password and clear reset token
     const passwordHash = await hashPassword(password);
-
-    await prisma.user.update({
-      where: { id: user.id },
-      data: {
-        passwordHash,
-        passwordResetToken: null,
-        passwordResetExpires: null,
-      }
-    });
-
-    // Revoke all active sessions (security: force re-authentication)
-    await prisma.refreshToken.deleteMany({
-      where: { userId: user.id }
-    });
+    const updated = await updatePasswordAndRevokeSessions({ userId: user.id, resetHash: hashedToken, passwordHash });
+    if (!updated) throw new BadRequestError('Reset token is invalid or has expired', 'INVALID_RESET_TOKEN');
 
     res.status(200).json(
       createApiResponse(true, { message: 'Password reset successfully. Please log in with your new password.' })

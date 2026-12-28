@@ -159,3 +159,11 @@ Reusable examples: [socket-v1.examples.json](../packages/shared/contracts/socket
 The stable fixtures are [rest-v1.errors.json](../packages/shared/contracts/rest-v1.errors.json). Handled route, parser, upload and rate-limit failures carry `success: false`, `data: null`, `error.code`, `error.message`, `timestamp` and `requestId`. Use the code and HTTP status rather than matching wording. Known validation failures may include `error.details`; unexpected internal errors do not reveal upstream exception text. Readiness checks retain their existing dependency-specific fields.
 
 Each response has an `X-Request-ID` header. A supplied ID is preserved only when it is 1–64 characters using ASCII letters, numbers, dots, underscores or hyphens. Otherwise the server generates a new ID. HTTP logs carry operational metadata, not URLs, query strings, raw request bodies, exception messages or stack traces. This redaction covers the HTTP logging path only; it is not a claim about every provider’s logs.
+
+## Password refresh session behavior
+
+Login retains its existing one- or seven-day refresh lifetime, depending on Remember me. Rotation uses the earlier of the signed expiry and the stored expiry. It cannot restart that window. The cookie is replaced with the remaining lifetime after the database transaction commits.
+
+For a given account, password session creation, rotation, logout and password reset serialize via the account row. A request reusing a revoked cookie invalidates that refresh family only. A simultaneous refresh using the same cookie is deliberately treated as reuse after the first succeeds, so that device may be asked to sign in again; a different refresh family is unaffected. A signed previous cookie can still log out its own family.
+
+These controls concern refresh credentials. Already issued access tokens still expire separately, and this does not immediately revoke an existing WebSocket. Remote session controls and Google/OTP login are separate milestones.

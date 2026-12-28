@@ -63,3 +63,10 @@
 - Isolated Express fixtures verified internal exceptions become a generic 500, unique-record conflicts keep a stable 409, and the Redis rate-limit dependency continues to fail closed with 503. The test inputs were synthetic.
 - The existing password-account and refresh suite passed as a regression check; this checkpoint does not implement new login methods, device sessions or refresh-rotation changes.
 - Repository lint, Prisma Client generation, the production web build and all 38 targeted API tests passed against a disposable PostgreSQL database. This run did not retest cross-instance Redis messaging or change production configuration.
+
+## Password-session foundation checkpoint
+
+- Local PostgreSQL tests confirmed a one-day login keeps its original expiration through rotation and a refresh cannot outlive an expired stored session.
+- Parallel requests using one test cookie produced one successful rotation and one reuse rejection; the affected refresh family was revoked, while a separate login for the same account could still refresh. A signed previous cookie successfully logged out only its own family.
+- The API rejected new password sign-in and refresh for an account marked suspended. Existing access tokens and already-connected sockets are not instantly revoked by this checkpoint. No provider credentials, production data or migration changes were involved.
+- Lint and Prisma Client generation passed. The combined API run passed 66 checks (20 auth, 12 email/reset, 15 authorization, 8 REST contract and 11 token utilities) and hit the existing 15-second timeout in the shutdown regression. The unchanged shutdown test passed in isolation in 12.5 seconds against fresh disposable PostgreSQL. The combined run was not fully green.

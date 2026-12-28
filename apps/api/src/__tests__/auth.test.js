@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
 import request from 'supertest';
 import app from '../app.js';
+import { verifyRefreshToken } from '../utils/token.js';
 import { setupTestDB, teardownTestDB, cleanCollections, prisma } from './testSetup.js';
 
 beforeAll(async () => {
@@ -178,6 +179,81 @@ describe('Authentication API Integration Tests', () => {
     // All cookies should be different from each other
     const uniqueCookies = new Set(seenCookies);
     expect(uniqueCookies.size).toBe(3);
+  });
+
+  const claimsFrom = (response) => {
+    const cookiePair = response.headers['set-cookie'][0].split(';', 1)[0];
+    return verifyRefreshToken(decodeURIComponent(cookiePair.slice('refreshToken='.length)));
+  };
+
+  it('preserves the original one-day expiry when rotating a short login session', async () => {
+    await request(app).post('/api/v1/auth/signup').send(testUser).expect(201);
+    const login = await request(app).post('/api/v1/auth/login').send({
+      identifier: testUser.email, password: testUser.password, rememberMe: false,
+    }).expect(200);
+    const initial = claimsFrom(login);
+    expect(initial.exp - initial.iat).toBe(86400);
+
+    const first = await request(app).post('/api/v1/auth/refresh').set('Cookie', login.headers['set-cookie']).expect(200);
+    const second = await request(app).post('/api/v1/auth/refresh').set('Cookie', first.headers['set-cookie']).expect(200);
+    expect(claimsFrom(first)).toMatchObject({ exp: initial.exp, familyId: initial.familyId });
+    expect(claimsFrom(second)).toMatchObject({ exp: initial.exp, familyId: initial.familyId });
+    expect(claimsFrom(second).jti).not.toBe(initial.jti);
+    const rows = await prisma.refreshToken.findMany({ where: { familyId: initial.familyId } });
+    expect(rows).toHaveLength(1);
+    expect(rows[0].expiresAt.getTime()).toBe(initial.exp * 1000);
+  });
+
+  it('rejects a refresh when its stored session has already expired', async () => {
+    const signup = await request(app).post('/api/v1/auth/signup').send(testUser).expect(201);
+    const familyId = claimsFrom(signup).familyId;
+    await prisma.refreshToken.updateMany({
+      where: { familyId }, data: { expiresAt: new Date(Date.now() - 1000) },
+    });
+    const response = await request(app).post('/api/v1/auth/refresh').set('Cookie', signup.headers['set-cookie']).expect(401);
+    expect(response.body.error.code).toBe('INVALID_REFRESH_TOKEN');
+    expect(await prisma.refreshToken.count({ where: { familyId } })).toBe(0);
+  });
+
+  it('fails closed for concurrent refreshes of one cookie without revoking a different device', async () => {
+    const firstDevice = await request(app).post('/api/v1/auth/signup').send(testUser).expect(201);
+    const secondDevice = await request(app).post('/api/v1/auth/login').send({
+      identifier: testUser.email, password: testUser.password, rememberMe: true,
+    }).expect(200);
+    const refresh = (cookie) => request(app).post('/api/v1/auth/refresh').set('Cookie', cookie);
+    const original = firstDevice.headers['set-cookie'];
+    const results = await Promise.all([refresh(original), refresh(original)]);
+    expect(results.map((x) => x.status).sort()).toEqual([200, 401]);
+    expect(results.find((x) => x.status === 401).body.error.code).toBe('TOKEN_REUSE_DETECTED');
+    const family = claimsFrom(firstDevice).familyId;
+    expect(await prisma.refreshToken.count({ where: { familyId: family } })).toBe(0);
+
+    const replacement = results.find((x) => x.status === 200).headers['set-cookie'];
+    expect((await refresh(replacement)).status).toBe(401);
+    expect((await refresh(secondDevice.headers['set-cookie'])).status).toBe(200);
+  });
+
+  it('rejects both refresh and new password sign-in for a suspended account', async () => {
+    const signup = await request(app).post('/api/v1/auth/signup').send(testUser).expect(201);
+    const { userId, familyId } = claimsFrom(signup);
+    await prisma.user.update({ where: { id: userId }, data: { accountStatus: 'suspended' } });
+
+    await request(app).post('/api/v1/auth/login').send({
+      identifier: testUser.email, password: testUser.password,
+    }).expect(401);
+    await request(app).post('/api/v1/auth/refresh').set('Cookie', signup.headers['set-cookie']).expect(401);
+    expect(await prisma.refreshToken.count({ where: { userId, familyId } })).toBe(0);
+    expect(await prisma.refreshToken.count({ where: { userId } })).toBe(0);
+  });
+
+  it('logs out the session family even when the browser sends its previous signed cookie', async () => {
+    const signup = await request(app).post('/api/v1/auth/signup').send(testUser).expect(201);
+    const oldCookie = signup.headers['set-cookie'];
+    const refreshed = await request(app).post('/api/v1/auth/refresh').set('Cookie', oldCookie).expect(200);
+
+    await request(app).post('/api/v1/auth/logout').set('Cookie', oldCookie).expect(200);
+    expect(await prisma.refreshToken.count({ where: { familyId: claimsFrom(signup).familyId } })).toBe(0);
+    await request(app).post('/api/v1/auth/refresh').set('Cookie', refreshed.headers['set-cookie']).expect(401);
   });
 
   it('POST /api/v1/auth/refresh without a cookie should return 401', async () => {

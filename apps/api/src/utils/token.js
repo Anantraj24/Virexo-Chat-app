@@ -29,17 +29,20 @@ export function generateAccessToken(user) {
   return jwt.sign(payload, env.JWT_ACCESS_SECRET, { expiresIn: '15m' });
 }
 
-export function generateRefreshToken(user, familyId, rememberMe = true) {
-  const expiresIn = rememberMe ? '7d' : '1d';
+export function generateRefreshTokenUntil(user, familyId, expirySeconds) {
   const payload = {
-    userId: user.id || user.id,
+    userId: user.id,
     familyId,
     jti: crypto.randomUUID(),
+    exp: expirySeconds,
   };
-  return {
-    token: jwt.sign(payload, env.JWT_REFRESH_SECRET, { expiresIn }),
-    expiresInDays: rememberMe ? 7 : 1,
-  };
+  return jwt.sign(payload, env.JWT_REFRESH_SECRET);
+}
+
+export function generateRefreshToken(user, familyId, rememberMe = true) {
+  const expiresInDays = rememberMe ? 7 : 1;
+  const expirySeconds = Math.floor(Date.now() / 1000) + expiresInDays * 24 * 60 * 60;
+  return { token: generateRefreshTokenUntil(user, familyId, expirySeconds), expiresInDays };
 }
 
 // JWT Token Verification
