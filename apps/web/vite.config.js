@@ -13,10 +13,4 @@ export default defineConfig(({ command, mode }) => ({
     port: 5173,
     host: true,
   },
-  test: {
-    environment: 'jsdom',
-    maxWorkers: 2,
-    setupFiles: ['./src/setupTests.js'],
-    globals: true,
-  },
 }));

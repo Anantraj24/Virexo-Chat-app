@@ -308,3 +308,6 @@ Chromium used a disposable database and a real authenticated chat to pause an ol
 
 ### Phase 06: upload cancellation after server receipt
 A real local Chromium uploader removed a photo after the API created its private draft but before the browser got the response. The late response did not reattach it. The recipient could not fetch the unpublished draft; a subsequent photo sent normally and was the only attachment in persisted chat history. The cancelled, unclaimed server draft remains subject to the tested expiry cleanup.
+
+### Phase 03–06 local regression
+The local PostgreSQL run passed 228 API tests; one optional Redis-binary test was skipped. The web run hit one five-second timeout under the default runner. The worker limit had been in Vite's configuration, but this repository's separate Vitest configuration takes precedence. Moving the limit into the active Vitest configuration passed all 92 web tests without changing a test, assertion, or timeout. Providers remain unverified outside isolated fixtures.
