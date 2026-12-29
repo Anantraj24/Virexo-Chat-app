@@ -171,3 +171,8 @@ Original `main`: `b0718d00850e33c9412ad7450c45e77bd5fa13d5`. This is an incremen
 ### Channel poll pagination refresh
 - The open poll dialog now re-reads all loaded pages from current server cursors. The UI replaces the window only after every page arrives; it retains no partial response if the request is superseded or access is denied.
 - Three local component regressions cover older tally and closure updates, denial on a later page, and a late response racing a vote. The refresh remains foreground-only HTTP polling, not WebSocket delivery or native Android coverage.
+
+### Main verification and native history contract
+- GitHub Actions run [52597955288](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52597955288) passed at `0dfafcc`: 285 API tests passed (one optional Redis case skipped), 100 web tests passed including the older-poll regressions, and browser and Kotlin transport checks passed.
+- Separately, Redis 7.4.12 and disposable PostgreSQL exercised two local API processes. All four focused tests passed, covering cross-instance fan-out, Redis outage and recovery, and rate-limit readiness. This did not test a deployed Redis service.
+- The Kotlin transport now reads older messages using the server’s paired timestamp and message-ID cursor. The real local API regression walked two one-message pages to the end without dropping or repeating a row. Native UI integration, Android SDK build and device checks remain separate.

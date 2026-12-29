@@ -12,6 +12,10 @@ Windows: `gradlew.bat :transport:test`. These tests do not require Android SDK, 
 
 The eventual Android app must provide an explicit verified HTTPS origin for real accounts. Local HTTP is permitted only for an explicit debug loopback/emulator host. The transport never follows HTTP redirects. A retry must reuse the original message key. An Android build, a Compose UI, persisted/offline messages, Socket.IO and actual FCM delivery are not verified here.
 
+## Reading older messages
+
+`messagePage(chatId)` returns the same oldest-first page as `recentMessages(chatId)`, plus an optional paired timestamp/message-ID cursor. Pass that entire cursor to `messagePage(chatId, olderThan = cursor)` to fetch the next older page. Keep message IDs as stable keys when combining pages. This is a transport API only; it does not add a “load older” button to the unreleased Compose app.
+
 ## Durable outbox adapter contract
 
 The JVM module contains the replay policy, **not an Android database**. A Room adapter must store each pending text once using `PendingText.create`, partition by account, return the oldest unresolved rows (including delayed retries), and update/delete rows with an atomic compare-and-set against the expected record. An explicit sign-out must never send the previous account's rows under a different account. Do not log message content or persist credentials here.

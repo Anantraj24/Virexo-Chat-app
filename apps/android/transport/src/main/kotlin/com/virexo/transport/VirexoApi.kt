@@ -5,11 +5,17 @@ import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URL
+import java.net.URLEncoder
+import java.time.Instant
+import java.time.format.DateTimeParseException
 import java.util.UUID
 
 data class Identity(val id: String, val username: String, val displayName: String)
 data class Chat(val id: String, val name: String, val announcementOnly: Boolean)
 data class ChatMessage(val id: String, val senderId: String, val content: String, val deleted: Boolean)
+
+data class HistoryCursor(val timestamp: String, val messageId: String)
+data class MessagePage(val messages: List<ChatMessage>, val next: HistoryCursor?)
 
 class ApiFailure(val status: Int, val code: String) : Exception("Virexo API request failed: $code")
 
@@ -59,13 +65,44 @@ class VirexoApi(baseUrl: String, allowLocalHttp: Boolean = false) {
         }
     }
 
-    fun recentMessages(chatId: String): List<ChatMessage> =
-        authenticated("GET", "/messages/conversation/${pathId(chatId)}?limit=40").array("messages").map { entry ->
-            entry.jsonObject.run {
-                val deleted = this["isDeleted"]?.jsonPrimitive?.booleanOrNull == true
-                ChatMessage(required("id"), required("senderId"), if (deleted) "" else string("content").orEmpty(), deleted)
+    fun recentMessages(chatId: String): List<ChatMessage> = messagePage(chatId).messages
+
+    /** The server returns oldest-first rows within each page and a paired time/ID boundary. */
+    fun messagePage(chatId: String, olderThan: HistoryCursor? = null, limit: Int = 40): MessagePage {
+        require(limit in 1..100)
+        val path = buildString {
+            append("/messages/conversation/${pathId(chatId)}?limit=$limit")
+            if (olderThan != null) {
+                require(validHistoryCursor(olderThan))
+                append("&cursor=${URLEncoder.encode(olderThan.timestamp, "UTF-8")}&cursorId=${olderThan.messageId}")
             }
         }
+        val data = authenticated("GET", path)
+        val messages = data.array("messages").map { item ->
+            val row = item as? JsonObject ?: throw ApiFailure(0, "INVALID_RESPONSE")
+            val deleted = (row["isDeleted"] as? JsonPrimitive)?.booleanOrNull == true
+            ChatMessage(row.required("id"), row.required("senderId"), if (deleted) "" else row.string("content").orEmpty(), deleted)
+        }
+        val pagination = data["pagination"] as? JsonObject ?: throw ApiFailure(0, "INVALID_RESPONSE")
+        val hasNext = (pagination["hasNextPage"] as? JsonPrimitive)?.booleanOrNull
+            ?: throw ApiFailure(0, "INVALID_RESPONSE")
+        val next = if (!hasNext) null else HistoryCursor(
+            pagination.required("nextCursor"), pagination.required("nextCursorId"),
+        ).also {
+            if (!validHistoryCursor(it) || it == olderThan) throw ApiFailure(0, "INVALID_RESPONSE")
+        }
+        return MessagePage(messages, next)
+    }
+
+    private fun validHistoryCursor(cursor: HistoryCursor): Boolean {
+        if (!cursor.messageId.matches(Regex("[a-zA-Z0-9_-]{1,64}")) || cursor.timestamp.length !in 20..35) return false
+        return try {
+            Instant.parse(cursor.timestamp)
+            true
+        } catch (_: DateTimeParseException) {
+            false
+        }
+    }
 
     /** Call only after the user opts in; FCM permission and installation discovery belong to the app. */
     fun registerAndroidInstallation(installationId: String): Boolean {

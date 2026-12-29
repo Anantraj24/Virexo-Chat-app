@@ -3,6 +3,8 @@ package com.virexo.transport
 import org.junit.Assume.assumeTrue
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.test.assertFailsWith
 
@@ -31,6 +33,13 @@ class LocalBackendTest {
         assertEquals(replayed, api.sendQueuedText(queued))
         assertEquals(1, api.recentMessages(roomId).count { it.content == queued.text && it.id == replayed })
         assertTrue(api.recentMessages(roomId).none { it.content == wrong.text })
+        val newestPage = api.messagePage(roomId, limit = 1)
+        assertEquals(listOf(replayed), newestPage.messages.map { it.id })
+        val boundary = assertNotNull(newestPage.next)
+        assertEquals(replayed, boundary.messageId)
+        val olderPage = api.messagePage(roomId, olderThan = boundary, limit = 1)
+        assertEquals(listOf(first), olderPage.messages.map { it.id })
+        assertNull(olderPage.next)
         if (System.getenv("VIREXO_ANDROID_TEST_PUSH") == "true") {
             assertEquals(false, api.androidInstallationRegistered())
             assertTrue(api.registerAndroidInstallation("SyntheticVirexoFid${java.util.UUID.randomUUID().toString().replace("-", "")}"))
