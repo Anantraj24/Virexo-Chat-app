@@ -52,6 +52,17 @@ test('two Chromium profiles exchange synthetic video and audio, respect permissi
       await page.addInitScript(mediaProbe);
       page.on('pageerror', (error) => errors.push(error.message));
     }
+    await second.addInitScript(() => {
+      const original = HTMLMediaElement.prototype.play;
+      let blocked = false;
+      HTMLMediaElement.prototype.play = function (...args) {
+        if (!blocked && this.srcObject instanceof MediaStream) {
+          blocked = true;
+          return Promise.reject(new DOMException('Autoplay blocked by test policy.', 'NotAllowedError'));
+        }
+        return original.apply(this, args);
+      };
+    });
     await Promise.all([first.goto(`/dms/${conversation.id}`), second.goto('/'), other.goto('/')]);
     const start = first.getByRole('button', { name: 'Start video call' });
     await expect(start).toBeVisible();
@@ -73,6 +84,10 @@ test('two Chromium profiles exchange synthetic video and audio, respect permissi
       }
       throw failure;
     }
+    const playback = incoming.getByRole('button', { name: 'Play remote video' });
+    await expect(playback).toBeVisible();
+    await playback.click();
+    await expect(playback).toHaveCount(0);
     for (const dialog of [outgoing, incoming]) {
       const media = dialog.locator('video');
       await expect.poll(() => media.evaluate((element) => ({

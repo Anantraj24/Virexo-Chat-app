@@ -156,3 +156,6 @@ Community polls: on two signed-in browser sessions that joined the same channel,
 
 ### Open channel thread refresh
 With community flags enabled in an isolated browser/API setup, run the channel thread case under playwright.chat-products.config.js. It uses two accounts and checks that a new direct reply appears without a manual refresh. Background checks pause in hidden tabs; only the first page refreshes automatically.
+
+### Remote call playback fallback
+The isolated npm run verify:calls gate forces the recipient’s first HTML media playback attempt to reject. It then uses the visible retry control and verifies real synthetic audio/video tracks in Chromium, followed by hang-up and local track release. This is not a test of every browser autoplay policy or cross-network calling.

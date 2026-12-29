@@ -1,5 +1,7 @@
 # Changelog
 
+- Direct web calls offer a play button when the browser blocks remote media playback.
+
 - Open channel thread previews refresh the first page of replies automatically.
 
 ## 2.0 development

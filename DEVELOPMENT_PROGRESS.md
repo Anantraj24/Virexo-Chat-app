@@ -163,3 +163,5 @@ Original `main`: `b0718d00850e33c9412ad7450c45e77bd5fa13d5`. This is an incremen
 - Phase 10 web performance: the authenticated layout and search dialog load separately. Public sign-in no longer needs the workspace and search chunks. Protected route/session checks remain in place.
 
 - Phase 07 thread refresh: two Chromium sessions on disposable PostgreSQL verified a second account can see a new direct reply without reopening or refreshing its thread. Manual pagination remains available. This checkpoint is local; it was not deployed.
+
+- Phase 09 blocked playback recovery: the call dialog provides a manual media playback control after browser rejection. Two local Chromium profiles exchanged synthetic WebRTC audio/video after the recipient retried a simulated autoplay rejection. No cross-network or physical device claim.
