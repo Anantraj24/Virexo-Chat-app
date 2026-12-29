@@ -80,6 +80,7 @@ it.skipIf(!binary)('fans out between live API instances and recovers after stopp
   const processes = [];
   let conversation;
   let direct;
+  let communityId;
 
   async function startRedis() {
     const resource = child(binary, ['--bind', '127.0.0.1', '--port', String(port), '--dir', root, '--save', '', '--appendonly', 'no']);
@@ -98,6 +99,7 @@ it.skipIf(!binary)('fans out between live API instances and recovers after stopp
       SOCKET_REDIS_URL: `redis://127.0.0.1:${port}`,
       JWT_ACCESS_SECRET: env.JWT_ACCESS_SECRET,
       EMAIL_PROVIDER: 'console',
+      COMMUNITIES_ENABLED: 'true',
     } });
     processes.push(resource);
     const [, number] = await resource.match(/Server running on port ([0-9]+)/);
@@ -128,11 +130,11 @@ it.skipIf(!binary)('fans out between live API instances and recovers after stopp
     return { familyId, token: generateAccessToken(user, familyId) };
   }
 
-  function send(base, sender, content) {
+  function send(base, sender, content, conversationId = conversation.id) {
     return endpoint(base, '/api/v1/messages', {
       method: 'POST',
       headers: { Authorization: `Bearer ${sender.token}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ conversationId: conversation.id, content }),
+      body: JSON.stringify({ conversationId, content }),
     });
   }
 
@@ -241,6 +243,44 @@ it.skipIf(!binary)('fans out between live API instances and recovers after stopp
     expect((await send(a, alice, 'After membership removal')).status).toBe(201);
     await wait(500);
     expect(receivedAfterRemoval).toEqual([]);
+
+    const postCommunity = (base, token, path = '', body = {}) => endpoint(base, `/api/v1/communities${path}`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    const created = await postCommunity(a, alice.token, '', { name: 'Redis moderation fixture', visibility: 'public' });
+    expect(created.status).toBe(201);
+    communityId = (await created.json()).data.community.id;
+    expect((await postCommunity(b, bob.token, `/${communityId}/join`)).status).toBe(200);
+    const createdChannel = await postCommunity(a, alice.token, `/${communityId}/channels`, { name: 'Remote moderation' });
+    expect(createdChannel.status).toBe(201);
+    const channelId = (await createdChannel.json()).data.channel.id;
+    expect((await postCommunity(b, bob.token, `/${communityId}/channels/${channelId}/join`)).status).toBe(200);
+    for (const conversationId of [channelId, direct.id]) {
+      expect(await receiver.timeout(2500).emitWithAck(SOCKET_EVENTS.JOIN_CONVERSATION, { conversationId }))
+        .toMatchObject({ success: true });
+    }
+    const revokedChannel = once(receiver, SOCKET_EVENTS.CONVERSATION_ACCESS_REVOKED, { signal: AbortSignal.timeout(5000) });
+    revokedChannel.catch(() => {});
+    const delivered = [];
+    receiver.on(SOCKET_EVENTS.MESSAGE_NEW, (message) => delivered.push(message));
+    expect((await postCommunity(a, alice.token, `/${communityId}/bans/${bob.user.id}`)).status).toBe(204);
+    expect((await revokedChannel)[0]).toMatchObject({ conversationId: channelId });
+
+    // Observe fan-out before any manual room rejoin so this tests automatic eviction.
+    expect((await send(a, alice, 'After remote channel ban', channelId)).status).toBe(201);
+    const directDelivery = once(receiver, SOCKET_EVENTS.MESSAGE_NEW, { signal: AbortSignal.timeout(5000) });
+    directDelivery.catch(() => {});
+    const untouched = await send(a, alice, 'Unrelated direct conversation', direct.id);
+    expect(untouched.status).toBe(201);
+    const untouchedId = (await untouched.json()).data.message.id;
+    expect((await directDelivery)[0]).toMatchObject({ conversationId: direct.id, message: { id: untouchedId } });
+    expect(delivered.map(({ message }) => message.id)).toEqual([untouchedId]);
+    expect((await endpoint(b, `/api/v1/messages/conversation/${channelId}`, {
+      headers: { Authorization: `Bearer ${bob.token}` },
+    })).status).toBe(403);
+
     receiver.close();
     await presence('offline');
 
@@ -266,6 +306,10 @@ it.skipIf(!binary)('fans out between live API instances and recovers after stopp
     await Promise.allSettled(processes.map((proc) => proc.stop()));
     if (conversation) await prisma.conversation.delete({ where: { id: conversation.id } });
     if (direct) await prisma.conversation.delete({ where: { id: direct.id } });
+    if (communityId) {
+      await prisma.conversation.deleteMany({ where: { communityId } });
+      await prisma.communitySpace.delete({ where: { id: communityId } });
+    }
     if (users.length) await prisma.user.deleteMany({ where: { id: { in: users } } });
     await rm(root, { recursive: true, force: true });
   }

@@ -188,3 +188,7 @@ Original `main`: `b0718d00850e33c9412ad7450c45e77bd5fa13d5`. This is an incremen
 ### Five-room local beta workload
 - Hosted browser CI passed at `3119271` ([run 52608300306](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52608300306)).
 - The opt-in five-room benchmark exercised 20, 50 and 100 connected clients, concurrent text writes, a reconnect burst and post-reconnect delivery. It verified 75 database writes and 850 in-room Socket.IO deliveries with no missing, duplicated or cross-room events. The original serial mode was rerun successfully. See [the report](docs/PERFORMANCE_REPORT.md) for test limits and resource measurements. This is not production capacity evidence.
+
+### Community moderation across Redis-connected instances
+- GitHub’s [web/API workflow](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52611801900) passed at `1445f8b`. The five-room benchmark was verified separately on the development machine, not by that workflow.
+- The optional two-instance Redis regression now includes a community ban on instance A while the member is connected to instance B. The remote client received a channel revocation, got no subsequent channel messages without requiring the client to rejoin the channel, and continued receiving its unrelated direct conversation. The remote history request returned 403. Both focused test files passed (four tests total) with local Redis 7.4.12 and disposable PostgreSQL; no production services were exercised.
