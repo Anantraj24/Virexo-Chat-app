@@ -40,25 +40,33 @@ export function CommunityPollDialog({ id, currentUserId, canPost, canManage, onC
     const generation = session.generation;
     const stillCurrent = () => !signal.aborted && generation === session.generation;
     try {
-      const { data } = await listCommunityPolls(id, after, signal);
-      if (!stillCurrent()) return;
+      const pageCount = after ? 1 : session.pages;
+      const entries = [];
+      let next = after;
+      let pagesRead = 0;
+      do {
+        const { data } = await listCommunityPolls(id, next, signal);
+        if (!stillCurrent()) return;
+        entries.push(...data.polls);
+        next = data.nextCursor;
+        pagesRead += 1;
+      } while (next && pagesRead < pageCount);
+
       if (session.denied) setAccessLost(false);
       session.denied = false;
+      if (after) session.pages += 1;
+      // Publish the refreshed window together; never mix pages from past reads.
       setPolls((current) => {
-        if (background) {
-          const refreshed = new Set(data.polls.map((item) => item.id));
-          return [...data.polls, ...current.filter((item) => !refreshed.has(item.id))];
-        }
         const records = new Map((after ? current : []).map((item) => [item.id, item]));
-        for (const poll of data.polls) records.set(poll.id, poll);
+        for (const poll of entries) records.set(poll.id, poll);
         return [...records.values()];
       });
-      if (!background) setCursor(data.nextCursor);
-      else if (data.nextCursor) setCursor((previous) => previous ?? data.nextCursor);
+      setCursor(next);
     } catch (failure) {
       if (!stillCurrent()) return;
       if (lostAccess(failure)) {
         session.denied = true;
+        session.pages = 1;
         clearInaccessiblePolls();
       } else if (!background) setError('Could not load channel polls.');
     } finally {
@@ -74,7 +82,7 @@ export function CommunityPollDialog({ id, currentUserId, canPost, canManage, onC
     const active = document.activeElement;
     const element = dialog.current;
     const abort = new AbortController();
-    request.current = { abort, foreground: false, background: false, generation: 0, denied: false };
+    request.current = { abort, foreground: false, background: false, generation: 0, pages: 1, denied: false };
     element.showModal();
     void load(null);
     const refresh = () => void load(null, true);
@@ -112,6 +120,7 @@ export function CommunityPollDialog({ id, currentUserId, canPost, canManage, onC
       if (signal.aborted) return;
       if (lostAccess(failure)) {
         session.denied = true;
+        session.pages = 1;
         clearInaccessiblePolls();
       } else setError(failure.response?.data?.error?.message || 'Could not update that poll.');
     } finally {
@@ -141,7 +150,7 @@ export function CommunityPollDialog({ id, currentUserId, canPost, canManage, onC
               aria-pressed={poll.selectedOptionId === option.id}
               disabled={Boolean(poll.closedAt) || saving || loading}
               onClick={() => void change((signal) => voteCommunityPoll(id, poll.id, option.id, signal))}>
-              <span className="min-w-0 break-words">{option.text}</span>
+              <span className="min-w-0 break-words">{option.text}</span>{' '}
               <span className="shrink-0">{option.votes} {option.votes === 1 ? 'vote' : 'votes'}</span>
             </button>
           </li>)}

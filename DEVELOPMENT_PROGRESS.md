@@ -167,3 +167,7 @@ Original `main`: `b0718d00850e33c9412ad7450c45e77bd5fa13d5`. This is an incremen
 - Phase 09 blocked playback recovery: the call dialog provides a manual media playback control after browser rejection. Two local Chromium profiles exchanged synthetic WebRTC audio/video after the recipient retried a simulated autoplay rejection. No cross-network or physical device claim.
 
 - Dec 30 saved-message refresh: visible dialog revalidates its loaded pages and removes deleted or inaccessible items. Three web regressions passed for remote deletion from a loaded page, denied access after the tab became visible, and stale response fencing after removal. Lint and production web build passed. Native parity and full multi-device verification remain separate.
+
+### Channel poll pagination refresh
+- The open poll dialog now re-reads all loaded pages from current server cursors. The UI replaces the window only after every page arrives; it retains no partial response if the request is superseded or access is denied.
+- Three local component regressions cover older tally and closure updates, denial on a later page, and a late response racing a vote. The refresh remains foreground-only HTTP polling, not WebSocket delivery or native Android coverage.
