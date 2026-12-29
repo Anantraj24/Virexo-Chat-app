@@ -68,6 +68,8 @@ try {
   // Exercise the same two accounts through independent Kotlin and Socket.IO sessions.
   const webOwner = await post('/auth/login', { identifier: owner.user.username, password, rememberMe: false });
   const liveMessages = [];
+  const liveEdits = [];
+  const liveDeletes = [];
   for (const token of [webOwner.accessToken, peer.accessToken]) {
     const messages = [];
     const client = createClient(origin, {
@@ -75,6 +77,16 @@ try {
     });
     liveClients.push(client);
     liveMessages.push(messages);
+    const edits = [];
+    const deletions = [];
+    liveEdits.push(edits);
+    liveDeletes.push(deletions);
+    client.on(SOCKET_EVENTS.MESSAGE_EDITED, (event) => {
+      if (event.conversationId === conversation.id) edits.push(event);
+    });
+    client.on(SOCKET_EVENTS.MESSAGE_DELETED, (event) => {
+      if (event.conversationId === conversation.id) deletions.push(event);
+    });
     client.on(SOCKET_EVENTS.MESSAGE_NEW, ({ conversationId, message }) => {
       if (conversationId === conversation.id) messages.push(message);
     });
@@ -121,13 +133,22 @@ try {
   });
   const [code] = await once(gradle, 'exit');
   assert.equal(code, 0, 'Kotlin transport verification failed');
-  const expected = ['Synthetic Android network test', 'Synthetic offline item'];
+  const expected = ['Synthetic Android network test', 'Synthetic offline item', 'Synthetic reply'];
   for (const received of liveMessages) {
     assert.deepEqual(received.map(({ content }) => content), expected);
     assert.equal(new Set(received.map(({ id }) => id)).size, expected.length);
     assert.ok(received.every(({ senderId }) => senderId === owner.user.id));
   }
   assert.deepEqual(liveMessages[0].map(({ id }) => id), liveMessages[1].map(({ id }) => id));
+  const replyId = liveMessages[0][2].id;
+  for (let index = 0; index < liveMessages.length; index++) {
+    assert.equal(liveMessages[index][2].replyToId, liveMessages[index][0].id);
+    assert.deepEqual(liveEdits[index].map(({ messageId, content }) => ({ messageId, content })),
+      [{ messageId: replyId, content: 'Synthetic edited reply' }]);
+    assert.deepEqual(liveDeletes[index].map(({ messageId, deletionScope }) => ({ messageId, deletionScope })),
+      [{ messageId: replyId, deletionScope: 'everyone' }]);
+  }
+  assert.equal(await prisma.message.count({ where: { conversationId: conversation.id } }), 3);
   const disconnected = await Promise.race([endedOwner.then(() => true), new Promise(resolve => { const timer = globalThis.setTimeout(() => resolve(false), 5000); timer.unref(); })]);
   assert.equal(disconnected, true, 'The revoked same-account Socket.IO client must disconnect');
   assert.ok(liveClients[1].connected, 'The unrelated account remains connected');

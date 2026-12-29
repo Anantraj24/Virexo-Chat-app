@@ -44,6 +44,39 @@ class LocalBackendTest {
         val olderPage = api.messagePage(roomId, olderThan = boundary, limit = 1)
         assertEquals(listOf(first), olderPage.messages.map { it.id })
         assertNull(olderPage.next)
+        val reply = api.sendReply(identity.id, roomId, first, "Synthetic reply", "synthetic-reply-key")
+        assertEquals(reply, api.sendReply(identity.id, roomId, first, "Synthetic reply", "synthetic-reply-key"))
+        assertEquals(first, api.recentMessages(roomId).single { it.id == reply }.replyToId)
+
+        val peerTransport = VirexoApi(local, allowLocalHttp = true)
+        val peerAccount = peerTransport.login(requireNotNull(System.getenv("VIREXO_ANDROID_TEST_PEER_USER")), password)
+        assertEquals("SESSION_CHANGED", assertFailsWith<ApiFailure> {
+            peerTransport.editText(identity.id, reply, "wrong account")
+        }.code)
+        assertEquals(403, assertFailsWith<ApiFailure> {
+            peerTransport.editText(peerAccount.id, reply, "not the sender")
+        }.status)
+        assertEquals(403, assertFailsWith<ApiFailure> {
+            peerTransport.deleteForEveryone(peerAccount.id, reply)
+        }.status)
+        assertEquals(first, peerTransport.recentMessages(roomId).single { it.id == reply }.replyToId)
+        assertEquals(0, peerTransport.markRead(peerAccount.id, roomId).unreadCount)
+        assertEquals("read", api.recentMessages(roomId).single { it.id == reply }.status)
+        val edited = api.editText(identity.id, reply, "Synthetic edited reply")
+        assertTrue(edited.edited)
+        assertEquals(first, edited.replyToId)
+        assertEquals("Synthetic edited reply", peerTransport.recentMessages(roomId).single { it.id == reply }.content)
+        val deleted = api.deleteForEveryone(identity.id, reply)
+        assertTrue(deleted.deleted)
+        assertEquals("", deleted.content)
+        val remoteDeleted = peerTransport.recentMessages(roomId).single { it.id == reply }
+        assertTrue(remoteDeleted.deleted)
+        assertEquals("", remoteDeleted.content)
+        assertEquals(404, assertFailsWith<ApiFailure> {
+            api.sendReply(identity.id, roomId, reply, "Reply to deleted message", "deleted-parent-key")
+        }.status)
+        assertTrue(peerTransport.recentMessages(roomId).none { it.content == "Reply to deleted message" })
+        peerTransport.logout()
         if (System.getenv("VIREXO_ANDROID_TEST_PUSH") == "true") {
             assertEquals(false, api.androidInstallationRegistered())
             assertTrue(api.registerAndroidInstallation("SyntheticVirexoFid${java.util.UUID.randomUUID().toString().replace("-", "")}"))

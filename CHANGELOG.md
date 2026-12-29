@@ -1,5 +1,7 @@
 # Changelog
 
+- Add account-bound Kotlin replies, edit/delete and mark-read operations with real local API and independent live socket verification.
+
 - Add account-scoped Kotlin email-code sign-in with cancellable attempts, real local OTP verification and a strictly guarded synthetic mailbox.
 
 - Add typed Kotlin auth capability and linked-device session list, revocation and all-device logout. The server marks the current device from the verified bearer even without a refresh cookie.

@@ -16,7 +16,11 @@ data class LoginSession(val id: String, val rotatedAt: Instant, val expiresAt: I
 data class AuthMethods(val emailCode: Boolean, val google: Boolean)
 class EmailCodeRequest internal constructor(val email: String)
 data class Chat(val id: String, val name: String, val announcementOnly: Boolean)
-data class ChatMessage(val id: String, val senderId: String, val content: String, val deleted: Boolean)
+data class ChatMessage(
+    val id: String, val senderId: String, val content: String, val deleted: Boolean,
+    val replyToId: String? = null, val edited: Boolean = false, val status: String? = null,
+)
+data class ReadReceipt(val conversationId: String, val lastReadAt: Instant, val unreadCount: Int)
 
 data class HistoryCursor(val timestamp: String, val messageId: String)
 data class MessagePage(val messages: List<ChatMessage>, val next: HistoryCursor?)
@@ -176,8 +180,7 @@ class VirexoApi(baseUrl: String, allowLocalHttp: Boolean = false) {
         val data = authenticated("GET", path)
         val messages = data.array("messages").map { item ->
             val row = item as? JsonObject ?: throw ApiFailure(0, "INVALID_RESPONSE")
-            val deleted = (row["isDeleted"] as? JsonPrimitive)?.booleanOrNull == true
-            ChatMessage(row.required("id"), row.required("senderId"), if (deleted) "" else row.string("content").orEmpty(), deleted)
+            row.toChatMessage()
         }
         val pagination = data["pagination"] as? JsonObject ?: throw ApiFailure(0, "INVALID_RESPONSE")
         val hasNext = (pagination["hasNextPage"] as? JsonPrimitive)?.booleanOrNull
@@ -224,13 +227,63 @@ class VirexoApi(baseUrl: String, allowLocalHttp: Boolean = false) {
     fun sendQueuedText(pending: PendingText): String =
         postText(pending.chatId, pending.text, pending.sendKey, pending.accountId)
 
-    private fun postText(chatId: String, text: String, sendKey: String, expectedAccountId: String?): String {
+    /** Use a distinct stable key per reply and bind it to the composing account. */
+    fun sendReply(accountId: String, chatId: String, parentId: String, text: String, sendKey: String): String =
+        postText(chatId, text, sendKey, accountId, pathId(parentId))
+
+    fun editText(accountId: String, messageId: String, text: String): ChatMessage {
+        require(text.isNotBlank() && text.length <= 2000)
+        return messageMutation("PUT", messageId, "", buildJsonObject { put("content", text) }, accountId).also {
+            if (!it.edited || it.deleted || it.content != text.trim()) throw ApiFailure(0, "INVALID_RESPONSE")
+        }
+    }
+
+    /** The server decides sender/administrator access and the deletion time window. */
+    fun deleteForEveryone(accountId: String, messageId: String): ChatMessage =
+        messageMutation("DELETE", messageId, "/everyone", null, accountId).also {
+            if (!it.deleted) throw ApiFailure(0, "INVALID_RESPONSE")
+        }
+
+    fun markRead(accountId: String, chatId: String): ReadReceipt {
+        val result = authenticated("POST", "/messages/conversation/${pathId(chatId)}/read", expectedAccountId = accountId)
+        val unread = (result["unreadCount"] as? JsonPrimitive)?.takeUnless { it.isString }?.intOrNull
+            ?: throw ApiFailure(0, "INVALID_RESPONSE")
+        if (result.required("conversationId") != chatId || unread < 0) throw ApiFailure(0, "INVALID_RESPONSE")
+        return ReadReceipt(chatId, result.requiredInstant("lastReadAt"), unread)
+    }
+
+    private fun messageMutation(
+        method: String, messageId: String, suffix: String, payload: JsonObject?, accountId: String,
+    ): ChatMessage {
+        val result = authenticated(method, "/messages/${pathId(messageId)}$suffix", payload, accountId)
+        val message = (result["message"] as? JsonObject)?.toChatMessage() ?: throw ApiFailure(0, "INVALID_RESPONSE")
+        if (message.id != messageId) throw ApiFailure(0, "INVALID_RESPONSE")
+        return message
+    }
+
+    private fun JsonObject.toChatMessage(): ChatMessage {
+        val deleted = requiredBoolean("isDeleted")
+        val edited = requiredBoolean("isEdited")
+        val replyToId = this["replyToId"].let {
+            if (it == null || it == JsonNull) null
+            else (it as? JsonPrimitive)?.takeIf { value -> value.isString }?.content?.takeIf {
+                value -> value.matches(Regex("[a-zA-Z0-9_-]{1,128}"))
+            } ?: throw ApiFailure(0, "INVALID_RESPONSE")
+        }
+        val status = string("status")
+        if (status != null && status !in setOf("sent", "delivered", "read")) throw ApiFailure(0, "INVALID_RESPONSE")
+        return ChatMessage(required("id"), required("senderId"), if (deleted) "" else string("content").orEmpty(),
+            deleted, replyToId, edited, status)
+    }
+
+    private fun postText(chatId: String, text: String, sendKey: String, expectedAccountId: String?, replyToId: String? = null): String {
         require(text.isNotBlank() && text.length <= 2000)
         require(sendKey.isNotBlank() && sendKey.length <= 100)
         return authenticated("POST", "/messages", buildJsonObject {
             put("conversationId", pathId(chatId))
             put("content", text)
             put("idempotencyKey", sendKey)
+            if (replyToId != null) put("replyTo", replyToId)
         }, expectedAccountId).getValue("message").jsonObject.required("id")
     }
 

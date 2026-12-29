@@ -1,6 +1,6 @@
 # Virexo Android transport
 
-This milestone is a native-compatible Kotlin/JVM transport, **not an installable Android app**. It speaks the existing Virexo API for password and email-code sign-in, auth capability discovery, session refresh/logout and device-session management, inbox, recent messages and idempotent text sends. The application should invoke the blocking transport on a background dispatcher. A login generation prevents an old refresh or response from being reused across accounts. Credentials, cookies and tokens are held in memory only; process restoration and Keystore-backed storage are not part of this module.
+This milestone is a native-compatible Kotlin/JVM transport, **not an installable Android app**. It speaks the existing Virexo API for password and email-code sign-in, auth capability discovery, session refresh/logout and device-session management, inbox, recent messages, idempotent text sends/replies, edit/delete and read receipts. The application should invoke the blocking transport on a background dispatcher. A login generation prevents an old refresh or response from being reused across accounts. Credentials, cookies and tokens are held in memory only; process restoration and Keystore-backed storage are not part of this module.
 
 Run the synthetic loopback tests from this directory:
 
@@ -35,3 +35,9 @@ The JVM module contains the replay policy, **not an Android database**. A Room a
 Use one WorkManager job per signed-in account, with a connected-network constraint. Invoke `TextOutbox(store, api::sendQueuedText).drain(accountId)` off the main thread. On recovery, retry the stored key rather than constructing a new draft. Retryable errors back off (1–60 seconds) and eventually require explicit review; authorization expiry stops a drain, and terminal rejection is not retried silently. Use transport acknowledgement, not time spent queued, as evidence that the server stored a message. In one drain, a deferred message holds later entries for its room while other rooms may progress.
 
 Room encryption/storage, WorkManager integration, notification triggers, Android process restart, APK and device testing are still separate milestones.
+
+## Message interactions
+
+The SDK-free transport now provides `sendReply(accountId, chatId, parentId, text, sendKey)`, `editText(accountId, messageId, text)`, `deleteForEveryone(accountId, messageId)` and `markRead(accountId, chatId)`. Keep a reply's original parent ID and send key together; do not generate another key on a network retry. The account ID must be the composing account. These new mutation methods reject a stale account before making the request.
+
+History includes a reply reference, edit/deletion flags and the server-filtered delivery/read status. A deleted response exposes blank content to the Kotlin client. Deleting for everyone is subject to the server's two-minute window and permissions. Mark read acknowledges the conversation's current read cursor, not a locally selected individual message. Refresh history after ambiguous edit/delete failures; do not manufacture acknowledgements. Existing outbox persistence covers plain text only. Native UI, local reply queue persistence and realtime socket consumption are still pending.
