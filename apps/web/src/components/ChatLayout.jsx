@@ -71,7 +71,7 @@ export function ChatLayout() {
 
   return (
     <div className="vx-chat">
-      {threads && pollsOpen && <CommunityPollDialog id={id} currentUserId={accountId}
+      {threads && pollsOpen && <CommunityPollDialog key={`${accountId}:${id}`} id={id} currentUserId={accountId}
         canPost={!restricted} canManage={memberRole === 'owner' || memberRole === 'admin'} onClose={() => setPollsOpen(false)} />}
       {threads && threadRoot && <ThreadDialog key={threadRoot} conversationId={id} messageId={threadRoot}
         onClose={() => setThreadRoot(null)}

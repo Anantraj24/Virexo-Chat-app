@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { closeCommunityPoll, createCommunityPoll, listCommunityPolls, voteCommunityPoll } from '../../api/communityPollApi.js';
 
+const POLL_REFRESH_INTERVAL_MS = 4_000;
+const lostAccess = (error) => [401, 403, 404].includes(error.response?.status);
+
 export function CommunityPollDialog({ id, currentUserId, canPost, canManage, onClose }) {
   const dialog = useRef(null);
   const request = useRef(null);
@@ -9,62 +12,112 @@ export function CommunityPollDialog({ id, currentUserId, canPost, canManage, onC
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [accessLost, setAccessLost] = useState(false);
   const [question, setQuestion] = useState('');
   const [options, setOptions] = useState('');
   const [confirm, setConfirm] = useState(null);
 
-  const load = useCallback(async (after) => {
-    const abort = request.current;
-    if (!abort || abort.signal.aborted) return;
-    setLoading(true);
-    setError('');
+  const clearInaccessiblePolls = useCallback(() => {
+    setAccessLost(true);
+    setPolls([]);
+    setCursor(null);
+    setConfirm(null);
+    setError('Could not load channel polls.');
+  }, []);
+
+  const load = useCallback(async (after, background = false) => {
+    const session = request.current;
+    if (!session || session.abort.signal.aborted || session.foreground ||
+        (background && (document.hidden || session.background || session.denied))) return;
+    const { signal } = session.abort;
+    if (background) session.background = true;
+    else {
+      session.foreground = true;
+      session.generation += 1;
+      setLoading(true);
+      setError('');
+    }
+    const generation = session.generation;
+    const stillCurrent = () => !signal.aborted && generation === session.generation;
     try {
-      const { data } = await listCommunityPolls(id, after, abort.signal);
-      if (abort.signal.aborted) return;
+      const { data } = await listCommunityPolls(id, after, signal);
+      if (!stillCurrent()) return;
+      if (session.denied) setAccessLost(false);
+      session.denied = false;
       setPolls((current) => {
+        if (background) {
+          const refreshed = new Set(data.polls.map((item) => item.id));
+          return [...data.polls, ...current.filter((item) => !refreshed.has(item.id))];
+        }
         const records = new Map((after ? current : []).map((item) => [item.id, item]));
         for (const poll of data.polls) records.set(poll.id, poll);
         return [...records.values()];
       });
-      setCursor(data.nextCursor);
-    } catch {
-      if (!abort.signal.aborted) setError('Could not load channel polls.');
-    } finally { if (!abort.signal.aborted) setLoading(false); }
-  }, [id]);
+      if (!background) setCursor(data.nextCursor);
+      else if (data.nextCursor) setCursor((previous) => previous ?? data.nextCursor);
+    } catch (failure) {
+      if (!stillCurrent()) return;
+      if (lostAccess(failure)) {
+        session.denied = true;
+        clearInaccessiblePolls();
+      } else if (!background) setError('Could not load channel polls.');
+    } finally {
+      if (background) session.background = false;
+      else {
+        session.foreground = false;
+        if (!signal.aborted) setLoading(false);
+      }
+    }
+  }, [clearInaccessiblePolls, id]);
 
   useEffect(() => {
     const active = document.activeElement;
     const element = dialog.current;
     const abort = new AbortController();
-    request.current = abort;
+    request.current = { abort, foreground: false, background: false, generation: 0, denied: false };
     element.showModal();
     void load(null);
+    const refresh = () => void load(null, true);
+    const timer = window.setInterval(refresh, POLL_REFRESH_INTERVAL_MS);
+    document.addEventListener('visibilitychange', refresh);
     return () => {
       abort.abort();
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', refresh);
       if (element.open) element.close();
       if (active instanceof HTMLElement && active.isConnected) active.focus();
     };
   }, [load]);
 
   async function change(action, newPoll = false) {
-    const abort = request.current;
-    if (!abort || abort.signal.aborted || loading || saving) return;
+    const session = request.current;
+    if (!session || session.abort.signal.aborted || session.foreground || session.denied) return;
+    const { signal } = session.abort;
+    session.foreground = true;
+    session.generation += 1;
     setSaving(true);
     setError('');
     try {
-      const { data } = await action(abort.signal);
-      if (abort.signal.aborted) return;
+      const { data } = await action(signal);
+      if (signal.aborted) return;
       if (newPoll) {
         setQuestion('');
         setOptions('');
-        setPolls((current) => [data.poll, ...current]);
+        setPolls((current) => [data.poll, ...current.filter((item) => item.id !== data.poll.id)]);
       } else {
         setConfirm(null);
         setPolls((current) => current.map((item) => item.id === data.poll.id ? data.poll : item));
       }
     } catch (failure) {
-      if (!abort.signal.aborted) setError(failure.response?.data?.error?.message || 'Could not update that poll.');
-    } finally { if (!abort.signal.aborted) setSaving(false); }
+      if (signal.aborted) return;
+      if (lostAccess(failure)) {
+        session.denied = true;
+        clearInaccessiblePolls();
+      } else setError(failure.response?.data?.error?.message || 'Could not update that poll.');
+    } finally {
+      session.foreground = false;
+      if (!signal.aborted) setSaving(false);
+    }
   }
 
   return <dialog ref={dialog} aria-labelledby="poll-title"
@@ -77,7 +130,7 @@ export function CommunityPollDialog({ id, currentUserId, canPost, canManage, onC
     {error && <p role="alert">{error}</p>}
     {loading && <p role="status">Loading polls…</p>}
     <button type="button" className="min-h-11 underline" disabled={loading || saving} onClick={() => void load(null)}>Refresh polls</button>
-    {!loading && !polls.length && <p>No polls yet.</p>}
+    {!loading && !error && !polls.length && <p>No polls yet.</p>}
     <ul className="space-y-3">
       {polls.map((poll) => <li key={poll.id} className="border-b border-zinc-700 py-3">
         <h3 className="break-words font-semibold">{poll.question}</h3>
@@ -106,7 +159,7 @@ export function CommunityPollDialog({ id, currentUserId, canPost, canManage, onC
       </li>)}
     </ul>
     {cursor && <button type="button" className="min-h-11 underline" disabled={loading || saving} onClick={() => void load(cursor)}>More polls</button>}
-    {canPost && <details className="mt-4 border-t border-zinc-700 pt-3">
+    {canPost && !accessLost && <details className="mt-4 border-t border-zinc-700 pt-3">
       <summary className="cursor-pointer">Create a poll</summary>
       <form className="mt-2 grid gap-2" onSubmit={(event) => {
         event.preventDefault();

@@ -41,18 +41,44 @@ test('owner creates an announcement-channel poll, a member votes, and closing fr
     await create.getByRole('button', { name: 'Create poll', exact: true }).click();
     await expect(create.getByRole('heading', { name: 'Next meeting?' })).toBeVisible();
     await expect(select.getByText('Create a poll', { exact: true })).toHaveCount(0);
-    await select.getByRole('button', { name: 'Refresh polls' }).click();
-    await select.getByRole('button', { name: 'Friday 0 votes' }).click();
+    await voter.bringToFront();
+    const original = select.getByRole('button', { name: 'Friday 0 votes' });
+    await expect(original).toBeVisible({ timeout: 12000 });
+    // Hold a real GET response, then deliver it after the vote has succeeded.
+    const pollList = `**/api/v1/conversations/${channel.id}/polls`;
+    let releaseStale;
+    let captured;
+    const waitForRelease = new Promise((resolve) => { releaseStale = resolve; });
+    const waitForCapture = new Promise((resolve) => { captured = resolve; });
+    const holdStale = async (route) => {
+      const response = await route.fetch();
+      captured(response.status());
+      await waitForRelease;
+      await route.fulfill({ response });
+    };
+    await voter.route(pollList, holdStale, { times: 1 });
+    const oldResponse = voter.waitForResponse((response) => response.url().endsWith('/polls') &&
+      response.request().method() === 'GET', { timeout: 12000 });
+    try {
+      expect(await Promise.race([waitForCapture, oldResponse.then(() => null)])).toBe(200);
+      await original.click();
+      await expect(select.getByRole('button', { name: 'Friday 1 vote' })).toHaveAttribute('aria-pressed', 'true');
+    } finally {
+      releaseStale();
+    }
+    const completedOldResponse = await oldResponse;
+    const oldData = (await completedOldResponse.json()).data;
+    expect(oldData.polls[0].options.find((option) => option.text === 'Friday').votes).toBe(0);
     await expect(select.getByRole('button', { name: 'Friday 1 vote' })).toHaveAttribute('aria-pressed', 'true');
     await expect(select.getByRole('button', { name: 'Close voting' })).toHaveCount(0);
 
-    await create.getByRole('button', { name: 'Refresh polls' }).click();
-    await expect(create.getByRole('button', { name: 'Friday 1 vote' })).toBeVisible();
+    await creator.bringToFront();
+    await expect(create.getByRole('button', { name: 'Friday 1 vote' })).toBeVisible({ timeout: 12000 });
     await create.getByRole('button', { name: 'Close voting' }).click();
     await create.getByRole('button', { name: 'Confirm close' }).click();
     await expect(create.getByText('Poll closed', { exact: true })).toBeVisible();
-    await select.getByRole('button', { name: 'Refresh polls' }).click();
-    await expect(select.getByRole('button', { name: 'Friday 1 vote' })).toBeDisabled();
+    await voter.bringToFront();
+    await expect(select.getByRole('button', { name: 'Friday 1 vote' })).toBeDisabled({ timeout: 12000 });
     expect(errors).toEqual([]);
   } finally { await Promise.all(contexts.map((ctx) => ctx.close())); }
 });
