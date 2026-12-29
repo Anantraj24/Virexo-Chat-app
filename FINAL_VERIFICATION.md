@@ -462,3 +462,11 @@ A signed-in user can create a private or public space. Private entries are absen
 - A production Vite build on the previous public-entry layout emitted a 628.91 kB entry script (200.90 kB gzip). The route-split build emitted 366.33 kB (119.77 kB gzip), about 40% lower gzip transfer for that script. These are build artifact sizes, not field performance measurements.
 - The production preview sign-in page rendered in Chromium without requesting the authenticated layout, chat or search chunks. The sign-in API was represented by the anonymous local test fixture. An authenticated Chromium workspace journey separately opened search, checked focus, closed by Escape, and reopened using the keyboard shortcut.
 - The workspace and search features are still included in separate chunks. This does not guarantee production caching, offline startup, a particular page load time, or an APK.
+
+## Dec 30 continuation evidence (IST)
+
+- Main baseline `0f725fa73deb28ec56ed646d6af6572abd5265ed` passed [hosted run 52615484862](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52615484862): 285 API tests, one optional Redis test skipped; 100 web tests, 11 workspace, 4 E2E, 1 local call, 22 chat-products, 1 browser push Chromium cases; Kotlin transport Gradle success. No native SDK build ran.
+- Local Redis 7.4.12 and disposable PostgreSQL: four focused tests passed; includes the two-instance community ban while an unrelated direct message still reached the connected member. Hosted CI skipped this optional binary-dependent test.
+- The [five-room workload](docs/PERFORMANCE_REPORT.md) checked all 75 accepted writes and 850 expected deliveries with no observed missing, duplicate or cross-room deliveries; the serial mode also passed. These are local short-run checks, not a production capacity guarantee.
+- Recovered web checkpoints, saved-message and poll refresh changes, and SDK-free Kotlin history and cross-client tests are on main. The Compose/Room checkpoint was recovered outside main, but the app Gradle tasks could not complete and no APK or device check exists. No deployment was published.
+- See [remaining work](REMAINING_WORK.md) for the current release checklist.

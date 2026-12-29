@@ -1,0 +1,100 @@
+# Virexo 2.0 remaining work and release gates
+
+**Release verdict: PARTIALLY COMPLETE — not release-ready.** Updated Dec 30, 2026 (IST).
+Evidence baseline: [0f725fa73deb28ec56ed646d6af6572abd5265ed](https://github.com/Anantraj24/Virexo-Chat-app/commit/0f725fa73deb28ec56ed646d6af6572abd5265ed).
+The original ten phases remain in scope. This checklist separates source
+implementation, isolated test evidence, physical-device verification and live
+provider/deployment verification. It is not a percentage estimate.
+
+Status meanings:
+- **VERIFIED**: a specific behavior was exercised with a passing test; the surrounding release gate may still be open.
+- **IMPLEMENTED BUT UNVERIFIED**: code exists, but the stated environment or acceptance criterion has not passed.
+- **PARTIALLY IMPLEMENTED**: only part is complete.
+- **MISSING**: the specified functionality has not been integrated.
+- **EXTERNALLY BLOCKED**: confirmation depends on a missing toolchain, approved service, owner input or device.
+
+## Checkpoint recovery
+
+- [x] **VERIFIED** — Recovered visible thread refresh and remote-media playback recovery from the web checkpoint; see main commits `ee3fb96` and `c2fda11`.
+- [ ] **PARTIALLY IMPLEMENTED** — The Compose/Room checkpoint was recovered in a separate local checkout, with a source export delivered to the owner. It is not integrated into main. Its initial password-login/inbox/text-chat/outbox code, build workflow and instrumentation source are **not** an APK or proof of device behavior. Preserve newer transport changes when merging it.
+- [ ] **EXTERNALLY BLOCKED** — Native SDK/platform/build-tool and dependency gates must pass before verified app code can be pushed. An Android SDK license decision was requested. See [manual tasks](MANUAL_TASKS.md).
+- [x] **VERIFIED** — Subsequent web, transport, benchmark and Redis checkpoints are on main; the hosted workflow passed on the evidence baseline. Keep direct main pushes recoverable; no force pushes, release publication or production data operations.
+
+## 01 — Web UX
+
+- [x] **VERIFIED** — Local responsive web workspace, authenticated inbox, thread, composer, notifications, basic light/dark themes and keyboard flows. Chromium layout checks used 360–1440px and local authenticated fixtures.
+- [x] **VERIFIED** — On-demand workspace/search chunks and focus recovery; empty/loading/error and offline/reconnect paths receive local coverage.
+- [ ] **PARTIALLY IMPLEMENTED** — Review remaining screens, dead controls, reduced motion, touch targets and contrast against the full screen inventory. Capture actual rendered screenshots at 360×800, 390×844, 412×915, 768×1024, 1366×768, 1440×900 and 1920×1080; do not infer physical-device or Safari results from Chromium.
+- [ ] **IMPLEMENTED BUT UNVERIFIED** — Long-list behavior under realistic device and network load is not release-qualified.
+
+## 02 — Backend and database
+
+- [x] **VERIFIED** — Disposable PostgreSQL migration/rollback, readiness after database restart, shutdown with an authenticated socket, local persistence, standard error response and tested scoped contracts.
+- [x] **VERIFIED** — Local Redis rate-limit readiness and opt-in two-instance delivery, presence, membership/session revocation and outage recovery. The community-ban scope was separately checked using Redis 7.4.12 (four focused tests passed).
+- [ ] **PARTIALLY IMPLEMENTED** — Complete broader success-response contract validation, distributed last-seen and explicit performance verification of connection pooling, indexing and large queries. Existing route-specific schemas and local presence are not proof of all endpoints or sustained scale.
+- [ ] **EXTERNALLY BLOCKED** — Production database upgrade/backup and managed Redis behavior need an approved staging target. No migration or test against production data.
+
+## 03 — Identity
+
+- [x] **VERIFIED** — Password sessions, rotation preserving original expiry, session-scoped HTTP/socket revocation, isolated login/retry/refresh behavior and web session controls.
+- [x] **VERIFIED** — Email OTP and Google sign-in/linking exercised with isolated test identities and provider doubles; production switches remain off.
+- [ ] **MISSING** — Secure Google unlink flow, including prevention of removing the last usable login method; regressions for concurrent password/session/identity changes.
+- [ ] **PARTIALLY IMPLEMENTED** — Complete account recovery/deletion confirmation, expired-session UX and cross-device checks; native auth and profile setup are not app-verified. Do not add phone/SMS login.
+- [ ] **EXTERNALLY BLOCKED** — Verify real Google consent/link/login and verified sender OTP delivery in approved staging; use provider credentials only in a secret store.
+
+## 04 — Realtime messaging
+
+- [x] **VERIFIED** — Atomic text sends, duplicate retry protection, stable history cursor, web retry, receipt ordering/privacy, joined-room typing and reconnect recovery on local API and browsers.
+- [x] **VERIFIED** — Kotlin transport history uses timestamp/ID cursor; same-account and peer Socket.IO sessions saw each of two retried Kotlin writes exactly once.
+- [ ] **PARTIALLY IMPLEMENTED** — Verify full feature matrix across all client types: reactions, forwarding, edit/delete, replies, unread, pinned and saved messages, search, and shared contract enforcement.
+- [ ] **EXTERNALLY BLOCKED** — A real Android client and rendered web client must jointly verify lifecycle and realtime messaging; existing Kotlin/Socket.IO tests are not physical or UI tests.
+
+## 05 — Offline and multi-device sync
+
+- [x] **VERIFIED** — Browser IndexedDB outbox across reconnect/restart, off-room replay, three browser sessions, missed edits/deletions, account-bound drafts, guarded cold startup and private cached history boundary. Saved-message revalidation removes remotely deleted items, and stale responses cannot undo removal.
+- [x] **VERIFIED** — SDK-free Kotlin queued text policy and duplicate send IDs tested against the same local API.
+- [ ] **PARTIALLY IMPLEMENTED** — Full native persisted history, durable background work and credential restoration, native account isolation/revocation and complete browser/native bookmark, receipt, draft and reaction parity.
+- [ ] **EXTERNALLY BLOCKED** — Run three independently authenticated sessions including the compiled Android app through actual disconnect/restart/reconnect/edit/delete and retry. Cold private browser history remains intentionally locked and other devices' offline queues cannot be forcibly erased by the server.
+
+## 06 — Media
+
+- [x] **VERIFIED** — Local private attachment validation, authorized download and preview, local image/voice/video, sender ticket claim, cancel/retry, expiration/deletion paths, and local galleries.
+- [ ] **IMPLEMENTED BUT UNVERIFIED** — Cloudinary adapter uses isolated doubles; prove actual protected delivery, expiry, cleanup and old public-upload migration with approved staging.
+- [ ] **PARTIALLY IMPLEMENTED** — Review image compression/large file workload and complete native media picker, camera, audio recording/playback, progress/cancel/retry and shared gallery on device.
+- [ ] **EXTERNALLY BLOCKED** — Real storage service and Android device evidence, no migration of existing production assets without separate review.
+
+## 07 — Groups, communities and channels
+
+- [x] **VERIFIED** — Discovery, private invites, discussion/announcement channels, access checks, roles/moderation, bans, threads, and polls over local API and Chromium.
+- [x] **VERIFIED** — Visible first thread page refresh and all loaded poll pages revalidate without reload; an older poll closes live in Chromium. Real two-instance Redis community-ban check revokes a channel while an unrelated direct conversation remains usable.
+- [ ] **PARTIALLY IMPLEMENTED** — Older loaded thread pages still require manual refresh; refresh is HTTP revalidation, not a distributed live thread/poll stream. Android parity and notification permissions require additional end-to-end coverage.
+- [ ] **EXTERNALLY BLOCKED** — Staged/production community operation and native device UI.
+
+## 08 — Native Android and push
+
+- [x] **VERIFIED** — Kotlin/JVM transport sign-in, refresh/logout, inbox, stable history, idempotent text outbox policy, and session-bound Android installation registry using disposable API tests.
+- [x] **VERIFIED** — Generic wake queue, browser subscription enrollment/revocation and synthetic delivery contracts. No actual browser-provider or Android device receipt.
+- [ ] **IMPLEMENTED BUT UNVERIFIED** — Recovered local opt-in Compose/Room candidate: initial password login, inbox, text conversation, account-scoped foreground outbox, instrumentation and build-only CI source; not on main.
+- [ ] **MISSING** — Compiled/integrated native app, secure Keystore credential restoration, WorkManager synchronization, Socket.IO client, Android Google/email OTP & profile/device flows, native messaging/media/community screens and settings, call UI/RTC, FCM device registration/refresh and background notification/deep links. Implementation must reuse existing backend contracts.
+- [ ] **PARTIALLY IMPLEMENTED** — Notification feature parity, mentions, incoming calls, group preferences, muted chat and preview privacy/cleanup must be verified end-to-end across providers and devices.
+- [ ] **EXTERNALLY BLOCKED** — SDK Platform 36 / Build Tools 35.0.0 installation, applicable license, dependency resolution, emulator/real-device tests, then signed-in isolated workflows. No installable debug APK currently verified.
+
+## 09 — Direct voice and video calls
+
+- [x] **VERIFIED** — Local opt-in one-to-one browser voice/video, synthetic transmitted audio/video tracks, calls through isolated TURN, playback retry if autoplay is blocked, hangup and local tracks released.
+- [ ] **PARTIALLY IMPLEMENTED** — Complete/verify direct-call history and failure paths including reconnect, busy/missed/timeout flows and account isolation on both client types. Native audio routing, Bluetooth, camera switching, permissions and background incoming-call handling remain open. Group calling is explicitly outside this release.
+- [ ] **EXTERNALLY BLOCKED** — Two-network HTTPS/TLS TURN, physical-device voice/video and Android-to-web/Android-to-Android interoperability require approved staging and compiled Android clients.
+
+## 10 — Optimization, testing and release
+
+- [x] **VERIFIED** — Latest baseline [hosted web/API workflow](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52615484862) passed: 285 API tests (one optional Redis test skipped), 100 web tests, workspace/onboarding/call/product Chromium lanes and Kotlin transport. Optional Redis coverage was run separately locally.
+- [x] **VERIFIED** — Local serial and five-room concurrent benchmark for 20, 50, 100 connected clients. Five-room run: 75 stored writes, 850 exact deliveries, no missing/duplicate/cross-room deliveries. See [performance evidence](docs/PERFORMANCE_REPORT.md) for measured latency and scope.
+- [ ] **PARTIALLY IMPLEMENTED** — Sustained realistic workload, large histories, simultaneous media uploads, database connection-count and pooling measures, device render performance, and staging observability/rollback need verification. Local combined-process resource samples are not production capacity.
+- [ ] **PARTIALLY IMPLEMENTED** — Keep deployment, security, migration/rollback and owner docs current. See [owner handoff](docs/OWNER_HANDOFF.md) and [verification ledger](FINAL_VERIFICATION.md). Complete final acceptance review after native and staging gates.
+- [ ] **EXTERNALLY BLOCKED** — Public API health/readiness and correct Firebase API origin, verified staging credentials/actual provider delivery, native build and device qualification. No production release, new paid service or public load test is authorized.
+
+## Owner-only gates vs. independent engineering
+
+The immediate native gate is confirmation of the SDK terms (or a connected development environment with Android SDK and valid accepted terms already installed). The hosted gate is a correct public HTTPS API origin and an approved staging workspace with genuine provider configuration. Obtain the owner’s approval for new live-services changes; do not request credentials in chat.
+
+In parallel, continue repository-only work: Google unlink and account lifecycle checks; native SDK-free contracts; source integration when buildable; remaining web UI and multi-client regressions; local sustained workload/large-history checks. Re-evaluate after each verified commit. No phase is fully release-verified merely because its local tests are green.

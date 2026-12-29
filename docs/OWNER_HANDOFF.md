@@ -1,7 +1,11 @@
 # Owner handoff
 
-**Verdict: PARTIAL.** Parts of identity, realtime chat, offline sync and media are verified locally with disposable services. Live Google and email, real Cloudinary delivery and production deployment are not verified. Do not publish or enable optional switches per environment until their staged provider tests pass. See DEVELOPMENT_PROGRESS.md, TESTING_GUIDE.md and MANUAL_TASKS.md.
+**Verdict: PARTIAL.** Not release-ready. [Remaining work](../REMAINING_WORK.md) reconciles the ten phases and separates local verification from live or device gates. Do not publish or enable optional production switches without staged verification.
 
-**Local regression:** 228 API tests passed (one optional Redis-binary case skipped), 92 web tests passed, both workspace and onboarding suites passed (14 Chromium tests), and the Vite production build passed. See the verification ledger for earlier timeouts and their reruns.
+**Latest code evidence:** main `0f725fa` passed [GitHub Actions run 52615484862](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52615484862): 285 API tests (one optional Redis test skipped), 100 web tests, 11 workspace and 4 default E2E Chromium cases, 1 call case, 22 chat-products cases, 1 browser push case, and Kotlin transport. Optional Redis checks were run separately locally. The [local workload report](PERFORMANCE_REPORT.md) is not production capacity evidence.
 
-**Next gate:** [staging provider checks](../MANUAL_TASKS.md). Select an approved nonproduction workspace with Google, an email sender, and private Cloudinary. Enter credentials in its secret store, not in chat or source. No action is needed to run the local app.
+**Native gate:** recovered Compose/Room source exists outside main, but the SDK/platform/build-tool and dependency gates prevented an Android build. There is no verified APK or physical-device test. Confirm SDK terms or supply an accepted SDK environment.
+
+**Hosting gate:** the documented public API has not been verified healthy and the published frontend was observed using a loopback API origin. Obtain the correct HTTPS API origin and validate hosting readiness before release.
+
+**External provider gates:** [manual tasks](../MANUAL_TASKS.md) describe Google, email, Cloudinary, Firebase/web push and TURN staging. Use approved nonproduction projects and enter credentials only in the secret store, not chat or source. No provider credentials are needed for local software checks.
