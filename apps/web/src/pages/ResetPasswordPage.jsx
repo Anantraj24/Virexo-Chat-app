@@ -27,10 +27,8 @@ export function ResetPasswordPage() {
           <h2 className="text-xl font-bold text-white tracking-tight">Invalid Link</h2>
           <p className="text-xs text-zinc-400">Password reset token is missing from the link.</p>
           <div className="pt-2">
-            <Link to="/forgot-password">
-              <Button variant="secondary" fullWidth size="md">
-                Request New Link
-              </Button>
+            <Link to="/forgot-password" className="inline-flex min-h-11 w-full items-center justify-center rounded-lg bg-zinc-800 px-4 py-2 text-sm text-white focus-visible:ring-2 focus-visible:ring-indigo-300">
+              Request New Link
             </Link>
           </div>
         </div>
@@ -40,6 +38,7 @@ export function ResetPasswordPage() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (loading) return;
     setServerError('');
 
     const passwordErr = validatePassword(password);
@@ -75,7 +74,7 @@ export function ResetPasswordPage() {
         </div>
 
         {serverError && (
-          <div className="p-3.5 rounded-xl border border-red-800/60 bg-red-950/80 text-red-200 text-xs font-medium">
+          <div role="alert" className="p-3.5 rounded-xl border border-red-800/60 bg-red-950/80 text-red-200 text-xs font-medium">
             {serverError}
           </div>
         )}
@@ -87,13 +86,11 @@ export function ResetPasswordPage() {
             </div>
             <h3 className="text-lg font-bold text-white">Password Reset Complete</h3>
             <p className="text-xs text-zinc-400 leading-relaxed">
-              Your password has been successfully updated. All active sessions have been signed out for security.
+              Your password has been updated. Sign in again with your new password.
             </p>
             <div className="pt-2">
-              <Link to="/login">
-                <Button variant="primary" fullWidth size="md" leftIcon={<ArrowLeft className="w-4 h-4" />}>
-                  Sign In with New Password
-                </Button>
+              <Link to="/login" className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white focus-visible:ring-2 focus-visible:ring-indigo-300">
+                <ArrowLeft className="w-4 h-4" /> Sign In with New Password
               </Link>
             </div>
           </div>
@@ -102,6 +99,7 @@ export function ResetPasswordPage() {
             <Input
               label="New Password"
               type="password"
+              autoComplete="new-password"
               placeholder="••••••••"
               leftIcon={<Lock className="w-4 h-4" />}
               value={password}
@@ -117,6 +115,7 @@ export function ResetPasswordPage() {
             <Input
               label="Confirm New Password"
               type="password"
+              autoComplete="new-password"
               placeholder="••••••••"
               leftIcon={<Lock className="w-4 h-4" />}
               value={confirmPassword}

@@ -1,4 +1,4 @@
-import { env } from '../config/env.js';
+import { env, getAllowedOrigins } from '../config/env.js';
 import { logger } from '../utils/logger.js';
 import { verificationEmailTemplate, passwordResetEmailTemplate } from './email/templates.js';
 
@@ -7,40 +7,34 @@ import { verificationEmailTemplate, passwordResetEmailTemplate } from './email/t
  * Selects the adapter based on EMAIL_PROVIDER env var.
  */
 
-let adapterModule = null;
-
-async function getAdapter() {
-  if (adapterModule) return adapterModule;
-
-  if (env.EMAIL_PROVIDER === 'brevo') {
-    adapterModule = await import('./email/brevoAdapter.js');
-  } else {
-    adapterModule = await import('./email/consoleAdapter.js');
+function getAdapter() {
+  if (env.isProduction && (env.EMAIL_PROVIDER !== 'brevo' || !env.BREVO_API_KEY || !env.EMAIL_FROM_ADDRESS)) {
+    throw new Error('Transactional email is not configured');
   }
-
-  return adapterModule;
+  return env.EMAIL_PROVIDER === 'brevo' ? import('./email/brevoAdapter.js') : import('./email/consoleAdapter.js');
 }
 
-/**
- * Send an email verification message.
- * @param {string} to - Recipient email address
- * @param {string} username - Display name for personalization
- * @param {string} token - Raw verification token (included in URL, not logged)
- */
-export async function sendVerificationEmail(to, username, token) {
-  const verifyUrl = `${env.CLIENT_URL}/verify-email?token=${token}`;
-  const template = verificationEmailTemplate({ username, verifyUrl });
+function accountLink(path, token) {
+  // The first configured client origin is canonical, not a caller-supplied Origin or Host.
+  const origin = new URL(getAllowedOrigins()[0]);
+  if (!['http:', 'https:'].includes(origin.protocol) || (env.isProduction && origin.protocol !== 'https:') ||
+      origin.username || origin.password || origin.pathname !== '/' || origin.search || origin.hash) {
+    throw new Error('Account email origin is invalid');
+  }
+  const url = new URL(path, origin);
+  url.searchParams.set('token', token);
+  return url.href;
+}
 
+export async function sendVerificationEmail(to, username, token) {
   try {
+    const template = verificationEmailTemplate({ username, verifyUrl: accountLink('/verify-email', token) });
     const adapter = await getAdapter();
-    return await adapter.sendEmail({ to, ...template });
-  } catch (error) {
-    logger.error('[EmailService] Failed to send verification email', {
-      to,
-      error: error.message,
-    });
+    return await adapter.sendEmail({ to, ...template, privateDelivery: true });
+  } catch {
+    logger.warn('Verification email delivery failed');
     // Don't throw — signup should succeed even if email fails
-    return { success: false, error: error.message };
+    return { success: false };
   }
 }
 
@@ -51,25 +45,13 @@ export async function sendVerificationEmail(to, username, token) {
  * @param {string} token - Raw reset token (included in URL, not logged)
  */
 export async function sendPasswordResetEmail(to, username, token) {
-  const resetUrl = `${env.CLIENT_URL}/reset-password?token=${token}`;
-  const template = passwordResetEmailTemplate({ username, resetUrl });
-
   try {
+    const template = passwordResetEmailTemplate({ username, resetUrl: accountLink('/reset-password', token) });
     const adapter = await getAdapter();
-    return await adapter.sendEmail({ to, ...template });
-  } catch (error) {
-    logger.error('[EmailService] Failed to send password reset email', {
-      to,
-      error: error.message,
-    });
+    return await adapter.sendEmail({ to, ...template, privateDelivery: true });
+  } catch {
+    logger.warn('Password reset email delivery failed');
     // Don't throw — forgot-password should always return success
-    return { success: false, error: error.message };
+    return { success: false };
   }
-}
-
-/**
- * Reset the cached adapter (for testing).
- */
-export function _resetAdapter() {
-  adapterModule = null;
 }

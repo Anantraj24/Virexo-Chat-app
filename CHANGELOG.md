@@ -1,5 +1,7 @@
 # Changelog
 
+- Harden account recovery with canonical reset URLs, private email delivery, per-account cooldown, one-time token checks and honest retry feedback.
+
 - Show linked Google account status in Privacy & Security and support password-confirmed disconnection without disabling password login or existing device sessions.
 
 - Open Saved messages now refreshes the loaded list and removes entries that are no longer accessible.

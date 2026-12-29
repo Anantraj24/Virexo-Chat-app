@@ -89,45 +89,55 @@ describe('Google account linking and login HTTP flow', () => {
 });
 
 describe('Disconnecting Google with password reauthentication', () => {
-  it('requires the account password and an active session, even with Google disabled', async () => {
-    const user = await signupUser('unlink_owner', 'unlink-owner@example.test', password);
-    const other = await signupUser('unlink_other', 'unlink-other@example.test', password);
-    const bearer = `Bearer ${user.token}`;
-    const auth = (client) => client.set('Authorization', bearer);
-    const browser = request.agent(app);
-    sdk.verify.mockResolvedValue({ subject: 'unlink-owner-google' });
-    await auth(google(browser, 'link/challenge')).expect(200);
-    await auth(google(browser, 'link/complete')).send({ credential: 'synthetic', password }).expect(200);
-    await auth(google(browser, 'link/challenge')).expect(200);
-    await prisma.googleIdentity.create({ data: { userId: other.user.id, subject: 'unlink-other-google' } });
+  it('requires an active session and the current password before disconnecting', async () => {
+    const owner = await signupUser('unlink_owner', 'unlink-owner@example.test', password);
+    const auth = (client) => client.set('Authorization', `Bearer ${owner.token}`);
     const path = '/api/v1/auth/google/link';
+    await prisma.googleIdentity.create({ data: { userId: owner.user.id, subject: 'unlink-owner-google' } });
     const status = await auth(request(app).get(path)).expect(200);
     expect(status.body.data).toEqual({ linked: true });
     expect(status.headers['cache-control']).toBe('no-store');
-
     await request(app).delete(path).send({ password }).expect(401);
     await auth(request(app).delete(path)).send({ password: 'wrong' }).expect(401);
     await auth(request(app).delete(path)).send({ password: { invalid: true } }).expect(401);
-    expect(await prisma.googleIdentity.count()).toBe(2);
+    await prisma.refreshToken.deleteMany({ where: { userId: owner.user.id } });
+    await auth(request(app).delete(path)).send({ password }).expect(401);
+    expect(await prisma.googleIdentity.count({ where: { userId: owner.user.id } })).toBe(1);
+  });
 
+  it('clears owned linkage and outstanding challenge, even with Google disabled, and is idempotent', async () => {
+    const owner = await signupUser('unlink_owner', 'unlink-owner@example.test', password);
+    const other = await signupUser('unlink_other', 'unlink-other@example.test', password);
+    const auth = (client) => client.set('Authorization', `Bearer ${owner.token}`);
+    const browser = request.agent(app);
+    await prisma.googleIdentity.createMany({ data: [
+      { userId: owner.user.id, subject: 'unlink-owner-google' },
+      { userId: other.user.id, subject: 'unlink-other-google' },
+    ] });
+    await auth(google(browser, 'link/challenge')).expect(200);
+    expect(await prisma.googleIdentityChallenge.count({ where: { userId: owner.user.id } })).toBe(1);
     env.GOOGLE_SIGN_IN_ENABLED = false;
+    const path = '/api/v1/auth/google/link';
     const result = await auth(browser.delete(path)).send({ password }).expect(200);
     expect(result.body.data).toEqual({ linked: false });
-    expect(await prisma.googleIdentity.findUnique({ where: { userId: user.user.id } })).toBeNull();
+    expect(await prisma.googleIdentity.findUnique({ where: { userId: owner.user.id } })).toBeNull();
     expect(await prisma.googleIdentity.findUnique({ where: { userId: other.user.id } })).not.toBeNull();
-    expect(await prisma.googleIdentityChallenge.count({ where: { userId: user.user.id } })).toBe(0);
+    expect(await prisma.googleIdentityChallenge.count({ where: { userId: owner.user.id } })).toBe(0);
     expect((await auth(request(app).get(path)).expect(200)).body.data).toEqual({ linked: false });
     await auth(request(app).delete(path)).send({ password }).expect(200);
+  });
 
-    env.GOOGLE_SIGN_IN_ENABLED = true;
+  it('rejects new Google sign-in after disconnect while leaving the password and established session usable', async () => {
+    const owner = await signupUser('unlink_login', 'unlink-login@example.test', password);
+    const auth = (client) => client.set('Authorization', `Bearer ${owner.token}`);
+    sdk.verify.mockResolvedValue({ subject: 'unlink-login-google' });
+    await prisma.googleIdentity.create({ data: { userId: owner.user.id, subject: 'unlink-login-google' } });
+    await auth(request(app).delete('/api/v1/auth/google/link')).send({ password }).expect(200);
     const fresh = request.agent(app);
     await google(fresh, 'login/challenge').expect(200);
     await google(fresh, 'login/complete').send({ credential: 'synthetic' }).expect(401);
-    // The password remains a working login method.
-    await request(app).post('/api/v1/auth/login').send({ identifier: user.user.email, password }).expect(200);
+    await request(app).post('/api/v1/auth/login').send({ identifier: owner.user.email, password }).expect(200);
     await auth(request(app).get('/api/v1/auth/me')).expect(200);
-    await prisma.refreshToken.deleteMany({ where: { userId: user.user.id } });
-    await auth(request(app).delete(path)).send({ password }).expect(401);
   });
 
   it('does not remove a Google-only identity if no working password can be demonstrated', async () => {

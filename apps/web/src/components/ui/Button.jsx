@@ -7,6 +7,7 @@ export function Button({
   size = 'md',
   isLoading = false,
   isDisabled = false,
+  fullWidth = false,
   leftIcon,
   rightIcon,
   className,
@@ -37,7 +38,7 @@ export function Button({
   return (
     <button
       disabled={isDisabled || isLoading}
-      className={cn(baseClasses, variants[variant], sizes[size], className)}
+      className={cn(baseClasses, variants[variant], sizes[size], fullWidth && 'w-full', className)}
       {...props}
     >
       {isLoading ? (

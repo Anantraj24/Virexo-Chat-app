@@ -51,4 +51,10 @@ describe('Button Component', () => {
       unmount();
     });
   });
+  it('supports full-width buttons without leaking a custom prop onto the DOM', () => {
+    render(<Button fullWidth>Continue</Button>);
+    expect(screen.getByRole('button')).toHaveClass('w-full');
+    expect(screen.getByRole('button')).not.toHaveAttribute('fullwidth');
+  });
+
 });

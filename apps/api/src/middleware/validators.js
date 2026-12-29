@@ -25,7 +25,7 @@ export const signupRules = [
     .toLowerCase()
     .isEmail()
     .withMessage('Must be a valid email address'),
-  body('password')
+  body('password').isString().bail()
     .isLength({ min: 8 })
     .withMessage('Password must be at least 8 characters long')
     .matches(/\d/)
@@ -59,7 +59,7 @@ export const verifyEmailRules = [
 ];
 
 export const forgotPasswordRules = [
-  body('email')
+  body('email').isString().bail()
     .trim()
     .toLowerCase()
     .isEmail()
@@ -68,13 +68,13 @@ export const forgotPasswordRules = [
 ];
 
 export const resetPasswordRules = [
-  body('token')
+  body('token').isString().bail()
     .trim()
     .notEmpty()
     .withMessage('Reset token is required')
     .isLength({ max: 128 })
     .withMessage('Token format is invalid'),
-  body('password')
+  body('password').isString().bail()
     .isLength({ min: 8 })
     .withMessage('Password must be at least 8 characters long')
     .matches(/\d/)

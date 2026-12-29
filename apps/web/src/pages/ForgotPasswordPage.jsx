@@ -14,6 +14,7 @@ export function ForgotPasswordPage() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (loading) return;
     const emailErr = validateEmail(email);
     if (emailErr) {
       setError(emailErr);
@@ -26,9 +27,8 @@ export function ForgotPasswordPage() {
     try {
       await forgotPasswordRequest({ email });
       setSubmitted(true);
-    } catch {
-      // Show generic message even on error to prevent email enumeration
-      setSubmitted(true);
+    } catch (failure) {
+      setError(failure?.status === 429 ? 'Too many requests. Please try again later.' : 'Could not request a reset link. Please try again.');
     } finally {
       setLoading(false);
     }
@@ -47,14 +47,12 @@ export function ForgotPasswordPage() {
             <div className="w-12 h-12 rounded-full bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center text-emerald-400 mx-auto">
               <CheckCircle2 className="w-6 h-6" />
             </div>
-            <p className="text-xs text-zinc-300 leading-relaxed">
-              If an account with <strong className="text-white">{email}</strong> exists, we&apos;ve sent a password reset link to your inbox.
+            <p role="status" className="text-xs text-zinc-300 leading-relaxed">
+              If the account is eligible, check the inbox for <strong className="text-white">{email}</strong>. Delivery can take a few minutes; check spam or try again later.
             </p>
             <div className="pt-2">
-              <Link to="/login">
-                <Button variant="secondary" fullWidth size="md" leftIcon={<ArrowLeft className="w-4 h-4" />}>
-                  Back to Sign In
-                </Button>
+              <Link to="/login" className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white focus-visible:ring-2 focus-visible:ring-indigo-300">
+                <ArrowLeft className="w-4 h-4" /> Back to Sign In
               </Link>
             </div>
           </div>
@@ -63,6 +61,7 @@ export function ForgotPasswordPage() {
             <Input
               label="Email Address"
               type="email"
+              autoComplete="email"
               placeholder="alex@example.com"
               leftIcon={<Mail className="w-4 h-4" />}
               value={email}

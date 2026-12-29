@@ -92,7 +92,7 @@ export function revokeRefreshSessions(userId, familyId) {
 export function updatePasswordAndRevokeSessions({ userId, resetHash, passwordHash }) {
   return withAccountSessionLock(userId, async (tx) => {
     const updated = await tx.user.updateMany({
-      where: { id: userId, passwordResetToken: resetHash, passwordResetExpires: { gt: new Date() } },
+      where: { id: userId, accountStatus: 'active', passwordResetToken: resetHash, passwordResetExpires: { gt: new Date() } },
       data: { passwordHash, passwordResetToken: null, passwordResetExpires: null },
     });
     if (updated.count !== 1) return false;

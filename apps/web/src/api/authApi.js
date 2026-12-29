@@ -42,10 +42,10 @@ export const resendVerificationRequest = () =>
   apiClient.post(`${AUTH_BASE}/resend-verification`);
 
 export const forgotPasswordRequest = ({ email }) =>
-  apiClient.post(`${AUTH_BASE}/forgot-password`, { email });
+  apiClient.post(`${AUTH_BASE}/forgot-password`, { email }, { skipAuthRefresh: true });
 
 export const resetPasswordRequest = ({ token, password }) =>
-  apiClient.post(`${AUTH_BASE}/reset-password`, { token, password });
+  apiClient.post(`${AUTH_BASE}/reset-password`, { token, password }, { skipAuthRefresh: true });
 
 export const beginGoogleRequest = (mode, options) =>
   apiClient.post(`${AUTH_BASE}/google/${mode === 'link' ? 'link' : 'login'}/challenge`, {}, options);

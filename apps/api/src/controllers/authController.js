@@ -15,12 +15,12 @@ import { env } from '../config/env.js';
 import { logger } from '../utils/logger.js';
 import { deliverEmailLoginCode, emailLoginAvailable, issueEmailLoginCode, verifyEmailLoginCode } from '../services/emailLoginService.js';
 import { disconnectRevokedSession } from '../socket/socketServer.js';
-import { sendVerificationEmail, sendPasswordResetEmail } from '../services/emailService.js';
+import { sendVerificationEmail } from '../services/emailService.js';
+import { issuePasswordReset, deliverPasswordReset } from '../services/passwordRecoveryService.js';
 import { createAuthenticatedRefreshSession, listRefreshSessions, rotateRefreshSession, revokeRefreshSessions, updatePasswordAndRevokeSessions } from '../services/refreshSessionService.js';
 
 // Constants
 const VERIFICATION_TOKEN_EXPIRY_HOURS = 24;
-const RESET_TOKEN_EXPIRY_MINUTES = 60;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const RESEND_COOLDOWN_SECONDS = 60;
 
@@ -413,7 +413,12 @@ export async function resendVerification(req, res, next) {
       }
     });
 
-    await sendVerificationEmail(user.email, user.username, rawToken);
+    const delivery = await sendVerificationEmail(user.email, user.username, rawToken);
+    if (!delivery?.success) {
+      return res.status(503).json(createApiErrorResponse({
+        code: 'VERIFICATION_EMAIL_UNAVAILABLE', message: 'Could not send the verification email. Try again later.', requestId: req.id,
+      }));
+    }
 
     res.status(200).json(
       createApiResponse(true, { message: 'Verification email sent' })
@@ -425,33 +430,17 @@ export async function resendVerification(req, res, next) {
 
 // Forgot Password Controller
 export async function forgotPassword(req, res, next) {
+  res.setHeader('Cache-Control', 'no-store');
   try {
-    const { email } = req.body;
-
-    // Always return success to prevent user enumeration
-    const successResponse = createApiResponse(true, {
-      message: 'If an account with that email exists, a password reset link has been sent',
+    const email = req.body.email.toLowerCase();
+    const response = createApiResponse(true, {
+      message: 'If the account is eligible, check your email for a password reset link.',
     });
 
-    const user = await prisma.user.findUnique({ where: { email: email.toLowerCase() } });
-    if (!user) {
-      return res.status(200).json(successResponse);
-    }
-
-    const rawToken = generateSecureToken();
-    const hashedToken = hashToken(rawToken);
-
-    await prisma.user.update({
-      where: { id: user.id },
-      data: {
-        passwordResetToken: hashedToken,
-        passwordResetExpires: new Date(Date.now() + RESET_TOKEN_EXPIRY_MINUTES * 60 * 1000),
-      }
-    });
-
-    await sendPasswordResetEmail(user.email, user.username, rawToken);
-
-    res.status(200).json(successResponse);
+    const delivery = await issuePasswordReset(email);
+    // Return the same public response before calling the provider, regardless of eligibility.
+    res.status(200).json(response);
+    if (delivery) void deliverPasswordReset(delivery).catch(() => logger.warn('Password reset delivery cleanup failed'));
   } catch (error) {
     next(error);
   }
@@ -459,12 +448,14 @@ export async function forgotPassword(req, res, next) {
 
 // Reset Password Controller
 export async function resetPassword(req, res, next) {
+  res.setHeader('Cache-Control', 'no-store');
   try {
     const { token, password } = req.body;
     const hashedToken = hashToken(token);
 
     const user = await prisma.user.findFirst({
       where: {
+        accountStatus: 'active',
         passwordResetToken: hashedToken,
         passwordResetExpires: { gt: new Date() },
       }
