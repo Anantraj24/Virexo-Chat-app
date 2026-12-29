@@ -8,11 +8,30 @@ import { fileURLToPath, URL } from 'node:url';
 import { io as createClient } from 'socket.io-client';
 import { SOCKET_EVENTS } from '@virexo/shared';
 import { localVerificationEnv } from './verification-env.mjs';
+import { installSyntheticEmailMailbox } from './fixtures/syntheticEmailMailbox.mjs';
 
 Object.assign(process.env, localVerificationEnv(process.env), {
   PUSH_DEVICE_REGISTRATION_ENABLED: 'true',
   PUSH_REGISTRY_KEY: randomBytes(32).toString('base64'),
+  EMAIL_PROVIDER: 'brevo',
+  BREVO_API_KEY: 'synthetic-only-no-network',
+  EMAIL_OTP_ENABLED: 'true',
+  EMAIL_OTP_SECRET: randomBytes(32).toString('hex'),
 });
+const guard = spawn(process.execPath, ['--test', fileURLToPath(new URL('./fixtures/syntheticEmailMailbox.test.mjs', import.meta.url))], {
+  env: process.env, stdio: 'inherit',
+});
+const [guardStatus] = await once(guard, 'exit');
+assert.equal(guardStatus, 0, 'Synthetic mailbox boundary tests failed.');
+const fixtureId = randomUUID().slice(0, 8);
+const ownerEmail = `native_owner_${fixtureId}@example.test`;
+const peerEmail = `native_peer_${fixtureId}@example.test`;
+const mailbox = installSyntheticEmailMailbox({
+  nodeEnv: process.env.NODE_ENV,
+  databaseUrl: process.env.DATABASE_URL,
+  addresses: [ownerEmail, peerEmail],
+});
+process.once('exit', () => mailbox.close());
 const [{ default: app }, { initSocketServer }, { default: prisma }, { verifyAccessToken }] = await Promise.all([
   import('../apps/api/src/app.js'),
   import('../apps/api/src/socket/socketServer.js'),
@@ -38,13 +57,13 @@ try {
     return (await response.json()).data;
   };
 
-  const id = randomUUID().slice(0, 8);
   const password = `SyntheticTest-${randomUUID()}`;
   const create = (name) => {
-    const username = `native_${name}_${id}`;
+    const username = `native_${name}_${fixtureId}`;
     return post('/auth/signup', { username, email: `${username}@example.test`, password });
   };
   const [owner, peer] = await Promise.all([create('owner'), create('peer')]);
+  await prisma.user.update({ where: { id: owner.user.id }, data: { isEmailVerified: true } });
   const { conversation } = await post('/conversations/direct', { recipientId: peer.user.id }, owner.accessToken);
   // Exercise the same two accounts through independent Kotlin and Socket.IO sessions.
   const webOwner = await post('/auth/login', { identifier: owner.user.username, password, rememberMe: false });
@@ -92,6 +111,11 @@ try {
       VIREXO_ANDROID_TEST_ROOM_ID: conversation.id,
       VIREXO_ANDROID_TEST_OTHER_SESSION: verifyAccessToken(webOwner.accessToken).sid,
       VIREXO_ANDROID_TEST_PEER_SESSION: verifyAccessToken(peer.accessToken).sid,
+      VIREXO_ANDROID_TEST_OWNER_EMAIL: ownerEmail,
+      VIREXO_ANDROID_TEST_PEER_EMAIL: peerEmail,
+      VIREXO_ANDROID_TEST_PEER_USER: peer.user.username,
+      VIREXO_ANDROID_TEST_MAILBOX: mailbox.pathFor(ownerEmail),
+      VIREXO_ANDROID_TEST_PEER_MAILBOX: mailbox.pathFor(peerEmail),
     },
     stdio: 'inherit',
   });
@@ -107,8 +131,13 @@ try {
   const disconnected = await Promise.race([endedOwner.then(() => true), new Promise(resolve => { const timer = globalThis.setTimeout(() => resolve(false), 5000); timer.unref(); })]);
   assert.equal(disconnected, true, 'The revoked same-account Socket.IO client must disconnect');
   assert.ok(liveClients[1].connected, 'The unrelated account remains connected');
+  assert.equal(await prisma.refreshToken.count({ where: { userId: owner.user.id } }), 0, 'Kotlin sign-out must revoke the OTP session');
+  const challenge = await prisma.emailLoginChallenge.findUnique({ where: { userId: owner.user.id } });
+  assert.ok(challenge?.consumedAt, 'The real email code must be consumed');
+  assert.equal(await prisma.emailLoginChallenge.count({ where: { userId: peer.user.id } }), 0, 'Unverified peer must not receive a challenge');
 } finally {
   for (const client of liveClients) client.disconnect();
   await io.close();
   await prisma.$disconnect();
+  mailbox.close();
 }

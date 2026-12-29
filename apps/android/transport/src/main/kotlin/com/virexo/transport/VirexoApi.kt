@@ -9,10 +9,12 @@ import java.net.URLEncoder
 import java.time.Instant
 import java.time.format.DateTimeParseException
 import java.util.UUID
+import java.util.Locale
 
 data class Identity(val id: String, val username: String, val displayName: String)
 data class LoginSession(val id: String, val rotatedAt: Instant, val expiresAt: Instant, val current: Boolean)
 data class AuthMethods(val emailCode: Boolean, val google: Boolean)
+class EmailCodeRequest internal constructor(val email: String)
 data class Chat(val id: String, val name: String, val announcementOnly: Boolean)
 data class ChatMessage(val id: String, val senderId: String, val content: String, val deleted: Boolean)
 
@@ -34,9 +36,11 @@ class VirexoApi(baseUrl: String, allowLocalHttp: Boolean = false) {
         }
     }
     @Volatile private var session: Session? = null
+    private var pendingEmailCode: EmailCodeRequest? = null
 
     @Synchronized
     fun login(identifier: String, password: String): Identity {
+        pendingEmailCode = null
         val result = request("POST", "/auth/login", buildJsonObject {
             put("identifier", identifier)
             put("password", password)
@@ -49,8 +53,48 @@ class VirexoApi(baseUrl: String, allowLocalHttp: Boolean = false) {
         return identity
     }
 
+    /** The server acknowledges a request without confirming eligibility or actual delivery. */
+    @Synchronized
+    fun requestEmailCode(email: String): EmailCodeRequest {
+        pendingEmailCode = null
+        val normalized = email.trim().lowercase(Locale.ROOT)
+        require(normalized.length in 3..254 && normalized.matches(Regex("[^\\s@]+@[^\\s@]+")))
+        val response = request("POST", "/auth/email-code/request", buildJsonObject { put("email", normalized) })
+        if (response.status != 202 || response.data.string("message").isNullOrBlank()) throw ApiFailure(0, "INVALID_RESPONSE")
+        return EmailCodeRequest(normalized).also { pendingEmailCode = it }
+    }
+
+    /** A replaced/cancelled attempt is rejected locally, before sending its code to the server. */
+    @Synchronized
+    fun verifyEmailCode(attempt: EmailCodeRequest, code: String): Identity {
+        if (pendingEmailCode !== attempt) throw ApiFailure(401, "EMAIL_CODE_REQUEST_CHANGED")
+        require(code.matches(Regex("[0-9]{6}")))
+        // This is a new login, not a retry of the current account's access token.
+        val result = request("POST", "/auth/email-code/verify", buildJsonObject {
+            put("email", attempt.email)
+            put("code", code)
+        })
+        pendingEmailCode = null
+        if (result.status != 200) throw ApiFailure(0, "INVALID_RESPONSE")
+        val row = result.data["user"] as? JsonObject ?: throw ApiFailure(0, "INVALID_RESPONSE")
+        if (row.string("email") != attempt.email) throw ApiFailure(0, "INVALID_RESPONSE")
+        val identity = Identity(row.required("id"), row.required("username"), row.string("displayName").orEmpty())
+        val accessToken = result.data.required("accessToken")
+        if (identity.id.isBlank() || identity.username.isBlank() || accessToken.isBlank() || result.refreshCookie == null) {
+            throw ApiFailure(0, "INVALID_RESPONSE")
+        }
+        session = Session(identity.id, accessToken, result.refreshCookie, UUID.randomUUID())
+        return identity
+    }
+
+    @Synchronized
+    fun cancelEmailCode() {
+        pendingEmailCode = null
+    }
+
     @Synchronized
     fun logout() {
+        pendingEmailCode = null
         val current = session ?: return
         try {
             request("POST", "/auth/logout", auth = current, sendCookie = true)
@@ -91,7 +135,10 @@ class VirexoApi(baseUrl: String, allowLocalHttp: Boolean = false) {
         val result = authenticated("DELETE", "/auth/sessions/$id")
         if (result.required("id") != id || !result.requiredBoolean("revoked")) throw ApiFailure(0, "INVALID_RESPONSE")
         val current = result.requiredBoolean("current")
-        if (current) session = null
+        if (current) {
+            session = null
+            pendingEmailCode = null
+        }
         return current
     }
 
@@ -100,6 +147,7 @@ class VirexoApi(baseUrl: String, allowLocalHttp: Boolean = false) {
     fun logoutAll() {
         authenticated("POST", "/auth/logout-all")
         session = null
+        pendingEmailCode = null
     }
 
     private fun validSessionId(id: String): Boolean =
@@ -211,7 +259,10 @@ class VirexoApi(baseUrl: String, allowLocalHttp: Boolean = false) {
         val result = try {
             request("POST", "/auth/refresh", auth = previous, sendCookie = true)
         } catch (issue: ApiFailure) {
-            if (issue.status == 401 || issue.status == 403) session = null
+            if (issue.status == 401 || issue.status == 403) {
+                session = null
+                pendingEmailCode = null
+            }
             throw issue
         }
         val updated = Session(previous.accountId, result.data.required("accessToken"), result.refreshCookie ?: previous.refreshCookie, previous.generation)
@@ -219,7 +270,7 @@ class VirexoApi(baseUrl: String, allowLocalHttp: Boolean = false) {
         return updated
     }
 
-    private data class Result(val data: JsonObject, val refreshCookie: String?)
+    private data class Result(val data: JsonObject, val refreshCookie: String?, val status: Int)
 
     private fun request(method: String, path: String, payload: JsonObject? = null, auth: Session? = null, sendCookie: Boolean = false): Result {
         val url = URL(origin.scheme, origin.host, origin.port, "/api/v1$path")
@@ -259,7 +310,7 @@ class VirexoApi(baseUrl: String, allowLocalHttp: Boolean = false) {
                 (body?.get("data") as? JsonObject ?: throw ApiFailure(status, "INVALID_RESPONSE"))
             val cookie = conn.headerFields.entries.firstOrNull { it.key.equals("Set-Cookie", ignoreCase = true) }
                 ?.value?.map { it.substringBefore(';') }?.firstOrNull { it.startsWith("refreshToken=") && it.length > 13 }
-            return Result(data, cookie)
+            return Result(data, cookie, status)
         } finally {
             conn.disconnect()
         }

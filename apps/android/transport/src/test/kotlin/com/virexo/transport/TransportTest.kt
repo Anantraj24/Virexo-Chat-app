@@ -121,4 +121,53 @@ class TransportTest {
         }
     }
 
+
+    @Test fun emailCodeAttemptRejectsStaleHandlesAndUnexpectedAccountResponses() {
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        var verifyCalls = 0
+        var requestCalls = 0
+        var wrongAccount = true
+        val email = "fixture@example.test"
+        fun HttpExchange.reply(status: Int, data: String) {
+            responseHeaders.add("Content-Type", "application/json")
+            val bytes = data.toByteArray()
+            sendResponseHeaders(status, bytes.size.toLong())
+            responseBody.use { it.write(bytes) }
+        }
+        server.createContext("/api/v1/auth/email-code/request") { req ->
+            requestCalls++
+            req.requestBody.use { it.readBytes() }
+            if (req.requestHeaders.getFirst("Authorization") != null || req.requestHeaders.getFirst("Cookie") != null) {
+                req.reply(400, """{"error":{"code":"UNEXPECTED_CREDENTIAL"}}""")
+            } else req.reply(202, """{"data":{"message":"If the account is eligible, a code will be sent."}}""")
+        }
+        server.createContext("/api/v1/auth/email-code/verify") { req ->
+            verifyCalls++
+            req.requestBody.use { it.readBytes() }
+            req.responseHeaders.add("Set-Cookie", "refreshToken=fixture-only; HttpOnly; Path=/api/v1/auth")
+            val returnedEmail = if (wrongAccount) "other@example.test" else email
+            req.reply(200, """{"data":{"user":{"id":"u1","username":"fixture","email":"$returnedEmail"},"accessToken":"fixture-access"}}""")
+        }
+        server.start()
+        try {
+            val api = VirexoApi("http://127.0.0.1:${server.address.port}", allowLocalHttp = true)
+            val first = api.requestEmailCode(email)
+            val second = api.requestEmailCode(email)
+            assertEquals(2, requestCalls)
+            assertEquals("EMAIL_CODE_REQUEST_CHANGED", assertFailsWith<ApiFailure> { api.verifyEmailCode(first, "123456") }.code)
+            assertEquals("EMAIL_CODE_REQUEST_CHANGED", assertFailsWith<ApiFailure> { api.verifyEmailCode(EmailCodeRequest(email), "123456") }.code)
+            assertFailsWith<IllegalArgumentException> { api.verifyEmailCode(second, "abcdef") }
+            assertEquals(0, verifyCalls)
+            assertEquals("INVALID_RESPONSE", assertFailsWith<ApiFailure> { api.verifyEmailCode(second, "123456") }.code)
+            assertEquals("SIGN_IN_REQUIRED", assertFailsWith<ApiFailure> { api.conversations() }.code)
+            assertEquals("EMAIL_CODE_REQUEST_CHANGED", assertFailsWith<ApiFailure> { api.verifyEmailCode(second, "123456") }.code)
+            wrongAccount = false
+            val third = api.requestEmailCode(email)
+            assertEquals("fixture", api.verifyEmailCode(third, "123456").username)
+            assertEquals(2, verifyCalls)
+        } finally {
+            server.stop(0)
+        }
+    }
+
 }
