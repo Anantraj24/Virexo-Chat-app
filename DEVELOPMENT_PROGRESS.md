@@ -184,3 +184,7 @@ Original `main`: `b0718d00850e33c9412ad7450c45e77bd5fa13d5`. This is an incremen
 ### Older channel poll browser verification
 - Two Chromium poll journeys passed with the real local API and disposable PostgreSQL. The new test creates 21 polls, opens an older result with More polls, closes it from a second account, and verifies that the open member dialog disables voting without a page reload or duplicate row.
 - The three-session Kotlin and Socket.IO verifier separately passed hosted CI in [52605255275](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52605255275). Neither check builds the native Android app or uses production.
+
+### Five-room local beta workload
+- Hosted browser CI passed at `3119271` ([run 52608300306](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52608300306)).
+- The opt-in five-room benchmark exercised 20, 50 and 100 connected clients, concurrent text writes, a reconnect burst and post-reconnect delivery. It verified 75 database writes and 850 in-room Socket.IO deliveries with no missing, duplicated or cross-room events. The original serial mode was rerun successfully. See [the report](docs/PERFORMANCE_REPORT.md) for test limits and resource measurements. This is not production capacity evidence.

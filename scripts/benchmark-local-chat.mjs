@@ -84,18 +84,20 @@ function sendFixtureMessage(origin, token, payload) {
   });
 }
 
-async function measure({ size, prisma, origin, generateAccessToken }) {
+async function measure({ size, prisma, origin, generateAccessToken, multiRoom }) {
   const key = randomUUID().slice(0, 8);
+  const roomCount = multiRoom ? 5 : 1;
   const users = await prisma.user.createManyAndReturn({
     data: Array.from({ length: size }, (_, index) => ({
       username: `bench_${key}_${index}`, email: `bench_${key}_${index}@example.test`, passwordHash: 'synthetic-fixture-no-login',
     })),
   });
-  const { id } = await prisma.conversation.create({
-    data: { name: 'Synthetic delivery fixture', type: 'group', members: { create: users.map((user, index) => ({
+  const roomUsers = Array.from({ length: roomCount }, (_, room) => users.filter((_, index) => index % roomCount === room));
+  const rooms = await Promise.all(roomUsers.map((members, room) => prisma.conversation.create({
+    data: { name: `Synthetic delivery fixture ${room + 1}`, type: 'group', members: { create: members.map((user, index) => ({
       userId: user.id, role: index === 0 ? 'owner' : 'member',
     })) } },
-  });
+  })));
   const tokens = users.map((user) => generateAccessToken(user));
   const clients = tokens.map((token) => createClient(origin, {
     autoConnect: false, reconnection: false, forceNew: true, transports: ['websocket'], auth: { token },
@@ -107,23 +109,31 @@ async function measure({ size, prisma, origin, generateAccessToken }) {
   for (const [index, client] of clients.entries()) {
     client.on(SOCKET_EVENTS.MESSAGE_NEW, ({ conversationId, message }) => {
       const tracked = outgoing.get(message?.content);
-      if (conversationId !== id || !tracked) { unexpected += 1; return; }
+      if (!tracked || conversationId !== tracked.roomId || conversationId !== rooms[index % roomCount].id) {
+        unexpected += 1;
+        return;
+      }
       if (tracked.receipts.has(index)) { tracked.duplicates += 1; return; }
-      tracked.receipts.set(index, performance.now() - tracked.started);
+      tracked.receipts.set(index, { ms: performance.now() - tracked.started, id: message.id });
     });
     client.on('connect_error', () => { errors += 1; });
   }
 
-  const send = async (index) => {
-    const content = `Delivery fixture ${key} ${index}`;
-    const tracked = { started: performance.now(), receipts: new Map(), duplicates: 0 };
+  const send = async (index, phase) => {
+    const room = index % roomCount;
+    const content = `Delivery fixture ${key} ${phase} ${index}`;
+    const tracked = {
+      started: performance.now(), receipts: new Map(), duplicates: 0,
+      roomId: rooms[room].id, expected: roomUsers[room].length, id: null,
+    };
     outgoing.set(content, tracked);
     try {
       const { status, result } = await sendFixtureMessage(origin, tokens[index], {
-        conversationId: id, content, idempotencyKey: randomUUID(),
+        conversationId: tracked.roomId, content, idempotencyKey: randomUUID(),
       });
       responseStatuses[status] = (responseStatuses[status] ?? 0) + 1;
-      if (status !== 201 || !result.data?.message?.id) {
+      if (status === 201 && result.data?.message?.id) tracked.id = result.data.message.id;
+      else {
         errors += 1;
         console.error('Benchmark message was not accepted', status, result.error?.code ?? '');
       }
@@ -131,43 +141,82 @@ async function measure({ size, prisma, origin, generateAccessToken }) {
       errors += 1;
       console.error('Benchmark local request failed', error.code ?? error.name);
     }
-    await waitUntil(() => tracked.receipts.size === size);
+    await waitUntil(() => tracked.receipts.size === tracked.expected);
+    return tracked;
   };
 
   try {
-    const initial = await Promise.all(clients.map((client) => connect(client, id)));
-    for (let i = 0; i < 5; i += 1) await send(i);
-    const rejoining = clients.slice(-Math.max(2, size / 10));
-    rejoining.forEach((client) => client.disconnect());
+    const initial = await Promise.all(clients.map((client, index) => connect(client, rooms[index % roomCount].id)));
+    const rssStart = process.memoryUsage().rss;
+    const cpuStart = process.cpuUsage();
+    const workloadStart = performance.now();
+    if (multiRoom) {
+      for (let wave = 0; wave < 2; wave++) {
+        // Two writers per room, sharing neither an account nor a client message key.
+        await Promise.all(Array.from({ length: roomCount * 2 }, (_, index) => send(index, wave)));
+      }
+    } else {
+      for (let i = 0; i < 5; i += 1) await send(i, 0);
+    }
+    const rejoinCount = multiRoom ? roomCount : Math.max(2, size / 10);
+    const rejoining = clients.map((client, index) => ({ client, index })).slice(-rejoinCount);
+    rejoining.forEach(({ client }) => client.disconnect());
     await wait(250);
-    const reconnect = await Promise.all(rejoining.map((client) => connect(client, id)));
-    await send(5);
+    const reconnect = await Promise.all(rejoining.map(({ client, index }) => connect(client, rooms[index % roomCount].id)));
+    const final = multiRoom
+      ? await Promise.all(Array.from({ length: roomCount }, (_, index) => send(index, 2)))
+      : [await send(5, 1)];
     await wait(250); // bounded duplicate observation window
+    const workloadMs = performance.now() - workloadStart;
+    const cpu = process.cpuUsage(cpuStart);
 
     const deliveries = [...outgoing.values()].flatMap(({ receipts }) => [...receipts.values()]);
+    const expectedDeliveries = [...outgoing.values()].reduce((count, row) => count + row.expected, 0);
+    const persisted = await prisma.message.findMany({
+      where: { conversationId: { in: rooms.map(({ id }) => id) } },
+      select: { id: true, content: true, conversationId: true },
+    });
+    const persistedMismatch = persisted.length !== outgoing.size ||
+      persisted.some(({ id, content, conversationId }) => {
+        const tracked = outgoing.get(content);
+        return tracked?.id !== id || tracked.roomId !== conversationId;
+      });
+    const wrongDeliveryIds = [...outgoing.values()].reduce((count, tracked) => (
+      count + [...tracked.receipts.values()].filter(({ id }) => id !== tracked.id).length
+    ), 0);
     const row = {
       connectedClients: size,
+      activeRooms: roomCount,
+      submittedWrites: outgoing.size,
       initialConnectAndJoinMs: stats(initial),
-      deliveryMs: stats(deliveries),
+      deliveryMs: stats(deliveries.map(({ ms }) => ms)),
       reconnectAndRejoinMs: stats(reconnect),
-      postReconnectMissingClients: size - [...outgoing.values()].at(-1).receipts.size,
-      expectedDeliveries: 6 * size,
-      missingDeliveries: 6 * size - deliveries.length,
+      postReconnectMissingClients: final.reduce((sum, row) => sum + row.expected - row.receipts.size, 0),
+      expectedDeliveries,
+      missingDeliveries: expectedDeliveries - deliveries.length,
       duplicateDeliveries: [...outgoing.values()].reduce((count, message) => count + message.duplicates, 0),
       unexpectedDeliveries: unexpected,
+      wrongDeliveryIds,
+      persistedMismatch,
       errors,
       responseStatuses,
+      workloadMs: Math.round(workloadMs),
+      processCpuMs: Math.round((cpu.user + cpu.system) / 1000),
+      processRssBeforeMiB: Number((rssStart / 1024 ** 2).toFixed(1)),
+      processRssAfterMiB: Number((process.memoryUsage().rss / 1024 ** 2).toFixed(1)),
     };
     console.log('VIREXO_BENCHMARK', JSON.stringify(row));
-    return row.missingDeliveries || row.duplicateDeliveries || row.unexpectedDeliveries || row.errors;
+    return row.missingDeliveries || row.duplicateDeliveries || row.unexpectedDeliveries ||
+      row.wrongDeliveryIds || row.persistedMismatch || row.errors;
   } finally { for (const client of clients) client.disconnect(); }
 }
 
 async function main() {
   // The caller can only choose the local PostgreSQL binaries, never a network target.
-  const [postgresBin] = process.argv.slice(2);
-  if (!postgresBin || !isAbsolute(postgresBin) || process.argv.length !== 3) {
-    throw new Error('Usage: node scripts/benchmark-local-chat.mjs /absolute/path/to/postgres/bin');
+  const [postgresBin, mode, extra] = process.argv.slice(2);
+  const multiRoom = mode === '--multi-room';
+  if (!postgresBin || !isAbsolute(postgresBin) || extra !== undefined || (mode !== undefined && !multiRoom)) {
+    throw new Error('Usage: node scripts/benchmark-local-chat.mjs /absolute/path/to/postgres/bin [--multi-room]');
   }
   if (['.env', 'apps/api/.env'].some(existsSync)) throw new Error('Use a clean checkout without local environment files.');
   const temp = mkdtempSync(join(tmpdir(), 'virexo-chat-bench-'));
@@ -211,7 +260,7 @@ async function main() {
     const origin = `http://${host}:${port}`;
     // No external target, no signup timing, no production providers.
     for (const size of [20, 50, 100]) {
-      if (await measure({ size, prisma, origin, generateAccessToken })) process.exitCode = 1;
+      if (await measure({ size, prisma, origin, generateAccessToken, multiRoom })) process.exitCode = 1;
     }
   } finally {
     try {
