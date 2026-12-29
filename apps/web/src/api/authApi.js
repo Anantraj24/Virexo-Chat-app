@@ -52,3 +52,9 @@ export const beginGoogleRequest = (mode, options) =>
 
 export const completeGoogleRequest = (mode, credential, password, options) =>
   apiClient.post(`${AUTH_BASE}/google/${mode === 'link' ? 'link' : 'login'}/complete`, { credential, password }, options);
+
+export const getGoogleLinkRequest = (options) =>
+  apiClient.get(`${AUTH_BASE}/google/link`, options);
+
+export const disconnectGoogleRequest = (password, options) =>
+  apiClient.delete(`${AUTH_BASE}/google/link`, { ...options, data: { password }, skipAuthRefresh: true });

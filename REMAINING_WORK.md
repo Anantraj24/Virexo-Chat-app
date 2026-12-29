@@ -38,7 +38,7 @@ Status meanings:
 
 - [x] **VERIFIED** — Password sessions, rotation preserving original expiry, session-scoped HTTP/socket revocation, isolated login/retry/refresh behavior and web session controls.
 - [x] **VERIFIED** — Email OTP and Google sign-in/linking exercised with isolated test identities and provider doubles; production switches remain off.
-- [ ] **MISSING** — Secure Google unlink flow, including prevention of removing the last usable login method; regressions for concurrent password/session/identity changes.
+- [x] **VERIFIED** — Google unlink via authenticated API and web Settings; a working password and active bound session are required, with account locking, password-reset/session-revocation races, challenge cleanup and subsequent Google-login denial verified locally. Existing sessions remain active by design; revoke them separately.
 - [ ] **PARTIALLY IMPLEMENTED** — Complete account recovery/deletion confirmation, expired-session UX and cross-device checks; native auth and profile setup are not app-verified. Do not add phone/SMS login.
 - [ ] **EXTERNALLY BLOCKED** — Verify real Google consent/link/login and verified sender OTP delivery in approved staging; use provider credentials only in a secret store.
 
@@ -97,4 +97,4 @@ Status meanings:
 
 The immediate native gate is confirmation of the SDK terms (or a connected development environment with Android SDK and valid accepted terms already installed). The hosted gate is a correct public HTTPS API origin and an approved staging workspace with genuine provider configuration. Obtain the owner’s approval for new live-services changes; do not request credentials in chat.
 
-In parallel, continue repository-only work: Google unlink and account lifecycle checks; native SDK-free contracts; source integration when buildable; remaining web UI and multi-client regressions; local sustained workload/large-history checks. Re-evaluate after each verified commit. No phase is fully release-verified merely because its local tests are green.
+In parallel, continue repository-only work: account lifecycle checks; native SDK-free contracts; source integration when buildable; remaining web UI and multi-client regressions; local sustained workload/large-history checks. Re-evaluate after each verified commit. No phase is fully release-verified merely because its local tests are green.

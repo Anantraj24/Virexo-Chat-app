@@ -69,7 +69,7 @@ NODE_ENV=test CLIENT_URL=http://127.0.0.1:4178 GOOGLE_SIGN_IN_ENABLED=true GOOGL
 node --import ./e2e/fixtures/googleTestProvider.mjs --input-type=module -e 'import http from "node:http"; import app from "./apps/api/src/app.js"; import { initSocketServer } from "./apps/api/src/socket/socketServer.js"; const server = http.createServer(app); initSocketServer(server); server.listen(5589, "127.0.0.1");'
 ```
 
-In another terminal, run `VIREXO_GOOGLE_BROWSER_FIXTURE=true npx --no-install playwright test --config=playwright.reconnect.config.js -g "links and signs in through the web UI"`. The browser substitutes the Google SDK script; the API fixture refuses non-test execution or a database outside the disposable loopback target. This verifies app behavior, not real Google consent or credentials.
+In another terminal, run `VIREXO_GOOGLE_BROWSER_FIXTURE=true npx --no-install playwright test --config=playwright.reconnect.config.js -g "links and signs in through the web UI"`. The browser substitutes the Google SDK script; the API fixture refuses non-test execution or a database outside the disposable loopback target. The journey also verifies password-confirmed disconnection, a still-active existing session, rejection of subsequent Google login and successful password sign-in. This verifies app behavior, not real Google consent or credentials.
 
 ### Cold offline shell
 

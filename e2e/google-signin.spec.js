@@ -27,8 +27,9 @@ test('links and signs in through the web UI with synthetic Google browser and se
   const baseURL = 'http://127.0.0.1:4178';
   const owner = await browser.newContext({ baseURL });
   const newDevice = await browser.newContext({ baseURL });
+  const afterUnlink = await browser.newContext({ baseURL });
   try {
-    await Promise.all([mockBrowserSdk(owner), mockBrowserSdk(newDevice)]);
+    await Promise.all([mockBrowserSdk(owner), mockBrowserSdk(newDevice), mockBrowserSdk(afterUnlink)]);
     const username = 'browserlink_' + randomUUID().slice(0, 8);
     const created = await owner.request.post(`${api}/auth/signup`, {
       data: { username, email: `${username}@example.test`, password },
@@ -54,7 +55,27 @@ test('links and signs in through the web UI with synthetic Google browser and se
     const profile = await newDevice.request.get(`${api}/auth/me`, { headers: { Authorization: `Bearer ${accessToken}` } });
     expect(profile.status()).toBe(200);
     expect((await profile.json()).data.user.username).toBe(username);
+
+    await settings.getByLabel('Confirm your Virexo password').fill('wrong-password');
+    await settings.getByRole('button', { name: 'Disconnect Google' }).click();
+    await expect(settings.getByRole('alert')).toContainText('Confirm your current password');
+    await settings.getByLabel('Confirm your Virexo password').fill(password);
+    await settings.getByRole('button', { name: 'Disconnect Google' }).click();
+    await expect(settings.getByText('Google account disconnected.')).toBeVisible();
+    await settings.reload();
+    await settings.getByRole('button', { name: 'Privacy & Security' }).click();
+    await expect(settings.getByRole('button', { name: 'Start linking Google' })).toBeVisible();
+    expect((await newDevice.request.post(`${api}/auth/refresh`)).status()).toBe(200);
+    const rejected = await afterUnlink.newPage();
+    await rejected.goto('/login');
+    await rejected.getByRole('button', { name: 'Use Google sign-in' }).click();
+    await rejected.getByRole('button', { name: 'Continue with Google' }).click();
+    await expect(rejected.getByRole('alert')).toContainText('Could not sign in with Google');
+    await rejected.getByLabel('Username or Email').fill(username);
+    await rejected.getByLabel('Password', { exact: true }).fill(password);
+    await rejected.getByRole('button', { name: 'Sign In', exact: true }).click();
+    await expect(rejected).toHaveURL(baseURL + '/');
   } finally {
-    await Promise.all([owner.close(), newDevice.close()]);
+    await Promise.all([owner.close(), newDevice.close(), afterUnlink.close()]);
   }
 });

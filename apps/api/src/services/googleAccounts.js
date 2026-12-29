@@ -35,6 +35,33 @@ export async function linkGoogleAccount({ userId, subject, password }) {
   }
 }
 
+export async function unlinkGoogleAccount({ userId, familyId, password }) {
+  const denied = () => new UnauthorizedError(
+    'Confirm your current password in an active login session before disconnecting Google.',
+    'GOOGLE_UNLINK_REAUTH_REQUIRED',
+  );
+  if (typeof password !== 'string' || !password || password.length > 128 || !familyId) throw denied();
+  const initial = await prisma.user.findUnique({ where: { id: userId }, select: { passwordHash: true } });
+  // Google can only be removed when a usable local password has been demonstrated.
+  if (!initial || !await comparePassword(password, initial.passwordHash)) throw denied();
+
+  const unlinked = await withAccountSessionLock(userId, async (tx) => {
+    const user = await tx.user.findUnique({
+      where: { id: userId }, select: { accountStatus: true, passwordHash: true },
+    });
+    if (!user || user.accountStatus === 'suspended' || user.passwordHash !== initial.passwordHash) throw denied();
+    const session = await tx.refreshToken.findFirst({
+      where: { userId, familyId, expiresAt: { gt: new Date() } }, select: { id: true },
+    });
+    if (!session) throw denied();
+
+    await tx.googleIdentity.deleteMany({ where: { userId } });
+    await tx.googleIdentityChallenge.deleteMany({ where: { userId, purpose: 'link' } });
+    return true;
+  });
+  if (!unlinked) throw denied();
+}
+
 export async function createGoogleLoginSession(subject) {
   if (!validSubject(subject)) throw invalid();
   const link = await prisma.googleIdentity.findUnique({ where: { subject }, select: { userId: true } });

@@ -1,5 +1,7 @@
 # Changelog
 
+- Show linked Google account status in Privacy & Security and support password-confirmed disconnection without disabling password login or existing device sessions.
+
 - Open Saved messages now refreshes the loaded list and removes entries that are no longer accessible.
 
 - Direct web calls offer a play button when the browser blocks remote media playback.

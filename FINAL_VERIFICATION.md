@@ -470,3 +470,8 @@ A signed-in user can create a private or public space. Private entries are absen
 - The [five-room workload](docs/PERFORMANCE_REPORT.md) checked all 75 accepted writes and 850 expected deliveries with no observed missing, duplicate or cross-room deliveries; the serial mode also passed. These are local short-run checks, not a production capacity guarantee.
 - Recovered web checkpoints, saved-message and poll refresh changes, and SDK-free Kotlin history and cross-client tests are on main. The Compose/Room checkpoint was recovered outside main, but the app Gradle tasks could not complete and no APK or device check exists. No deployment was published.
 - See [remaining work](REMAINING_WORK.md) for the current release checklist.
+
+## Google disconnection (local)
+- The docs-only `02f9a870` checkpoint passed hosted [run 52618725463](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52618725463).
+- 34 targeted API tests passed against migrated disposable PostgreSQL. Unauthenticated requests, wrong passwords, unusable local password, revoked session and an unlink racing with password/session reset were rejected. Duplicate unlink is idempotent; another account's link survives; newly attempting Google login after unlink is denied. Concurrent Google sign-in may complete before unlink, and established sessions remain valid as documented.
+- Six focused web unit tests passed (including invalid status and stale account handling). The extended Google fixture Chromium journey passed across three contexts, exercising a working password after Google was disconnected. API generation, web production build and lint passed. The browser fixture is manual local verification, not a hosted Google provider or Android test.

@@ -5,7 +5,7 @@ import { NotFoundError, UnauthorizedError } from '../utils/errors.js';
 import { generateAccessToken } from '../utils/token.js';
 import { createGoogleChallengeService } from '../services/googleChallenge.js';
 import { createGoogleIdentityVerifier } from '../services/googleIdentity.js';
-import { linkGoogleAccount, createGoogleLoginSession } from '../services/googleAccounts.js';
+import { linkGoogleAccount, createGoogleLoginSession, unlinkGoogleAccount } from '../services/googleAccounts.js';
 
 const cookie = 'virexoGoogleChallenge';
 const providers = new Map();
@@ -88,3 +88,23 @@ export const beginGoogleLogin = challenge('login');
 export const beginGoogleLink = challenge('link');
 export const finishGoogleLogin = complete('login');
 export const finishGoogleLink = complete('link');
+
+// Unlinking must remain possible even when the Google provider is disabled.
+export async function disconnectGoogle(req, res, next) {
+  ignoreCache(res);
+  try {
+    await unlinkGoogleAccount({
+      userId: req.user.id, familyId: req.sessionFamilyId, password: req.body?.password,
+    });
+    res.clearCookie(cookie, proofOptions());
+    res.json(createApiResponse(true, { linked: false }));
+  } catch (error) { next(error); }
+}
+
+export async function getGoogleLinkStatus(req, res, next) {
+  ignoreCache(res);
+  try {
+    const link = await prisma.googleIdentity.findUnique({ where: { userId: req.user.id }, select: { userId: true } });
+    res.json(createApiResponse(true, { linked: Boolean(link) }));
+  } catch (error) { next(error); }
+}

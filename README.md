@@ -11,7 +11,7 @@ Virexo is an incremental full-stack messaging platform built with React, Express
 ## Implementation
 
 - Responsive web conversations, text messaging, stable history pagination, delivery/read status, replies, editing and deletion. Idempotent sends retain their original keys on retry.
-- Session-scoped access and refresh tokens, password login and account/device session controls. Google login/linking and email OTP are opt-in and tested with isolated provider doubles.
+- Session-scoped access and refresh tokens, password login and account/device session controls. Google login/linking and email OTP are opt-in and tested with isolated provider doubles. Password-confirmed Google disconnection is locally verified and available even if the provider is disabled.
 - Account-scoped browser offline outbox, missed-message recovery, optional drafts, private cached history and saved messages. Cache and offline privacy limitations are documented in [architecture](docs/ARCHITECTURE.md).
 - Private media routes with membership checks, expiry and cleanup, verified with disposable local storage. The optional Cloudinary provider still needs actual staging.
 - Groups and opt-in communities with private invitations, announcements, moderation, threads and polls. Local two-instance Redis verification covers delivery and channel access revocation.
