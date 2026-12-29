@@ -1,5 +1,7 @@
 # Changelog
 
+- Add account-scoped Kotlin search, stable paired message-search pagination and receipt masking in conversation search.
+
 - Extend the Kotlin transport with account-bound reactions, pin/unpin and private bookmark paging and removal; verify cross-session refresh and membership restrictions.
 
 - Add account-bound Kotlin replies, edit/delete and mark-read operations with real local API and independent live socket verification.

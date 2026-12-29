@@ -3,6 +3,7 @@ import { createApiResponse } from '@virexo/shared';
 import { BadRequestError } from '../utils/errors.js';
 
 import { formatPublicProfile, publicProfileSelect } from '../services/publicProfile.js';
+import { visibleReceiptCursor } from '../services/receiptVisibility.js';
 
 // GET /api/v1/search/messages
 export async function searchMessages(req, res, next) {
@@ -15,6 +16,7 @@ export async function searchMessages(req, res, next) {
       endDate,
       attachmentType,
       cursor,
+      cursorId,
       limit = 20,
     } = req.query;
 
@@ -63,14 +65,16 @@ export async function searchMessages(req, res, next) {
     }
 
     if (cursor) {
-      where.createdAt = { ...where.createdAt, lt: new Date(cursor) };
+      const timestamp = new Date(cursor);
+      where.AND = [cursorId
+        ? { OR: [{ createdAt: { lt: timestamp } }, { createdAt: timestamp, id: { lt: cursorId } }] }
+        : { createdAt: { lt: timestamp } }];
     }
 
-    // Execute search (sort by createdAt descending)
-    const messages = await prisma.message.findMany({
+    const rows = await prisma.message.findMany({
       where,
-      orderBy: { createdAt: 'desc' },
-      take: maxLimit,
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: maxLimit + 1,
       include: {
         sender: {
           select: { id: true, username: true, displayName: true, avatarUrl: true, role: true }
@@ -81,10 +85,12 @@ export async function searchMessages(req, res, next) {
       }
     });
 
-    const nextCursor =
-      messages.length === maxLimit ? messages[messages.length - 1].createdAt.toISOString() : null;
+    const messages = rows.slice(0, maxLimit);
+    const boundary = rows.length > maxLimit ? messages.at(-1) : null;
+    const nextCursor = boundary?.createdAt.toISOString() ?? null;
+    const nextCursorId = boundary?.id ?? null;
 
-    res.status(200).json(createApiResponse(true, { messages, nextCursor }));
+    res.status(200).json(createApiResponse(true, { messages, nextCursor, nextCursorId }));
   } catch (error) {
     next(error);
   }
@@ -147,14 +153,21 @@ export async function searchConversations(req, res, next) {
         members: {
           include: {
             user: {
-              select: { id: true, username: true, displayName: true, avatarUrl: true, role: true }
+              select: { id: true, username: true, displayName: true, avatarUrl: true, role: true, privacySettings: true }
             }
           }
         }
       }
     });
 
-    res.status(200).json(createApiResponse(true, { conversations }));
+    const visible = conversations.map(conversation => ({
+      ...conversation,
+      members: conversation.members.map(member => {
+        const { id, username, displayName, avatarUrl, role } = member.user;
+        return { ...member, ...visibleReceiptCursor(member, currentUserId), user: { id, username, displayName, avatarUrl, role } };
+      }),
+    }));
+    res.status(200).json(createApiResponse(true, { conversations: visible }));
   } catch (error) {
     next(error);
   }

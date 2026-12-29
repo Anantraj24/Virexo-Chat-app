@@ -14,3 +14,6 @@
 - Saved messages revalidate the loaded pages while the dialog is visible. Offline or hidden dialogs cannot learn about server-side edits or deletions until the next successful refresh. A saved link never grants new permissions.
 
 - Distributed last-seen is verified locally with Redis. An abrupt disconnect can only retain the last confirmed heartbeat, not its exact time; records expire after 30 days and Redis history loss makes the timestamp unknown. It is not a durable account activity log. The visibility snapshot refreshes at 15-second intervals while a direct chat is open.
+
+- Search: timestamp-only legacy clients may skip messages having the same creation timestamp; new clients use the paired timestamp/ID cursor. Search results are fresh server snapshots, not an offline cache. Native search UI is not built.
+- Direct message creation currently does not enforce the stored `allowDirectMessages` preference; an explicit server policy and regression tests are needed before the native creation workflow is release-qualified. The current schema has no friendship relation, so do not imply support for friends-only admission.

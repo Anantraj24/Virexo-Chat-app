@@ -67,6 +67,9 @@ try {
   const [owner, peer, outsider] = await Promise.all([create('owner'), create('peer'), create('outsider')]);
   await prisma.user.update({ where: { id: owner.user.id }, data: { isEmailVerified: true } });
   const { conversation } = await post('/conversations/direct', { recipientId: peer.user.id }, owner.accessToken);
+  const { conversation: searchGroup } = await post('/conversations/group', {
+    name: `Synthetic search group ${fixtureId}`, memberIds: [peer.user.id],
+  }, owner.accessToken);
   // Exercise the same two accounts through independent Kotlin and Socket.IO sessions.
   const webOwner = await post('/auth/login', { identifier: owner.user.username, password, rememberMe: false });
   const liveMessages = [];
@@ -132,6 +135,7 @@ try {
       VIREXO_ANDROID_TEST_USER: owner.user.username,
       VIREXO_ANDROID_TEST_PASSWORD: password,
       VIREXO_ANDROID_TEST_ROOM_ID: conversation.id,
+      VIREXO_ANDROID_TEST_SEARCH_GROUP_ID: searchGroup.id,
       VIREXO_ANDROID_TEST_OTHER_SESSION: verifyAccessToken(webOwner.accessToken).sid,
       VIREXO_ANDROID_TEST_PEER_SESSION: verifyAccessToken(peer.accessToken).sid,
       VIREXO_ANDROID_TEST_OWNER_EMAIL: ownerEmail,

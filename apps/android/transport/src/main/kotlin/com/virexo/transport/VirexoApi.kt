@@ -29,6 +29,10 @@ data class SavedMessage(
 )
 data class SavedCursor(val timestamp: String, val messageId: String)
 data class SavedPage(val messages: List<SavedMessage>, val next: SavedCursor?)
+data class SearchMessage(val id: String, val conversationId: String, val senderId: String, val content: String, val createdAt: Instant)
+data class SearchPage(val messages: List<SearchMessage>, val next: HistoryCursor?)
+data class ConversationSearchHit(val id: String, val name: String?, val type: String)
+
 data class ReadReceipt(val conversationId: String, val lastReadAt: Instant, val unreadCount: Int)
 
 data class HistoryCursor(val timestamp: String, val messageId: String)
@@ -288,6 +292,61 @@ class VirexoApi(baseUrl: String, allowLocalHttp: Boolean = false) {
         return messageMutation("DELETE", messageId, "/reactions", buildJsonObject { put("emoji", emoji) }, accountId).also {
             if (MessageReaction(accountId, emoji) in it.reactions) throw ApiFailure(0, "INVALID_RESPONSE")
         }
+    }
+
+    /** Search only for the selected account; the API enforces conversation membership. */
+    fun searchMessages(
+        accountId: String, query: String, chatId: String? = null, olderThan: HistoryCursor? = null, limit: Int = 20,
+    ): SearchPage {
+        val path = buildString {
+            append(searchPath("messages", query, limit))
+            chatId?.let { append("&conversationId=${pathId(it)}") }
+            olderThan?.let {
+                require(validHistoryCursor(it))
+                append("&cursor=${URLEncoder.encode(it.timestamp, "UTF-8")}&cursorId=${it.messageId}")
+            }
+        }
+        val data = authenticated("GET", path, expectedAccountId = accountId)
+        val messages = data.array("messages").map { item ->
+            val row = item as? JsonObject ?: throw ApiFailure(0, "INVALID_RESPONSE")
+            val room = row.required("conversationId")
+            if (chatId != null && room != chatId || row.requiredBoolean("isDeleted")) throw ApiFailure(0, "INVALID_RESPONSE")
+            SearchMessage(row.required("id"), room, row.required("senderId"), row.required("content"), row.requiredInstant("createdAt"))
+        }
+        validateSearchRows(messages.map { it.id }, limit)
+        val timestamp = data.string("nextCursor")
+        val id = data.string("nextCursorId")
+        val next = if (timestamp == null && id == null) null else {
+            if (timestamp == null || id == null) throw ApiFailure(0, "INVALID_RESPONSE")
+            HistoryCursor(timestamp, id).also {
+                if (!validHistoryCursor(it) || it == olderThan || messages.lastOrNull()?.id != it.messageId ||
+                    messages.lastOrNull()?.createdAt != Instant.parse(it.timestamp)) throw ApiFailure(0, "INVALID_RESPONSE")
+            }
+        }
+        return SearchPage(messages, next)
+    }
+
+    fun searchUsers(accountId: String, query: String, limit: Int = 20): List<Identity> =
+        authenticated("GET", searchPath("users", query, limit), expectedAccountId = accountId).array("users").map { item ->
+            val row = item as? JsonObject ?: throw ApiFailure(0, "INVALID_RESPONSE")
+            Identity(row.required("id"), row.required("username"), row.string("displayName").orEmpty())
+        }.also { validateSearchRows(it.map(Identity::id), limit) }
+
+    fun searchConversations(accountId: String, query: String, limit: Int = 20): List<ConversationSearchHit> =
+        authenticated("GET", searchPath("conversations", query, limit), expectedAccountId = accountId).array("conversations").map { item ->
+            val row = item as? JsonObject ?: throw ApiFailure(0, "INVALID_RESPONSE")
+            val type = row.required("type")
+            if (type !in setOf("direct", "group", "channel")) throw ApiFailure(0, "INVALID_RESPONSE")
+            ConversationSearchHit(row.required("id"), row.string("name"), type)
+        }.also { validateSearchRows(it.map(ConversationSearchHit::id), limit) }
+
+    private fun searchPath(kind: String, query: String, limit: Int): String {
+        require(query.trim().length in 1..200 && limit in 1..50)
+        return "/search/$kind?q=${URLEncoder.encode(query.trim(), "UTF-8")}&limit=$limit"
+    }
+
+    private fun validateSearchRows(ids: List<String>, limit: Int) {
+        if (ids.size > limit || ids.distinct().size != ids.size || ids.any { it.isBlank() }) throw ApiFailure(0, "INVALID_RESPONSE")
     }
 
     fun saveMessage(accountId: String, messageId: String): Instant {
