@@ -1,5 +1,7 @@
 # Changelog
 
+- Open channel thread previews refresh the first page of replies automatically.
+
 ## 2.0 development
 - Refresh open channel polls without a manual reload, and keep older responses from undoing votes or exposing stale poll data after access is revoked.
 - Replace simulated authenticated inbox and timeline with real account-scoped data, truthful empty states, and a single-pane mobile workspace.
