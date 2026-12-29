@@ -1,5 +1,7 @@
 # Changelog
 
+- Add typed Kotlin auth capability and linked-device session list, revocation and all-device logout. The server marks the current device from the verified bearer even without a refresh cookie.
+
 - Add privacy-aware distributed last-seen snapshots and distinguish recent timestamps from actual online presence. Eliminate raw stale presence from nested chat/search/notification payloads.
 
 - Harden account recovery with canonical reset URLs, private email delivery, per-account cooldown, one-time token checks and honest retry feedback.

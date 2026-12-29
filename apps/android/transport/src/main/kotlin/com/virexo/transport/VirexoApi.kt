@@ -11,6 +11,8 @@ import java.time.format.DateTimeParseException
 import java.util.UUID
 
 data class Identity(val id: String, val username: String, val displayName: String)
+data class LoginSession(val id: String, val rotatedAt: Instant, val expiresAt: Instant, val current: Boolean)
+data class AuthMethods(val emailCode: Boolean, val google: Boolean)
 data class Chat(val id: String, val name: String, val announcementOnly: Boolean)
 data class ChatMessage(val id: String, val senderId: String, val content: String, val deleted: Boolean)
 
@@ -56,6 +58,52 @@ class VirexoApi(baseUrl: String, allowLocalHttp: Boolean = false) {
             session = null
         }
     }
+
+    /** Public capability snapshot; never exposes provider credentials. */
+    fun authMethods(): AuthMethods {
+        val data = request("GET", "/auth/methods").data
+        return AuthMethods(
+            data.requiredBoolean("emailCode"),
+            if ("google" in data) data.requiredBoolean("google") else false,
+        )
+    }
+
+    /** The bound bearer identifies this device; raw refresh credentials never leave this transport. */
+    fun loginSessions(): List<LoginSession> {
+        val rows = authenticated("GET", "/auth/sessions").array("sessions")
+        if (rows.size > 50) throw ApiFailure(0, "INVALID_RESPONSE")
+        val sessions = rows.map { item ->
+            val row = item as? JsonObject ?: throw ApiFailure(0, "INVALID_RESPONSE")
+            val id = row.required("id")
+            if (!validSessionId(id)) throw ApiFailure(0, "INVALID_RESPONSE")
+            LoginSession(id, row.requiredInstant("rotatedAt"), row.requiredInstant("expiresAt"), row.requiredBoolean("current"))
+        }
+        if (sessions.distinctBy { it.id }.size != sessions.size || sessions.count { it.current } != 1) {
+            throw ApiFailure(0, "INVALID_RESPONSE")
+        }
+        return sessions
+    }
+
+    /** Returns true if the selected device was this login. Clear local credentials only after acknowledgement. */
+    @Synchronized
+    fun revokeLoginSession(id: String): Boolean {
+        require(validSessionId(id))
+        val result = authenticated("DELETE", "/auth/sessions/$id")
+        if (result.required("id") != id || !result.requiredBoolean("revoked")) throw ApiFailure(0, "INVALID_RESPONSE")
+        val current = result.requiredBoolean("current")
+        if (current) session = null
+        return current
+    }
+
+    /** An explicit all-device sign-out. A network failure is not a confirmed remote sign-out. */
+    @Synchronized
+    fun logoutAll() {
+        authenticated("POST", "/auth/logout-all")
+        session = null
+    }
+
+    private fun validSessionId(id: String): Boolean =
+        id.matches(Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"))
 
     fun conversations(): List<Chat> = authenticated("GET", "/conversations?limit=40").array("conversations").map { entry ->
         entry.jsonObject.run {
@@ -220,5 +268,12 @@ class VirexoApi(baseUrl: String, allowLocalHttp: Boolean = false) {
     private fun pathId(value: String): String = value.also { require(it.matches(Regex("[a-zA-Z0-9_-]{1,128}"))) }
     private fun JsonObject.string(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull
     private fun JsonObject.required(key: String): String = string(key) ?: throw ApiFailure(0, "INVALID_RESPONSE")
+    private fun JsonObject.requiredBoolean(key: String): Boolean =
+        (this[key] as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull ?: throw ApiFailure(0, "INVALID_RESPONSE")
+    private fun JsonObject.requiredInstant(key: String): Instant = try {
+        Instant.parse(required(key))
+    } catch (_: DateTimeParseException) {
+        throw ApiFailure(0, "INVALID_RESPONSE")
+    }
     private fun JsonObject.array(key: String): JsonArray = this[key] as? JsonArray ?: throw ApiFailure(0, "INVALID_RESPONSE")
 }

@@ -298,13 +298,13 @@ export async function logoutAll(req, res, next) {
   }
 }
 
-// List refresh sessions for the authenticated account. Cookies only mark the current browser.
+// The verified bearer session identifies the current login without needing a refresh cookie.
 export async function getLoginSessions(req, res, next) {
   try {
     const raw = req.cookies?.refreshToken;
     const claims = raw ? verifyRefreshToken(raw) : null;
     const currentHash = claims?.userId === req.user.id ? hashToken(raw) : null;
-    const sessions = await listRefreshSessions(req.user.id, currentHash);
+    const sessions = await listRefreshSessions(req.user.id, currentHash, req.sessionFamilyId);
 
     res.setHeader('Cache-Control', 'private, no-store');
     res.status(200).json(createApiResponse(true, { sessions }));
@@ -324,9 +324,11 @@ export async function revokeLoginSession(req, res, next) {
     disconnectRevokedSession(req.user.id, id);
 
     const claims = req.cookies?.refreshToken ? verifyRefreshToken(req.cookies.refreshToken) : null;
-    if (claims?.userId === req.user.id && claims.familyId === id) clearRefreshTokenCookie(res);
+    const matchingCookie = claims?.userId === req.user.id && claims.familyId === id;
+    if (matchingCookie) clearRefreshTokenCookie(res);
+    const current = req.sessionFamilyId !== undefined ? req.sessionFamilyId === id : Boolean(matchingCookie);
     res.setHeader('Cache-Control', 'private, no-store');
-    res.status(200).json(createApiResponse(true, { id, revoked: true }));
+    res.status(200).json(createApiResponse(true, { id, revoked: true, current }));
   } catch (error) {
     next(error);
   }

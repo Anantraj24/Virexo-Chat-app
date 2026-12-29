@@ -64,4 +64,61 @@ class TransportTest {
             server.stop(0)
         }
     }
+
+    @Test fun validatesDeviceSessionResponsesAndNeverAttachesRefreshCookieToSessionApi() {
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        val own = "00000000-0000-4000-8000-000000000001"
+        val remote = "00000000-0000-4000-8000-000000000002"
+        var malformed = false
+        var wrongRevokeId = false
+        val deviceCookies = mutableListOf<String?>()
+        val deviceAuthorization = mutableListOf<String?>()
+        fun HttpExchange.reply(status: Int, data: String) {
+            responseHeaders.add("Content-Type", "application/json")
+            val bytes = data.toByteArray()
+            sendResponseHeaders(status, bytes.size.toLong())
+            responseBody.use { it.write(bytes) }
+        }
+        server.createContext("/api/v1/auth/methods") { req ->
+            req.reply(200, """{"data":{"emailCode":false,"google":true}}""")
+        }
+        server.createContext("/api/v1/auth/login") { req ->
+            req.requestBody.use { it.readBytes() }
+            req.responseHeaders.add("Set-Cookie", "refreshToken=fixture-only; HttpOnly; Path=/api/v1/auth")
+            req.reply(200, """{"data":{"user":{"id":"u1","username":"fixture"},"accessToken":"initial"}}""")
+        }
+        server.createContext("/api/v1/auth/sessions") { req ->
+            deviceCookies.add(req.requestHeaders.getFirst("Cookie"))
+            deviceAuthorization.add(req.requestHeaders.getFirst("Authorization"))
+            if (req.requestMethod == "GET") {
+                val current = if (malformed) "\"true\"" else "true"
+                req.reply(200, """{"data":{"sessions":[{"id":"$own","rotatedAt":"2026-12-01T00:00:00Z","expiresAt":"2027-01-01T00:00:00Z","current":$current}]}}""")
+            } else {
+                val id = req.requestURI.path.substringAfterLast('/')
+                req.reply(200, """{"data":{"id":"${if (wrongRevokeId) remote else id}","revoked":true,"current":${id == own}}}""")
+            }
+        }
+        server.start()
+        try {
+            val api = VirexoApi("http://127.0.0.1:${server.address.port}", allowLocalHttp = true)
+            assertEquals(AuthMethods(emailCode = false, google = true), api.authMethods())
+            api.login("fixture", "synthetic credentials")
+            assertEquals(own, api.loginSessions().single().id)
+            assertTrue(api.loginSessions().single().current)
+            malformed = true
+            assertEquals("INVALID_RESPONSE", assertFailsWith<ApiFailure> { api.loginSessions() }.code)
+            malformed = false
+            wrongRevokeId = true
+            assertEquals("INVALID_RESPONSE", assertFailsWith<ApiFailure> { api.revokeLoginSession(own) }.code)
+            wrongRevokeId = false
+            assertEquals(false, api.revokeLoginSession(remote))
+            assertEquals(true, api.revokeLoginSession(own))
+            assertEquals("SIGN_IN_REQUIRED", assertFailsWith<ApiFailure> { api.loginSessions() }.code)
+            assertTrue(deviceCookies.all { it == null })
+            assertTrue(deviceAuthorization.all { it == "Bearer initial" })
+        } finally {
+            server.stop(0)
+        }
+    }
+
 }

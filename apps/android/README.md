@@ -1,6 +1,6 @@
 # Virexo Android transport
 
-This milestone is a native-compatible Kotlin/JVM transport, **not an installable Android app**. It speaks the existing Virexo API for password sign-in, session refresh/logout, inbox, recent messages and idempotent text sends. The application should invoke the blocking transport on a background dispatcher. A login generation prevents an old refresh or response from being reused across accounts. Credentials, cookies and tokens are held in memory only; process restoration and Keystore-backed storage are not part of this module.
+This milestone is a native-compatible Kotlin/JVM transport, **not an installable Android app**. It speaks the existing Virexo API for password sign-in, auth capability discovery, session refresh/logout and device-session management, inbox, recent messages and idempotent text sends. The application should invoke the blocking transport on a background dispatcher. A login generation prevents an old refresh or response from being reused across accounts. Credentials, cookies and tokens are held in memory only; process restoration and Keystore-backed storage are not part of this module.
 
 Run the synthetic loopback tests from this directory:
 
@@ -11,6 +11,12 @@ Run the synthetic loopback tests from this directory:
 Windows: `gradlew.bat :transport:test`. These tests do not require Android SDK, a backend login, or a real account. The wrapper pins Gradle 8.13 and its distribution checksum. Use JDK 17 or 21 and approved Maven/Gradle network access. Set the normal JVM proxy arguments for restricted networks; do not disable certificate verification.
 
 The eventual Android app must provide an explicit verified HTTPS origin for real accounts. Local HTTP is permitted only for an explicit debug loopback/emulator host. The transport never follows HTTP redirects. A retry must reuse the original message key. An Android build, a Compose UI, persisted/offline messages, Socket.IO and actual FCM delivery are not verified here.
+
+## Linked devices and authentication
+
+`authMethods()` returns the published email-code and Google capability flags, not provider credentials. `loginSessions()` validates the bounded list of device-session IDs and timestamps; its `current` flag is determined by the authenticated bearer session rather than a refresh cookie. `revokeLoginSession(id)` terminates a selected device and reports whether it was the current login. It clears this transport's in-memory credentials only after the server acknowledges current-session revocation. `logoutAll()` requests revocation of all the signed-in account's sessions and clears local credentials after acknowledgement. Session management does not send the raw refresh cookie; that cookie is still used only for refresh and ordinary logout.
+
+The disposable backend verifier includes two independent live Socket.IO sessions and checks actual remote-device disconnection, continued access for the other account, all-device sign-out and self-revocation. The unit fixture also checks malformed session responses and that raw refresh cookies are not included in device-session requests. Compose settings screens, Keystore, process restoration and native app behavior remain separate and are not implied by Kotlin/JVM success.
 
 ## Reading older messages
 

@@ -2,7 +2,7 @@
 
 **Verdict: PARTIAL.** Not release-ready. [Remaining work](../REMAINING_WORK.md) reconciles the ten phases and separates local verification from live or device gates. Do not publish or enable optional production switches without staged verification.
 
-**Latest code evidence:** main `50052c3` passed [GitHub Actions run 52625231894](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52625231894): 300 API tests (one optional Redis test skipped), 108 web tests, 11 workspace and 5 default E2E Chromium cases, 1 call case, 22 chat-products cases, 1 browser push case, and Kotlin transport. Optional Redis checks were run separately locally. The [local workload report](PERFORMANCE_REPORT.md) is not production capacity evidence.
+**Latest code evidence:** main `184bd48` passed [GitHub Actions run 52627770296](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52627770296): 304 API tests (one optional Redis test skipped), 111 web tests, 11 workspace and 6 default E2E Chromium cases, 1 call case, 22 chat-products cases, 1 browser push case, and Kotlin transport. Optional Redis checks were run separately locally. The [local workload report](PERFORMANCE_REPORT.md) is not production capacity evidence.
 
 **Native gate:** recovered Compose/Room source exists outside main, but the SDK/platform/build-tool and dependency gates prevented an Android build. There is no verified APK or physical-device test. Confirm SDK terms or supply an accepted SDK environment.
 

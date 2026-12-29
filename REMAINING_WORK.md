@@ -41,7 +41,7 @@ Status meanings:
 - [x] **VERIFIED** — Email OTP and Google sign-in/linking exercised with isolated test identities and provider doubles; production switches remain off.
 - [x] **VERIFIED** — Google unlink via authenticated API and web Settings; a working password and active bound session are required, with account locking, password-reset/session-revocation races, challenge cleanup and subsequent Google-login denial verified locally. Existing sessions remain active by design; revoke them separately.
 - [x] **VERIFIED** — Local password recovery: real reset token captured in synthetic mailbox; canonical configured origin, no raw token logs, cooldown, provider failure cleanup, single-use reset and account-isolated session revocation tested.
-- [ ] **PARTIALLY IMPLEMENTED** — Complete account deletion confirmation, expired-session UX and cross-device checks; native auth and profile setup are not app-verified. Do not add phone/SMS login.
+- [ ] **PARTIALLY IMPLEMENTED** — Complete account deletion confirmation, expired-session UX and cross-device checks; native auth and profile setup are not app-verified. SDK-free Kotlin auth capability discovery and linked-device list/revoke/all-device logout are locally verified; no Android settings UI or restored session is claimed. Do not add phone/SMS login.
 - [ ] **EXTERNALLY BLOCKED** — Verify real Google consent/link/login and verified sender OTP and password recovery delivery in approved staging; use provider credentials only in a secret store.
 
 ## 04 — Realtime messaging

@@ -45,7 +45,7 @@ describe('Account-scoped refresh sessions', () => {
     expect(other).toBeDefined();
 
     const removed = await authorized(request(app).delete(`/api/v1/auth/sessions/${other.id}`), firstToken).expect(200);
-    expect(removed.body.data).toEqual({ id: other.id, revoked: true });
+    expect(removed.body.data).toEqual({ id: other.id, revoked: true, current: false });
     const ended = await authorized(request(app).get('/api/v1/auth/me'), second.body.data.accessToken).expect(401);
     expect(ended.body.error.code).toBe('SESSION_REVOKED');
     await authorized(request(app).get('/api/v1/auth/me'), firstToken).expect(200);
@@ -53,7 +53,27 @@ describe('Account-scoped refresh sessions', () => {
     await request(app).post('/api/v1/auth/refresh').set('Cookie', firstCookie).expect(200);
 
     const remaining = await authorized(request(app).get('/api/v1/auth/sessions'), firstToken).expect(200);
-    expect(remaining.body.data.sessions.map(({ id }) => id)).toEqual([current.id]);
+    expect(remaining.body.data.sessions.map(({ id, current }) => ({ id, current }))).toEqual([{ id: current.id, current: true }]);
+  });
+
+  it('marks the bearer device as current without trusting a different same-account cookie', async () => {
+    const first = await request(app).post('/api/v1/auth/signup').send(account).expect(201);
+    const second = await request(app).post('/api/v1/auth/login')
+      .send({ identifier: account.email, password: account.password }).expect(200);
+    const firstToken = first.body.data.accessToken;
+    const secondToken = second.body.data.accessToken;
+    const own = await authorized(request(app).get('/api/v1/auth/sessions'), firstToken).expect(200);
+    const id = own.body.data.sessions.find(session => session.current).id;
+    const mismatched = await authorized(request(app).get('/api/v1/auth/sessions'), firstToken, second.headers['set-cookie']).expect(200);
+    expect(mismatched.body.data.sessions.find(session => session.current).id).toBe(id);
+    const secondList = await authorized(request(app).get('/api/v1/auth/sessions'), secondToken).expect(200);
+    expect(secondList.body.data.sessions.find(session => session.current).id).not.toBe(id);
+    const revoked = await authorized(request(app).delete(`/api/v1/auth/sessions/${id}`), firstToken, second.headers['set-cookie']).expect(200);
+    expect(revoked.body.data).toEqual({ id, revoked: true, current: true });
+    expect(revoked.headers['set-cookie']).toBeUndefined();
+    await authorized(request(app).get('/api/v1/auth/me'), firstToken).expect(401);
+    await authorized(request(app).get('/api/v1/auth/me'), secondToken).expect(200);
+    await request(app).post('/api/v1/auth/refresh').set('Cookie', second.headers['set-cookie']).expect(200);
   });
 
   it('cannot list or revoke another account’s session using a different bearer token', async () => {

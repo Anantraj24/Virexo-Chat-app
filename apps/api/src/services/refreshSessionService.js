@@ -101,7 +101,7 @@ export function updatePasswordAndRevokeSessions({ userId, resetHash, passwordHas
   });
 }
 
-export async function listRefreshSessions(userId, currentHash) {
+export async function listRefreshSessions(userId, currentHash, currentFamilyId) {
   const rows = await prisma.refreshToken.findMany({
     where: { userId, expiresAt: { gt: new Date() } },
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
@@ -111,7 +111,9 @@ export async function listRefreshSessions(userId, currentHash) {
   const sessions = new Map();
   for (const row of rows) {
     const previous = sessions.get(row.familyId);
-    const isCurrent = Boolean(currentHash && row.hash === currentHash);
+    const isCurrent = currentFamilyId !== undefined
+      ? row.familyId === currentFamilyId
+      : Boolean(currentHash && row.hash === currentHash);
     if (previous) {
       if (isCurrent) previous.current = true;
       continue;

@@ -13,10 +13,11 @@ Object.assign(process.env, localVerificationEnv(process.env), {
   PUSH_DEVICE_REGISTRATION_ENABLED: 'true',
   PUSH_REGISTRY_KEY: randomBytes(32).toString('base64'),
 });
-const [{ default: app }, { initSocketServer }, { default: prisma }] = await Promise.all([
+const [{ default: app }, { initSocketServer }, { default: prisma }, { verifyAccessToken }] = await Promise.all([
   import('../apps/api/src/app.js'),
   import('../apps/api/src/socket/socketServer.js'),
   import('../apps/api/src/config/prisma.js'),
+  import('../apps/api/src/utils/token.js'),
 ]);
 const server = http.createServer(app);
 const io = initSocketServer(server);
@@ -76,6 +77,7 @@ try {
     assert.equal(joined?.conversationId, conversation.id);
   }
 
+  const endedOwner = new Promise(resolve => liveClients[0].once('disconnect', resolve));
   const args = ['--no-daemon', '--rerun-tasks', ':transport:test'];
   if (process.env.VIREXO_GRADLE_OFFLINE === 'true') args.unshift('--offline');
   const windows = process.platform === 'win32';
@@ -88,6 +90,8 @@ try {
       VIREXO_ANDROID_TEST_USER: owner.user.username,
       VIREXO_ANDROID_TEST_PASSWORD: password,
       VIREXO_ANDROID_TEST_ROOM_ID: conversation.id,
+      VIREXO_ANDROID_TEST_OTHER_SESSION: verifyAccessToken(webOwner.accessToken).sid,
+      VIREXO_ANDROID_TEST_PEER_SESSION: verifyAccessToken(peer.accessToken).sid,
     },
     stdio: 'inherit',
   });
@@ -100,6 +104,9 @@ try {
     assert.ok(received.every(({ senderId }) => senderId === owner.user.id));
   }
   assert.deepEqual(liveMessages[0].map(({ id }) => id), liveMessages[1].map(({ id }) => id));
+  const disconnected = await Promise.race([endedOwner.then(() => true), new Promise(resolve => { const timer = globalThis.setTimeout(() => resolve(false), 5000); timer.unref(); })]);
+  assert.equal(disconnected, true, 'The revoked same-account Socket.IO client must disconnect');
+  assert.ok(liveClients[1].connected, 'The unrelated account remains connected');
 } finally {
   for (const client of liveClients) client.disconnect();
   await io.close();
