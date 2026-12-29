@@ -176,3 +176,7 @@ Original `main`: `b0718d00850e33c9412ad7450c45e77bd5fa13d5`. This is an incremen
 - GitHub Actions run [52597955288](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52597955288) passed at `0dfafcc`: 285 API tests passed (one optional Redis case skipped), 100 web tests passed including the older-poll regressions, and browser and Kotlin transport checks passed.
 - Separately, Redis 7.4.12 and disposable PostgreSQL exercised two local API processes. All four focused tests passed, covering cross-instance fan-out, Redis outage and recovery, and rate-limit readiness. This did not test a deployed Redis service.
 - The Kotlin transport now reads older messages using the server’s paired timestamp and message-ID cursor. The real local API regression walked two one-message pages to the end without dropping or repeating a row. Native UI integration, Android SDK build and device checks remain separate.
+
+### Cross-client transport verification
+- GitHub Actions run [52602690484](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52602690484) passed at `1cb9648`, including the Kotlin history check, 285 API tests (one optional Redis case skipped) and 100 web tests.
+- The SDK-free verifier now opens a distinct same-account Socket.IO session and a peer account session. Both saw exactly one copy of each of two retried Kotlin sends, in order with matching IDs, against a disposable PostgreSQL database. Targeted lint and all six Kotlin tests passed. This exercises three client sessions, not the Android APK or a rendered web browser.

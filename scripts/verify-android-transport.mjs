@@ -1,9 +1,12 @@
+import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
 import http from 'node:http';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import process from 'node:process';
 import { fileURLToPath, URL } from 'node:url';
+import { io as createClient } from 'socket.io-client';
+import { SOCKET_EVENTS } from '@virexo/shared';
 import { localVerificationEnv } from './verification-env.mjs';
 
 Object.assign(process.env, localVerificationEnv(process.env), {
@@ -17,6 +20,7 @@ const [{ default: app }, { initSocketServer }, { default: prisma }] = await Prom
 ]);
 const server = http.createServer(app);
 const io = initSocketServer(server);
+const liveClients = [];
 
 try {
   server.listen(0, '127.0.0.1');
@@ -41,6 +45,37 @@ try {
   };
   const [owner, peer] = await Promise.all([create('owner'), create('peer')]);
   const { conversation } = await post('/conversations/direct', { recipientId: peer.user.id }, owner.accessToken);
+  // Exercise the same two accounts through independent Kotlin and Socket.IO sessions.
+  const webOwner = await post('/auth/login', { identifier: owner.user.username, password, rememberMe: false });
+  const liveMessages = [];
+  for (const token of [webOwner.accessToken, peer.accessToken]) {
+    const messages = [];
+    const client = createClient(origin, {
+      transports: ['websocket'], auth: { token }, autoConnect: false, reconnection: false, forceNew: true,
+    });
+    liveClients.push(client);
+    liveMessages.push(messages);
+    client.on(SOCKET_EVENTS.MESSAGE_NEW, ({ conversationId, message }) => {
+      if (conversationId === conversation.id) messages.push(message);
+    });
+    await new Promise((resolve, reject) => {
+      const cleanup = () => {
+        globalThis.clearTimeout(timer);
+        client.off('connect', connected);
+        client.off('connect_error', failed);
+      };
+      const connected = () => { cleanup(); resolve(); };
+      const failed = () => { cleanup(); reject(new Error('Synthetic realtime session could not connect.')); };
+      const timer = globalThis.setTimeout(failed, 5_000);
+      client.once('connect', connected);
+      client.once('connect_error', failed);
+      client.connect();
+    });
+    const joined = await client.timeout(5_000).emitWithAck(SOCKET_EVENTS.JOIN_CONVERSATION, { conversationId: conversation.id });
+    assert.equal(joined?.success, true);
+    assert.equal(joined?.conversationId, conversation.id);
+  }
+
   const args = ['--no-daemon', '--rerun-tasks', ':transport:test'];
   if (process.env.VIREXO_GRADLE_OFFLINE === 'true') args.unshift('--offline');
   const windows = process.platform === 'win32';
@@ -57,8 +92,16 @@ try {
     stdio: 'inherit',
   });
   const [code] = await once(gradle, 'exit');
-  if (code !== 0) process.exitCode = code ?? 1;
+  assert.equal(code, 0, 'Kotlin transport verification failed');
+  const expected = ['Synthetic Android network test', 'Synthetic offline item'];
+  for (const received of liveMessages) {
+    assert.deepEqual(received.map(({ content }) => content), expected);
+    assert.equal(new Set(received.map(({ id }) => id)).size, expected.length);
+    assert.ok(received.every(({ senderId }) => senderId === owner.user.id));
+  }
+  assert.deepEqual(liveMessages[0].map(({ id }) => id), liveMessages[1].map(({ id }) => id));
 } finally {
+  for (const client of liveClients) client.disconnect();
   await io.close();
   await prisma.$disconnect();
 }
