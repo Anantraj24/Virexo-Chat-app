@@ -165,3 +165,5 @@ Original `main`: `b0718d00850e33c9412ad7450c45e77bd5fa13d5`. This is an incremen
 - Phase 07 thread refresh: two Chromium sessions on disposable PostgreSQL verified a second account can see a new direct reply without reopening or refreshing its thread. Manual pagination remains available. This checkpoint is local; it was not deployed.
 
 - Phase 09 blocked playback recovery: the call dialog provides a manual media playback control after browser rejection. Two local Chromium profiles exchanged synthetic WebRTC audio/video after the recipient retried a simulated autoplay rejection. No cross-network or physical device claim.
+
+- Dec 30 saved-message refresh: visible dialog revalidates its loaded pages and removes deleted or inaccessible items. Three web regressions passed for remote deletion from a loaded page, denied access after the tab became visible, and stale response fencing after removal. Lint and production web build passed. Native parity and full multi-device verification remain separate.

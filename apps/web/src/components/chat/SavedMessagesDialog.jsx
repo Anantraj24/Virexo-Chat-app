@@ -1,64 +1,121 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { getSavedMessagesRequest, removeSavedMessageRequest } from '../../api/messageApi.js';
 
+const SAVED_REFRESH_INTERVAL_MS = 4_000;
+const nextPage = (page) => page?.hasNextPage
+  ? { cursor: page.nextCursor, cursorId: page.nextCursorId }
+  : null;
+const lostAccess = (failure) => [401, 403, 404].includes(failure.response?.status);
+
 export function SavedMessagesDialog({ onClose }) {
   const dialog = useRef(null);
-  const controller = useRef(null);
-  const busy = useRef(false);
+  const session = useRef(null);
   const [items, setItems] = useState([]);
   const [pagination, setPagination] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [removing, setRemoving] = useState(null);
 
-  async function load(page) {
-    if (busy.current) return;
-    busy.current = true;
-    const abort = new AbortController();
-    controller.current = abort;
-    setLoading(true);
-    setError('');
+  const clearUnavailable = useCallback((current) => {
+    current.denied = true;
+    current.pages = 1;
+    setItems([]);
+    setPagination(null);
+    setError('Saved messages are unavailable. Try again.');
+  }, []);
+
+  const load = useCallback(async (page, refresh = false) => {
+    const current = session.current;
+    if (!current || current.abort.signal.aborted || current.foreground ||
+        (refresh && (document.hidden || current.background || current.denied))) return;
+
+    const { signal } = current.abort;
+    if (refresh) current.background = true;
+    else {
+      current.foreground = true;
+      current.generation += 1;
+      setLoading(true);
+      setError('');
+    }
+    const generation = current.generation;
+    const stillCurrent = () => !signal.aborted && current.generation === generation;
     try {
-      const response = await getSavedMessagesRequest(page, abort.signal);
-      if (abort.signal.aborted) return;
-      setItems((current) => page ? [...current, ...response.data.saved.filter(
-        (entry) => !current.some(({ message }) => message.id === entry.message.id),
-      )] : response.data.saved);
-      setPagination(response.data.pagination);
-    } catch {
-      if (!abort.signal.aborted) setError('Could not load saved messages. Try again.');
+      const count = refresh ? current.pages : 1;
+      const entries = [];
+      let cursor = page;
+      let details = null;
+      let readPages = 0;
+      do {
+        const { data } = await getSavedMessagesRequest(cursor, signal);
+        if (!stillCurrent()) return;
+        entries.push(...data.saved);
+        details = data.pagination;
+        cursor = nextPage(details);
+        readPages += 1;
+      } while (cursor && readPages < count);
+
+      current.denied = false;
+      if (!refresh) current.pages = page ? current.pages + 1 : 1;
+      // Replace the entire loaded window on refresh, rather than keeping items
+      // that may be missing because they were deleted or access was revoked.
+      setItems((previous) => {
+        const records = new Map((page ? previous : []).map((item) => [item.message.id, item]));
+        for (const item of entries) records.set(item.message.id, item);
+        return [...records.values()];
+      });
+      setPagination(details);
+    } catch (failure) {
+      if (!stillCurrent()) return;
+      if (lostAccess(failure)) clearUnavailable(current);
+      else if (!refresh) setError('Could not load saved messages. Try again.');
     } finally {
-      if (!abort.signal.aborted) {
-        busy.current = false;
-        setLoading(false);
+      if (refresh) current.background = false;
+      else {
+        current.foreground = false;
+        if (!signal.aborted) setLoading(false);
       }
     }
-  }
+  }, [clearUnavailable]);
 
   useEffect(() => {
     const node = dialog.current;
     const previousFocus = document.activeElement;
+    const abort = new AbortController();
+    session.current = { abort, foreground: false, background: false, generation: 0, pages: 1, denied: false };
     node.showModal();
     void load(null);
+    const refresh = () => void load(null, true);
+    const timer = window.setInterval(refresh, SAVED_REFRESH_INTERVAL_MS);
+    document.addEventListener('visibilitychange', refresh);
     return () => {
-      controller.current?.abort();
-      busy.current = false;
+      abort.abort();
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', refresh);
       if (node.open) node.close();
       if (previousFocus instanceof HTMLElement && previousFocus.isConnected) previousFocus.focus();
     };
-  }, []);
+  }, [load]);
 
   async function remove(id) {
+    const current = session.current;
+    if (!current || current.abort.signal.aborted || current.foreground || current.denied) return;
+    const { signal } = current.abort;
+    current.foreground = true;
+    current.generation += 1;
     setRemoving(id);
     setError('');
     try {
-      await removeSavedMessageRequest(id);
-      setItems((current) => current.filter(({ message }) => message.id !== id));
-    } catch {
-      setError('Could not remove this bookmark. Try again.');
+      await removeSavedMessageRequest(id, signal);
+      if (!signal.aborted) setItems((previous) => previous.filter(({ message }) => message.id !== id));
+    } catch (failure) {
+      if (!signal.aborted) {
+        if (lostAccess(failure)) clearUnavailable(current);
+        else setError('Could not remove this bookmark. Try again.');
+      }
     } finally {
-      setRemoving(null);
+      current.foreground = false;
+      if (!signal.aborted) setRemoving(null);
     }
   }
 
@@ -88,7 +145,7 @@ export function SavedMessagesDialog({ onClose }) {
         ))}
       </ul>
       {pagination?.hasNextPage && <button type="button" disabled={loading || removing !== null} className="min-h-11 underline"
-        onClick={() => void load({ cursor: pagination.nextCursor, cursorId: pagination.nextCursorId })}>Load more saved messages</button>}
+        onClick={() => void load(nextPage(pagination))}>Load more saved messages</button>}
     </dialog>
   );
 }

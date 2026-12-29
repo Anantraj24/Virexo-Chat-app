@@ -50,8 +50,8 @@ export const forwardMessageRequest = (messageId, { targetConversationId }) =>
 export const saveMessageRequest = (messageId) =>
   apiClient.put(`${MSG_BASE}/${encodeURIComponent(messageId)}/save`);
 
-export const removeSavedMessageRequest = (messageId) =>
-  apiClient.delete(`${MSG_BASE}/${encodeURIComponent(messageId)}/save`);
+export const removeSavedMessageRequest = (messageId, signal) =>
+  apiClient.delete(`${MSG_BASE}/${encodeURIComponent(messageId)}/save`, { signal });
 
 export const getSavedMessagesRequest = (page, signal) =>
   apiClient.get(`${MSG_BASE}/saved`, { params: page ?? undefined, signal });

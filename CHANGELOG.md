@@ -1,5 +1,7 @@
 # Changelog
 
+- Open Saved messages now refreshes the loaded list and removes entries that are no longer accessible.
+
 - Direct web calls offer a play button when the browser blocks remote media playback.
 
 - Open channel thread previews refresh the first page of replies automatically.
