@@ -16,7 +16,7 @@ Virexo is an incremental full-stack messaging platform built with React, Express
 - Private media routes with membership checks, expiry and cleanup, verified with disposable local storage. The optional Cloudinary provider still needs actual staging.
 - Groups and opt-in communities with private invitations, announcements, moderation, threads and polls. Local two-instance Redis verification covers delivery, scoped presence/last-seen and channel access revocation.
 - Opt-in one-to-one browser WebRTC calls verified with local synthetic media and relay. Browser and Android push registration/wake infrastructure exists, but real provider delivery and native calling have not been verified.
-- Android Kotlin/JVM transport for password and email-code authentication, account-scoped text sends and replies, history/read status, edit/delete, device sessions and installation registration. It is not a native app build or WebView. There is no verified Android APK.
+- Android Kotlin/JVM transport for password and email-code authentication, account-scoped text sends and replies, history/read status, edit/delete, reactions, pins, private bookmarks, device sessions and installation registration. It is not a native app build or WebView. There is no verified Android APK.
 
 ## Repository layout
 
@@ -71,7 +71,7 @@ npm run verify:android-transport
 npm run verify:browser-push
 ```
 
-The email-code transport baseline `46bbf3c` passed [GitHub Actions run 52631696711](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52631696711) for web/API and SDK-free Kotlin checks. The Redis case was separately verified locally. See [FINAL_VERIFICATION.md](FINAL_VERIFICATION.md) for evidence and limits, [performance report](docs/PERFORMANCE_REPORT.md) for 20/50/100-client loopback results, and [the Android transport guide](apps/android/README.md) for SDK-free checks. These are not production or physical-device guarantees.
+The Kotlin message-interaction baseline `6933f53` passed [GitHub Actions run 52634493085](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52634493085) for web/API and SDK-free Kotlin checks. The Redis case was separately verified locally. See [FINAL_VERIFICATION.md](FINAL_VERIFICATION.md) for evidence and limits, [performance report](docs/PERFORMANCE_REPORT.md) for 20/50/100-client loopback results, and [the Android transport guide](apps/android/README.md) for SDK-free checks. These are not production or physical-device guarantees.
 
 ## Deployment and release
 

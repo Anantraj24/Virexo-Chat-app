@@ -1,5 +1,7 @@
 # Changelog
 
+- Extend the Kotlin transport with account-bound reactions, pin/unpin and private bookmark paging and removal; verify cross-session refresh and membership restrictions.
+
 - Add account-bound Kotlin replies, edit/delete and mark-read operations with real local API and independent live socket verification.
 
 - Add account-scoped Kotlin email-code sign-in with cancellable attempts, real local OTP verification and a strictly guarded synthetic mailbox.

@@ -19,7 +19,16 @@ data class Chat(val id: String, val name: String, val announcementOnly: Boolean)
 data class ChatMessage(
     val id: String, val senderId: String, val content: String, val deleted: Boolean,
     val replyToId: String? = null, val edited: Boolean = false, val status: String? = null,
+    val pinned: Boolean = false, val reactions: List<MessageReaction> = emptyList(),
 )
+data class MessageReaction(val userId: String, val emoji: String)
+data class ReactionChange(val message: ChatMessage, val added: Boolean)
+data class SavedMessage(
+    val id: String, val conversationId: String, val sender: Identity, val content: String,
+    val createdAt: Instant, val savedAt: Instant,
+)
+data class SavedCursor(val timestamp: String, val messageId: String)
+data class SavedPage(val messages: List<SavedMessage>, val next: SavedCursor?)
 data class ReadReceipt(val conversationId: String, val lastReadAt: Instant, val unreadCount: Int)
 
 data class HistoryCursor(val timestamp: String, val messageId: String)
@@ -252,11 +261,89 @@ class VirexoApi(baseUrl: String, allowLocalHttp: Boolean = false) {
         return ReadReceipt(chatId, result.requiredInstant("lastReadAt"), unread)
     }
 
+    fun setPinned(accountId: String, messageId: String, pinned: Boolean): ChatMessage =
+        messageMutation(if (pinned) "POST" else "DELETE", messageId, "/pin", null, accountId).also {
+            if (it.pinned != pinned) throw ApiFailure(0, "INVALID_RESPONSE")
+        }
+
+    /** This is an explicit toggle, not an idempotent send. After timeout, refresh before trying again. */
+    fun toggleReaction(accountId: String, messageId: String, emoji: String): ReactionChange {
+        require(emoji.isNotBlank() && emoji.length <= 2 && emoji == emoji.trim())
+        val result = authenticated("POST", "/messages/${pathId(messageId)}/reactions",
+            buildJsonObject { put("emoji", emoji) }, accountId)
+        val added = when (result.required("action")) {
+            "added" -> true
+            "removed" -> false
+            else -> throw ApiFailure(0, "INVALID_RESPONSE")
+        }
+        val message = result.mutationMessage(messageId)
+        if (message.deleted || (MessageReaction(accountId, emoji) in message.reactions) != added) {
+            throw ApiFailure(0, "INVALID_RESPONSE")
+        }
+        return ReactionChange(message, added)
+    }
+
+    fun removeReaction(accountId: String, messageId: String, emoji: String): ChatMessage {
+        require(emoji.isNotBlank() && emoji.length <= 2 && emoji == emoji.trim())
+        return messageMutation("DELETE", messageId, "/reactions", buildJsonObject { put("emoji", emoji) }, accountId).also {
+            if (MessageReaction(accountId, emoji) in it.reactions) throw ApiFailure(0, "INVALID_RESPONSE")
+        }
+    }
+
+    fun saveMessage(accountId: String, messageId: String): Instant {
+        val data = authenticated("PUT", "/messages/${pathId(messageId)}/save", expectedAccountId = accountId)
+        if (!data.requiredBoolean("saved")) throw ApiFailure(0, "INVALID_RESPONSE")
+        return data.requiredInstant("savedAt")
+    }
+
+    fun removeSavedMessage(accountId: String, messageId: String) {
+        authenticated("DELETE", "/messages/${pathId(messageId)}/save", expectedAccountId = accountId)
+    }
+
+    /** Private bookmark cursor orders by saved time and message ID, not message creation time. */
+    fun savedPage(accountId: String, olderThan: SavedCursor? = null, limit: Int = 20): SavedPage {
+        require(limit in 1..50)
+        val path = buildString {
+            append("/messages/saved?limit=$limit")
+            olderThan?.let {
+                require(validSavedCursor(it))
+                append("&cursor=${URLEncoder.encode(it.timestamp, "UTF-8")}&cursorId=${it.messageId}")
+            }
+        }
+        val data = authenticated("GET", path, expectedAccountId = accountId)
+        val rows = data.array("saved").map { item ->
+            val row = item as? JsonObject ?: throw ApiFailure(0, "INVALID_RESPONSE")
+            val msg = row["message"] as? JsonObject ?: throw ApiFailure(0, "INVALID_RESPONSE")
+            val sender = msg["sender"] as? JsonObject ?: throw ApiFailure(0, "INVALID_RESPONSE")
+            SavedMessage(msg.required("id"), msg.required("conversationId"),
+                Identity(sender.required("id"), sender.required("username"), sender.string("displayName").orEmpty()),
+                msg.required("content"), msg.requiredInstant("createdAt"), row.requiredInstant("savedAt"))
+        }
+        if (rows.size > limit || rows.distinctBy { it.id }.size != rows.size) throw ApiFailure(0, "INVALID_RESPONSE")
+        val pagination = data["pagination"] as? JsonObject ?: throw ApiFailure(0, "INVALID_RESPONSE")
+        val next = if (!pagination.requiredBoolean("hasNextPage")) null else SavedCursor(
+            pagination.required("nextCursor"), pagination.required("nextCursorId"),
+        ).also {
+            if (!validSavedCursor(it) || it == olderThan || rows.lastOrNull()?.id != it.messageId ||
+                rows.lastOrNull()?.savedAt != Instant.parse(it.timestamp)) throw ApiFailure(0, "INVALID_RESPONSE")
+        }
+        return SavedPage(rows, next)
+    }
+
+    private fun validSavedCursor(cursor: SavedCursor): Boolean =
+        cursor.timestamp.matches(Regex("[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z")) &&
+            cursor.messageId.matches(Regex("[a-zA-Z0-9_-]{1,100}")) &&
+            runCatching { Instant.parse(cursor.timestamp) }.isSuccess
+
     private fun messageMutation(
         method: String, messageId: String, suffix: String, payload: JsonObject?, accountId: String,
     ): ChatMessage {
         val result = authenticated(method, "/messages/${pathId(messageId)}$suffix", payload, accountId)
-        val message = (result["message"] as? JsonObject)?.toChatMessage() ?: throw ApiFailure(0, "INVALID_RESPONSE")
+        return result.mutationMessage(messageId)
+    }
+
+    private fun JsonObject.mutationMessage(messageId: String): ChatMessage {
+        val message = (this["message"] as? JsonObject)?.toChatMessage() ?: throw ApiFailure(0, "INVALID_RESPONSE")
         if (message.id != messageId) throw ApiFailure(0, "INVALID_RESPONSE")
         return message
     }
@@ -272,8 +359,13 @@ class VirexoApi(baseUrl: String, allowLocalHttp: Boolean = false) {
         }
         val status = string("status")
         if (status != null && status !in setOf("sent", "delivered", "read")) throw ApiFailure(0, "INVALID_RESPONSE")
+        val reactions = if (deleted) emptyList() else array("reactions").map {
+            val row = it as? JsonObject ?: throw ApiFailure(0, "INVALID_RESPONSE")
+            MessageReaction(row.required("userId"), row.required("emoji"))
+        }
+        if (reactions.distinct().size != reactions.size) throw ApiFailure(0, "INVALID_RESPONSE")
         return ChatMessage(required("id"), required("senderId"), if (deleted) "" else string("content").orEmpty(),
-            deleted, replyToId, edited, status)
+            deleted, replyToId, edited, status, !deleted && requiredBoolean("isPinned"), reactions)
     }
 
     private fun postText(chatId: String, text: String, sendKey: String, expectedAccountId: String?, replyToId: String? = null): String {

@@ -49,6 +49,7 @@ Status meanings:
 - [x] **VERIFIED** — Atomic text sends, duplicate retry protection, stable history cursor, web retry, receipt ordering/privacy, joined-room typing and reconnect recovery on local API and browsers.
 - [x] **VERIFIED** — Kotlin transport history uses timestamp/ID cursor; same-account and peer Socket.IO sessions saw all three retried Kotlin writes (including one reply) exactly once.
 - [x] **VERIFIED** — Local Kotlin reply reference, sender-only editing, deletion for everyone, read acknowledgement, wrong-account and deleted-parent rejection; independent Socket.IO sessions each saw one edit/delete, and peer history returned the expected state. Native UI and offline reply persistence are not verified.
+- [x] **VERIFIED** — Kotlin reactions (explicit toggle/remove), pins, and account-private saved message pagination and removal tested with the real disposable API, outsider denials, same-account refresh, and live peer events. Android UI and device cache are not verified.
 - [ ] **PARTIALLY IMPLEMENTED** — Verify full feature matrix across all client types: reactions, forwarding, edit/delete, replies, unread, pinned and saved messages, search, and shared contract enforcement.
 - [ ] **EXTERNALLY BLOCKED** — A real Android client and rendered web client must jointly verify lifecycle and realtime messaging; existing Kotlin/Socket.IO tests are not physical or UI tests.
 

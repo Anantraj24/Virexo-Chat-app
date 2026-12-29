@@ -11,6 +11,7 @@ import { localVerificationEnv } from './verification-env.mjs';
 import { installSyntheticEmailMailbox } from './fixtures/syntheticEmailMailbox.mjs';
 
 Object.assign(process.env, localVerificationEnv(process.env), {
+  SAVED_MESSAGES_ENABLED: 'true',
   PUSH_DEVICE_REGISTRATION_ENABLED: 'true',
   PUSH_REGISTRY_KEY: randomBytes(32).toString('base64'),
   EMAIL_PROVIDER: 'brevo',
@@ -26,10 +27,11 @@ assert.equal(guardStatus, 0, 'Synthetic mailbox boundary tests failed.');
 const fixtureId = randomUUID().slice(0, 8);
 const ownerEmail = `native_owner_${fixtureId}@example.test`;
 const peerEmail = `native_peer_${fixtureId}@example.test`;
+const outsiderEmail = `native_outsider_${fixtureId}@example.test`;
 const mailbox = installSyntheticEmailMailbox({
   nodeEnv: process.env.NODE_ENV,
   databaseUrl: process.env.DATABASE_URL,
-  addresses: [ownerEmail, peerEmail],
+  addresses: [ownerEmail, peerEmail, outsiderEmail],
 });
 process.once('exit', () => mailbox.close());
 const [{ default: app }, { initSocketServer }, { default: prisma }, { verifyAccessToken }] = await Promise.all([
@@ -62,7 +64,7 @@ try {
     const username = `native_${name}_${fixtureId}`;
     return post('/auth/signup', { username, email: `${username}@example.test`, password });
   };
-  const [owner, peer] = await Promise.all([create('owner'), create('peer')]);
+  const [owner, peer, outsider] = await Promise.all([create('owner'), create('peer'), create('outsider')]);
   await prisma.user.update({ where: { id: owner.user.id }, data: { isEmailVerified: true } });
   const { conversation } = await post('/conversations/direct', { recipientId: peer.user.id }, owner.accessToken);
   // Exercise the same two accounts through independent Kotlin and Socket.IO sessions.
@@ -70,6 +72,7 @@ try {
   const liveMessages = [];
   const liveEdits = [];
   const liveDeletes = [];
+  const liveInteractions = [];
   for (const token of [webOwner.accessToken, peer.accessToken]) {
     const messages = [];
     const client = createClient(origin, {
@@ -81,6 +84,14 @@ try {
     const deletions = [];
     liveEdits.push(edits);
     liveDeletes.push(deletions);
+    const interactions = [];
+    liveInteractions.push(interactions);
+    for (const eventName of [SOCKET_EVENTS.MESSAGE_REACTION_ADDED, SOCKET_EVENTS.MESSAGE_REACTION_REMOVED,
+      SOCKET_EVENTS.MESSAGE_PINNED, SOCKET_EVENTS.MESSAGE_UNPINNED]) {
+      client.on(eventName, (event) => {
+        if (event.conversationId === conversation.id) interactions.push({ eventName, messageId: event.messageId });
+      });
+    }
     client.on(SOCKET_EVENTS.MESSAGE_EDITED, (event) => {
       if (event.conversationId === conversation.id) edits.push(event);
     });
@@ -126,6 +137,7 @@ try {
       VIREXO_ANDROID_TEST_OWNER_EMAIL: ownerEmail,
       VIREXO_ANDROID_TEST_PEER_EMAIL: peerEmail,
       VIREXO_ANDROID_TEST_PEER_USER: peer.user.username,
+      VIREXO_ANDROID_TEST_OUTSIDER_USER: outsider.user.username,
       VIREXO_ANDROID_TEST_MAILBOX: mailbox.pathFor(ownerEmail),
       VIREXO_ANDROID_TEST_PEER_MAILBOX: mailbox.pathFor(peerEmail),
     },
@@ -143,6 +155,11 @@ try {
   const replyId = liveMessages[0][2].id;
   for (let index = 0; index < liveMessages.length; index++) {
     assert.equal(liveMessages[index][2].replyToId, liveMessages[index][0].id);
+    assert.deepEqual(liveInteractions[index], [
+      SOCKET_EVENTS.MESSAGE_REACTION_ADDED, SOCKET_EVENTS.MESSAGE_REACTION_REMOVED,
+      SOCKET_EVENTS.MESSAGE_REACTION_ADDED, SOCKET_EVENTS.MESSAGE_REACTION_REMOVED,
+      SOCKET_EVENTS.MESSAGE_PINNED, SOCKET_EVENTS.MESSAGE_UNPINNED,
+    ].map(eventName => ({ eventName, messageId: liveMessages[index][0].id })));
     assert.deepEqual(liveEdits[index].map(({ messageId, content }) => ({ messageId, content })),
       [{ messageId: replyId, content: 'Synthetic edited reply' }]);
     assert.deepEqual(liveDeletes[index].map(({ messageId, deletionScope }) => ({ messageId, deletionScope })),
