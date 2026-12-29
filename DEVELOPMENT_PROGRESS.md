@@ -180,3 +180,7 @@ Original `main`: `b0718d00850e33c9412ad7450c45e77bd5fa13d5`. This is an incremen
 ### Cross-client transport verification
 - GitHub Actions run [52602690484](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52602690484) passed at `1cb9648`, including the Kotlin history check, 285 API tests (one optional Redis case skipped) and 100 web tests.
 - The SDK-free verifier now opens a distinct same-account Socket.IO session and a peer account session. Both saw exactly one copy of each of two retried Kotlin sends, in order with matching IDs, against a disposable PostgreSQL database. Targeted lint and all six Kotlin tests passed. This exercises three client sessions, not the Android APK or a rendered web browser.
+
+### Older channel poll browser verification
+- Two Chromium poll journeys passed with the real local API and disposable PostgreSQL. The new test creates 21 polls, opens an older result with More polls, closes it from a second account, and verifies that the open member dialog disables voting without a page reload or duplicate row.
+- The three-session Kotlin and Socket.IO verifier separately passed hosted CI in [52605255275](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52605255275). Neither check builds the native Android app or uses production.
