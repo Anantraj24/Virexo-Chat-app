@@ -9,6 +9,7 @@ import process from 'node:process';
 import { setTimeout as wait } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { io } from 'socket.io-client';
+import Redis from 'ioredis';
 import { SOCKET_EVENTS } from '@virexo/shared';
 import { afterAll, expect, it } from 'vitest';
 import { env } from '../config/env.js';
@@ -81,6 +82,7 @@ it.skipIf(!binary)('fans out between live API instances and recovers after stopp
   let conversation;
   let direct;
   let communityId;
+  let inspectRedis;
 
   async function startRedis() {
     const resource = child(binary, ['--bind', '127.0.0.1', '--port', String(port), '--dir', root, '--save', '', '--appendonly', 'no']);
@@ -141,6 +143,7 @@ it.skipIf(!binary)('fans out between live API instances and recovers after stopp
   try {
     const alice = await createTestUser(); users.push(alice.user.id);
     const bob = await createTestUser(); users.push(bob.user.id);
+    const outsider = await createTestUser(); users.push(outsider.user.id);
     conversation = await createConversation([
       { userId: alice.user.id, role: 'owner' },
       { userId: bob.user.id, role: 'member' },
@@ -152,7 +155,7 @@ it.skipIf(!binary)('fans out between live API instances and recovers after stopp
     ], 'direct');
 
     const [a, b] = await Promise.all([startApi(), startApi()]);
-    async function presence(expected) {
+    async function presence(expected, expectedSeen = null) {
       for (let n = 0; n < 20; n++) {
         const response = await endpoint(a, `/api/v1/conversations/${direct.id}/presence`, {
           headers: { Authorization: `Bearer ${alice.token}` },
@@ -161,12 +164,11 @@ it.skipIf(!binary)('fans out between live API instances and recovers after stopp
         expect(response.headers.get('cache-control')).toBe('private, no-store');
         const snapshot = (await response.json()).data;
         if (snapshot.status === expected) {
-          expect(snapshot.lastSeen).toBeNull();
-          return;
+          if (typeof expectedSeen === 'function' ? expectedSeen(snapshot.lastSeen) : snapshot.lastSeen === expectedSeen) return snapshot;
         }
         await wait(100);
       }
-      throw new Error(`Expected direct presence: ${expected}`);
+      throw new Error(`Expected direct presence status ${expected} and matching last-seen value`);
     }
     await Promise.all([status(a, 503), status(b, 503)]);
     // Exercise initial Redis outages long enough to hit command timeouts.
@@ -174,6 +176,9 @@ it.skipIf(!binary)('fans out between live API instances and recovers after stopp
     let redis = await startRedis();
     await Promise.all([status(a, 200), status(b, 200)]);
 
+    expect((await endpoint(a, `/api/v1/conversations/${direct.id}/presence`, {
+      headers: { Authorization: `Bearer ${outsider.token}` },
+    })).status).toBe(404);
     await presence('offline');
     let receiver = await connect(b, bob);
     await presence('online');
@@ -181,6 +186,38 @@ it.skipIf(!binary)('fans out between live API instances and recovers after stopp
     await presence('online');
     secondDevice.close();
     await presence('online');
+    const beforeOffline = Date.now();
+    receiver.close();
+    const firstOffline = (await presence('offline', value => value !== null && Date.parse(value) >= beforeOffline - 1000)).lastSeen;
+    receiver = await connect(b, bob);
+    await presence('online', firstOffline);
+    await prisma.user.update({ where: { id: bob.user.id }, data: {
+      privacySettings: { showOnlineStatus: false, showLastSeen: true },
+    } });
+    await presence(null, firstOffline);
+    await prisma.user.update({ where: { id: bob.user.id }, data: {
+      privacySettings: { showOnlineStatus: true, showLastSeen: false },
+    } });
+    await presence('online');
+    await prisma.user.update({ where: { id: bob.user.id }, data: {
+      privacySettings: { showOnlineStatus: true, showLastSeen: true },
+    } });
+    // Force the live lease to expire in disposable Redis, simulating an abrupt
+    // transport loss without slowing this integration by the entire lease TTL.
+    inspectRedis = new Redis(`redis://127.0.0.1:${port}`, { enableOfflineQueue: false });
+    await once(inspectRedis, 'ready');
+    const activityKey = `virexo:presence:activity:v1:${bob.user.id}`;
+    const heartbeat = Number(await inspectRedis.hget(activityKey, 'seen'));
+    expect(heartbeat).toBeGreaterThan(0);
+    await inspectRedis.pexpire(`virexo:presence:v1:${bob.user.id}`, 1);
+    const expiredSeen = new Date(heartbeat).toISOString();
+    await presence('offline', expiredSeen);
+    receiver.close(); // Late cleanup must not invent a newer last-seen value.
+    await presence('offline', expiredSeen);
+    receiver = await connect(b, bob);
+    await presence('online', expiredSeen);
+    inspectRedis.disconnect();
+    inspectRedis = undefined;
     await prisma.user.update({
       where: { id: bob.user.id },
       data: { privacySettings: { showOnlineStatus: false, showLastSeen: false } },
@@ -190,7 +227,7 @@ it.skipIf(!binary)('fans out between live API instances and recovers after stopp
       where: { id: bob.user.id },
       data: { privacySettings: { showOnlineStatus: true, showLastSeen: true } },
     });
-    await presence('online');
+    await presence('online', expiredSeen);
     expect(await receiver.timeout(2500).emitWithAck(SOCKET_EVENTS.JOIN_CONVERSATION, { conversationId: conversation.id }))
       .toMatchObject({ success: true });
     let next = once(receiver, SOCKET_EVENTS.MESSAGE_NEW, { signal: AbortSignal.timeout(3500) });
@@ -282,7 +319,7 @@ it.skipIf(!binary)('fans out between live API instances and recovers after stopp
     })).status).toBe(403);
 
     receiver.close();
-    await presence('offline');
+    await presence('offline', value => value !== null && Date.parse(value) > Date.parse(expiredSeen));
 
     const keep = await boundLogin(bob.user);
     const revoke = await boundLogin(bob.user);
@@ -302,6 +339,7 @@ it.skipIf(!binary)('fans out between live API instances and recovers after stopp
     })).status).toBe(401);
     await expect(connect(b, revoke)).rejects.toThrow('Login session has ended');
   } finally {
+    inspectRedis?.disconnect();
     for (const socket of sockets) socket.close();
     await Promise.allSettled(processes.map((proc) => proc.stop()));
     if (conversation) await prisma.conversation.delete({ where: { id: conversation.id } });

@@ -14,7 +14,7 @@ Virexo is an incremental full-stack messaging platform built with React, Express
 - Session-scoped access and refresh tokens, password login and account/device session controls. Google login/linking and email OTP are opt-in and tested with isolated provider doubles. Password-confirmed Google disconnection is locally verified and available even if the provider is disabled. Password recovery has isolated mailbox and mobile web coverage; live mail requires a configured sender.
 - Account-scoped browser offline outbox, missed-message recovery, optional drafts, private cached history and saved messages. Cache and offline privacy limitations are documented in [architecture](docs/ARCHITECTURE.md).
 - Private media routes with membership checks, expiry and cleanup, verified with disposable local storage. The optional Cloudinary provider still needs actual staging.
-- Groups and opt-in communities with private invitations, announcements, moderation, threads and polls. Local two-instance Redis verification covers delivery and channel access revocation.
+- Groups and opt-in communities with private invitations, announcements, moderation, threads and polls. Local two-instance Redis verification covers delivery, scoped presence/last-seen and channel access revocation.
 - Opt-in one-to-one browser WebRTC calls verified with local synthetic media and relay. Browser and Android push registration/wake infrastructure exists, but real provider delivery and native calling have not been verified.
 - Android Kotlin/JVM transport for account-scoped text sends, history and installation registration. It is not a native app build or WebView. There is no verified Android APK.
 
@@ -71,7 +71,7 @@ npm run verify:android-transport
 npm run verify:browser-push
 ```
 
-The Google disconnection baseline `dc1b9f5` passed [GitHub Actions run 52621571748](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52621571748) with 289 API tests (one optional Redis case skipped), 104 web tests, the Chromium browser lanes and Kotlin transport. The Redis case was separately verified locally. See [FINAL_VERIFICATION.md](FINAL_VERIFICATION.md) for evidence and limits, [performance report](docs/PERFORMANCE_REPORT.md) for 20/50/100-client loopback results, and [the Android transport guide](apps/android/README.md) for SDK-free checks. These are not production or physical-device guarantees.
+The password recovery baseline `50052c3` passed [GitHub Actions run 52625231894](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52625231894) with 300 API tests (one optional Redis case skipped), 108 web tests, 40 Chromium journeys and Kotlin transport. The Redis case was separately verified locally. See [FINAL_VERIFICATION.md](FINAL_VERIFICATION.md) for evidence and limits, [performance report](docs/PERFORMANCE_REPORT.md) for 20/50/100-client loopback results, and [the Android transport guide](apps/android/README.md) for SDK-free checks. These are not production or physical-device guarantees.
 
 ## Deployment and release
 

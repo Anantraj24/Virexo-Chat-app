@@ -21,7 +21,6 @@ const messageInclude = {
       username: true,
       displayName: true,
       avatarUrl: true,
-      status: true,
       role: true
     }
   },

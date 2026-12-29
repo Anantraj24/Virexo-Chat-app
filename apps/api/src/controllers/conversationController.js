@@ -7,6 +7,7 @@ import { env } from '../config/env.js';
 import { presenceManager } from '../socket/presenceManager.js';
 import { visibleReceiptCursor } from '../services/receiptVisibility.js';
 import { readDistributedPresence } from '../socket/distributedPresence.js';
+import { presencePrivacy } from '../services/publicProfile.js';
 
 // Helper: Generate a unique string for a direct conversation between two users
 function generateDirectKey(userId1, userId2) {
@@ -232,17 +233,20 @@ export async function getDirectPresence(req, res, next) {
     });
     if (!conversation) throw new NotFoundError('Direct conversation not found', 'CONVERSATION_NOT_FOUND');
     const peer = conversation.members[0]?.user;
-    let privacy = peer?.privacySettings;
-    if (typeof privacy === 'string') {
-      try { privacy = JSON.parse(privacy); } catch { privacy = null; }
-    }
+    const privacy = presencePrivacy(peer?.privacySettings);
 
-    const status = privacy?.showOnlineStatus === true
-      ? env.SOCKET_REDIS_URL
-        ? await readDistributedPresence(peer.id)
+    const showOnline = privacy?.showOnlineStatus === true;
+    const showLastSeen = privacy?.showLastSeen === true;
+    const distributed = env.SOCKET_REDIS_URL && (showOnline || showLastSeen)
+      ? await readDistributedPresence(peer.id)
+      : null;
+    const status = showOnline
+      ? env.SOCKET_REDIS_URL ? distributed?.status ?? null
         : presenceManager.getConnectionCount(peer.id) > 0 ? 'online' : 'offline'
       : null;
-    const lastSeen = !env.SOCKET_REDIS_URL && privacy?.showLastSeen === true ? peer.lastSeen : null;
+    const lastSeen = showLastSeen
+      ? env.SOCKET_REDIS_URL ? distributed?.lastSeen ?? null : peer.lastSeen
+      : null;
     res.setHeader('Cache-Control', 'private, no-store');
     res.status(200).json(createApiResponse(true, { status, lastSeen }));
   } catch (error) {

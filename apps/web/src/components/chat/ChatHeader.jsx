@@ -1,7 +1,8 @@
 import { BarChart3, Bookmark, Flag, PanelRight, Phone, Settings, Video } from 'lucide-react';
 import { Avatar } from '../ui/Avatar';
+import { formatLastSeen } from '../../lib/formatters.js';
 
-export function ChatHeader({ conversation, recipient, formatLastSeen, onReportUser, onReportConversation, onToggleDetails, detailsOpen, onGroupSettings, onOpenSaved, onStartCall, callDisabled, onOpenPolls }) {
+export function ChatHeader({ conversation, recipient, onReportUser, onReportConversation, onToggleDetails, detailsOpen, onGroupSettings, onOpenSaved, onStartCall, callDisabled, onOpenPolls }) {
   const direct = conversation?.type === 'direct';
   const title = direct ? recipient?.displayName || recipient?.username || 'Direct message' : conversation?.name || 'Conversation';
   const count = conversation?.members?.length;

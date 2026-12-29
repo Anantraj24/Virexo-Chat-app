@@ -1,5 +1,7 @@
 # Changelog
 
+- Add privacy-aware distributed last-seen snapshots and distinguish recent timestamps from actual online presence. Eliminate raw stale presence from nested chat/search/notification payloads.
+
 - Harden account recovery with canonical reset URLs, private email delivery, per-account cooldown, one-time token checks and honest retry feedback.
 
 - Show linked Google account status in Privacy & Security and support password-confirmed disconnection without disabling password login or existing device sessions.

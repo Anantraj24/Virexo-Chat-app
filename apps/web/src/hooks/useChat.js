@@ -918,20 +918,6 @@ export function useChat(conversationId, jumpToMessageId = null, { online = true 
     );
   }, [conversation, currentUser]);
 
-  const formatLastSeen = useCallback((lastSeen) => {
-    if (!lastSeen) return 'Offline';
-    const now = new Date();
-    const lastSeenDate = new Date(lastSeen);
-    const diffMs = now - lastSeenDate;
-    const diffMins = Math.floor(diffMs / 60000);
-
-    if (diffMins < 1) return 'Online';
-    if (diffMins < 60) return `Last seen ${diffMins}m ago`;
-    const diffHours = Math.floor(diffMins / 60);
-    if (diffHours < 24) return `Last seen ${diffHours}h ago`;
-    return `Last seen ${lastSeenDate.toLocaleDateString()}`;
-  }, []);
-
   const getMessageReactions = useCallback((message) => {
     if (!message?.reactions || !Array.isArray(message.reactions)) return [];
     const reactionMap = {};
@@ -986,7 +972,6 @@ export function useChat(conversationId, jumpToMessageId = null, { online = true 
     getRecipient,
     formatDateSeparator,
     formatTime,
-    formatLastSeen,
     setInputText,
     replyingTo,
     setReplyingTo,

@@ -2,34 +2,7 @@ import prisma from '../config/prisma.js';
 import { BadRequestError, NotFoundError } from '../utils/errors.js';
 import { createApiResponse } from '@virexo/shared';
 
-// Helper function to sanitize a public user object according to privacy settings
-function formatPublicProfile(user) {
-  // Prisma returns plain JS objects, not mongoose documents, so no need to call .toJSON()
-  const obj = { ...user };
-
-  // Strip sensitive fields
-  delete obj.passwordHash;
-  delete obj.emailVerificationToken;
-  delete obj.emailVerificationExpires;
-  delete obj.lastVerificationSentAt;
-  delete obj.passwordResetToken;
-  delete obj.passwordResetExpires;
-  delete obj.email;
-  delete obj.privacySettings;
-  delete obj.notificationSettings;
-
-  // Apply privacy settings (Assuming privacySettings is parsed as a JSON object)
-  const privacySettings = typeof user.privacySettings === 'string' ? JSON.parse(user.privacySettings) : user.privacySettings;
-  
-  if (privacySettings && !privacySettings.showOnlineStatus) {
-    obj.status = 'offline';
-  }
-  if (privacySettings && !privacySettings.showLastSeen) {
-    delete obj.lastSeen;
-  }
-
-  return obj;
-}
+import { formatPublicProfile, publicProfileSelect } from '../services/publicProfile.js';
 
 // GET /api/v1/users/profile — Get Current User Profile
 export async function getProfile(req, res, next) {
@@ -205,7 +178,8 @@ export async function searchUsers(req, res, next) {
           { displayName: { contains: q, mode: 'insensitive' } }
         ]
       },
-      take: 20
+      take: 20,
+      select: publicProfileSelect
     });
 
     const sanitizedUsers = users.map((u) => formatPublicProfile(u));
@@ -226,10 +200,10 @@ export async function getUserById(req, res, next) {
 
     // Check if it looks like a cuid/uuid, else search by username
     // For simplicity, we just try to find by ID first, then fallback to username
-    user = await prisma.user.findUnique({ where: { id } });
+    user = await prisma.user.findUnique({ where: { id }, select: publicProfileSelect });
     
     if (!user) {
-      user = await prisma.user.findUnique({ where: { username: id.toLowerCase() } });
+      user = await prisma.user.findUnique({ where: { username: id.toLowerCase() }, select: publicProfileSelect });
     }
 
     if (!user) {

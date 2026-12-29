@@ -21,7 +21,7 @@ export const getNotifications = async (req, res, next) => {
       take: maxLimit,
       include: {
         actor: {
-          select: { id: true, username: true, displayName: true, avatarUrl: true, status: true, lastSeen: true }
+          select: { id: true, username: true, displayName: true, avatarUrl: true }
         }
       }
     });
@@ -165,7 +165,7 @@ export const triggerNotification = async ({
       },
       include: {
         actor: {
-          select: { id: true, username: true, displayName: true, avatarUrl: true, status: true, lastSeen: true }
+          select: { id: true, username: true, displayName: true, avatarUrl: true }
         }
       }
     });

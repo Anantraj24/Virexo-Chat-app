@@ -31,26 +31,27 @@ export function ChatLayout() {
   const chat = useChat(id, jumpTo, { online: online !== false });
   const [presence, setPresence] = useState(null);
   const direct = chat.conversation?.id === id && chat.conversation?.type === 'direct';
+  const accountId = chat.currentUser?.id;
 
   useEffect(() => {
-    if (!id || !direct || online === false) return;
+    setPresence(null);
+    if (!id || !direct || !accountId || online === false) return;
     const abort = new AbortController();
     let timer;
     async function refresh() {
       try {
         const response = await getDirectPresenceRequest(id, abort.signal);
-        if (!abort.signal.aborted) setPresence({ id, ...response.data });
+        if (!abort.signal.aborted) setPresence({ ...response.data, id, accountId });
       } catch {
-        if (!abort.signal.aborted) setPresence({ id, status: null, lastSeen: null });
+        if (!abort.signal.aborted) setPresence({ id, accountId, status: null, lastSeen: null });
       } finally {
         if (!abort.signal.aborted) timer = setTimeout(refresh, 15000);
       }
     }
     void refresh();
     return () => { abort.abort(); clearTimeout(timer); };
-  }, [id, direct, online]);
+  }, [id, direct, online, accountId]);
 
-  const accountId = chat.currentUser?.id;
   const savedEnabled = Boolean(accountId) && online !== false && import.meta.env.VITE_SAVED_MESSAGES_ENABLED === 'true';
   async function saveMessage(messageId) {
     setSaveNotice(null);
@@ -62,7 +63,7 @@ export function ChatLayout() {
     }
   }
   const peer = chat.getRecipient();
-  const snapshot = direct && presence?.id === id && online !== false ? presence : null;
+  const snapshot = direct && presence?.id === id && presence?.accountId === accountId && online !== false ? presence : null;
   const memberRole = chat.conversation?.members?.find((member) =>
     (member.user?.id ?? member.userId?.id ?? member.userId) === chat.currentUser?.id)?.role;
   const restricted = chat.conversation?.announcementOnly === true && !canPostInConversation(chat.conversation, memberRole);
@@ -81,7 +82,6 @@ export function ChatLayout() {
         <ChatHeader
           conversation={chat.conversation}
           recipient={recipient}
-          formatLastSeen={chat.formatLastSeen}
           onReportUser={() => setReportTarget({ type: 'user', id: chat.getRecipient()?.id, name: chat.getRecipient()?.username })}
           onReportConversation={() => setReportTarget({ type: 'conversation', id: chat.conversation?.id, name: chat.conversation?.name })}
           onToggleDetails={() => setDetailsOpen((prev) => !prev)}

@@ -71,6 +71,16 @@ node --import ./e2e/fixtures/googleTestProvider.mjs --input-type=module -e 'impo
 
 In another terminal, run `VIREXO_GOOGLE_BROWSER_FIXTURE=true npx --no-install playwright test --config=playwright.reconnect.config.js -g "links and signs in through the web UI"`. The browser substitutes the Google SDK script; the API fixture refuses non-test execution or a database outside the disposable loopback target. The journey also verifies password-confirmed disconnection, a still-active existing session, rejection of subsequent Google login and successful password sign-in. This verifies app behavior, not real Google consent or credentials.
 
+### Scoped presence and distributed last-seen
+
+For the optional local Redis lane, use a trusted installed `redis-server` binary and a migrated disposable PostgreSQL database:
+
+```sh
+NODE_ENV=test VIREXO_REDIS_TEST_BIN="$(command -v redis-server)" npm test -w apps/api -- src/__tests__/redisFanout.test.js src/__tests__/rateLimitRedis.test.js
+```
+
+The harness starts isolated Redis and two loopback API instances. It checks last-device disappearance, privacy switches independently, a deliberately accelerated Redis lease expiry and late cleanup, Redis outage/restart, membership/session revocation and fan-out. The accelerated expiry is a test of real Redis expiry behavior, not a claim to have killed a production process. The default browser lane includes `presence.spec.js`, which exercises the actual 15-second single-instance snapshot refresh and privacy display in a pair of Chromium sessions. Public search/profile/history/notification redaction is covered by `presencePrivacy.test.js`.
+
 ### Password recovery
 
 Run `NODE_ENV=test npm test -w apps/api -- src/__tests__/passwordRecovery.test.js src/__tests__/emailService.test.js src/__tests__/email.test.js` against the migrated disposable database. The tests capture the generated token using an isolated mailbox, test the real Brevo adapter against mocked fetch and verify multi-session revocation. The existing `npm run verify:local` also includes the mobile `password-recovery.spec.js` journey (synthetic seeded token; no mail sent). Console delivery is deliberately not a real mailbox and does not log raw tokens. Configure the verified staging sender and first HTTPS client origin before any live provider test.

@@ -2,24 +2,7 @@ import prisma from '../config/prisma.js';
 import { createApiResponse } from '@virexo/shared';
 import { BadRequestError } from '../utils/errors.js';
 
-// Helper to sanitize public user profile (same as userController)
-function formatPublicProfile(user) {
-  const obj = { ...user };
-  delete obj.passwordHash;
-  delete obj.emailVerificationToken;
-  delete obj.emailVerificationExpires;
-  delete obj.lastVerificationSentAt;
-  delete obj.passwordResetToken;
-  delete obj.passwordResetExpires;
-  delete obj.email;
-  delete obj.privacySettings;
-  delete obj.notificationSettings;
-
-  const privacySettings = typeof user.privacySettings === 'string' ? JSON.parse(user.privacySettings) : user.privacySettings || {};
-  if (privacySettings && !privacySettings.showOnlineStatus) obj.status = 'offline';
-  if (privacySettings && !privacySettings.showLastSeen) delete obj.lastSeen;
-  return obj;
-}
+import { formatPublicProfile, publicProfileSelect } from '../services/publicProfile.js';
 
 // GET /api/v1/search/messages
 export async function searchMessages(req, res, next) {
@@ -90,7 +73,7 @@ export async function searchMessages(req, res, next) {
       take: maxLimit,
       include: {
         sender: {
-          select: { id: true, username: true, displayName: true, avatarUrl: true, status: true, role: true }
+          select: { id: true, username: true, displayName: true, avatarUrl: true, role: true }
         },
         conversation: {
           select: { id: true, name: true, type: true }
@@ -125,7 +108,8 @@ export async function searchUsers(req, res, next) {
           { displayName: { contains: q, mode: 'insensitive' } }
         ]
       },
-      take: maxLimit
+      take: maxLimit,
+      select: publicProfileSelect
     });
 
     const sanitizedUsers = users.map(formatPublicProfile);
@@ -163,7 +147,7 @@ export async function searchConversations(req, res, next) {
         members: {
           include: {
             user: {
-              select: { id: true, username: true, displayName: true, avatarUrl: true, status: true, role: true }
+              select: { id: true, username: true, displayName: true, avatarUrl: true, role: true }
             }
           }
         }

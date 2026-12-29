@@ -31,7 +31,8 @@ Status meanings:
 
 - [x] **VERIFIED** — Disposable PostgreSQL migration/rollback, readiness after database restart, shutdown with an authenticated socket, local persistence, standard error response and tested scoped contracts.
 - [x] **VERIFIED** — Local Redis rate-limit readiness and opt-in two-instance delivery, presence, membership/session revocation and outage recovery. The community-ban scope was separately checked using Redis 7.4.12 (four focused tests passed).
-- [ ] **PARTIALLY IMPLEMENTED** — Complete broader success-response contract validation, distributed last-seen and explicit performance verification of connection pooling, indexing and large queries. Existing route-specific schemas and local presence are not proof of all endpoints or sustained scale.
+- [x] **VERIFIED** — Distributed direct-chat last-seen with Redis-clock leases and a bounded activity record. Final device disconnect, surviving-device visibility, expired-lease fallback, independent privacy switches and Redis outage/restart tested across two local API instances. Unknown or lost activity returns no timestamp.
+- [ ] **PARTIALLY IMPLEMENTED** — Complete broader success-response contract validation and explicit performance verification of connection pooling, indexing and large queries. Existing route-specific schemas and local presence are not proof of all endpoints or sustained scale.
 - [ ] **EXTERNALLY BLOCKED** — Production database upgrade/backup and managed Redis behavior need an approved staging target. No migration or test against production data.
 
 ## 03 — Identity

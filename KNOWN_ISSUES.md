@@ -12,3 +12,5 @@
 - An already signed-in offline tab cannot learn about remote room revocation or edits until it reconnects. The optional text-only cache has a 12-hour limit; the app discards the room after a verified denial and clears the current account cache on explicit successful sign-out. It does not shield against origin compromise or device access.
 
 - Saved messages revalidate the loaded pages while the dialog is visible. Offline or hidden dialogs cannot learn about server-side edits or deletions until the next successful refresh. A saved link never grants new permissions.
+
+- Distributed last-seen is verified locally with Redis. An abrupt disconnect can only retain the last confirmed heartbeat, not its exact time; records expire after 30 days and Redis history loss makes the timestamp unknown. It is not a durable account activity log. The visibility snapshot refreshes at 15-second intervals while a direct chat is open.

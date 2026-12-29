@@ -70,7 +70,7 @@ class PresenceManager {
           where: { id: uId },
           data: {
             status,
-            lastSeen: new Date(),
+            ...(status === 'offline' && { lastSeen: new Date(now) }),
           }
         });
       } catch {
