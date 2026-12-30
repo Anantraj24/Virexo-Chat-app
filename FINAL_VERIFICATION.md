@@ -729,3 +729,6 @@ Hosted 52722443022 passed 324 API tests (one skipped), 115 web tests including f
 
 ## Integrated web private call history
 Isolated hosted candidate 52722443022 passed full API/web tests, workspace/browser smoke and real synthetic-media Chromium call with both participants' history and unrelated-account isolation. Exact fresh source patch passed four targeted web regressions, targeted lint and production build. Integrated hosted CI pending. No production call history, physical media, or network relay claims.
+
+## Native private playback candidate
+Integrated camera Android/regular CI 52724482984 / 52724482983 passed (63,802,104-byte APK SHA-256 1aaedefb110b2ed51a997647c7db73d2507e45522f2f7718ceedfeb1aee510d1). Native private audio/video candidate passed exact base apply/reverse/file comparisons, 24/24 real Kotlin transport regressions (zero errors/fails/skips), two mailbox guards and lint. Actual Android SDK build pending; MediaDataSource, audio focus, video surface and lifecycle behavior require Android device testing.
