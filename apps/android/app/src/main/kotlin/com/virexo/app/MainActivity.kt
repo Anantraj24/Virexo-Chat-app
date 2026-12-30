@@ -572,6 +572,7 @@ private fun ConversationPane(ui: ChatUi, model: ChatViewModel) {
                             }
                             if (message.deleted || message.content.isNotBlank()) Text(if (message.deleted) "Message deleted" else message.content)
                             else if (ui.cachedHistory) Text("Content available online", style = MaterialTheme.typography.bodySmall)
+                            if (!message.deleted && message.forwardedFromId != null) Text("Forwarded", style = MaterialTheme.typography.labelSmall)
                             if (!message.deleted) message.privateAttachments.forEach { attachment ->
                                 Text("${attachment.filename} · ${(attachment.size + 1023) / 1024} KiB",
                                     style = MaterialTheme.typography.bodyMedium)
@@ -613,6 +614,9 @@ private fun ConversationPane(ui: ChatUi, model: ChatViewModel) {
                                         if (replyAllowed) DropdownMenuItem(text = { Text("Reply") }, onClick = {
                                             menuOpen = false; model.chooseReply(message.id)
                                         })
+                                        if (!message.deleted && !message.hasAnyAttachments && message.content.isNotBlank())
+                                            DropdownMenuItem(text = { Text("Forward") }, onClick = { menuOpen = false; model.openForward(message.id) })
+
                                         if (editAllowed) DropdownMenuItem(text = { Text("Edit message") }, onClick = {
                                             menuOpen = false; editing = message
                                         })
@@ -743,6 +747,7 @@ private fun ConversationPane(ui: ChatUi, model: ChatViewModel) {
             }
         }
     }
+    ui.forwardText?.let { selection -> ForwardTextDialog(selection, ui.busy, model) }
     ui.imagePreview?.let { preview ->
         AlertDialog(
             onDismissRequest = model::closeImagePreview,

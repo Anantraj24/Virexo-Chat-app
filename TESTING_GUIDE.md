@@ -203,3 +203,5 @@ Native explicit synchronized draft isolated CI 52707500411 and regular CI 527075
 Native profile/privacy isolated CI 52710953361 and regular CI 52710953369 passed. Exact integrated local Kotlin: 23 tests, zero errors/failures/skips, two mailbox guards and lint. Physical native screen rendering and privacy transitions need authorized device verification.
 
 Native call history isolated 52715222798 and regular 52715222934 passed; exact integrated local Kotlin 23/23 including scoped history, two guards and lint. Verify physical Android list, pagination, expiry/failure and account isolation on an authorized device, plus actual audio/video separately.
+
+Native text forwarding isolated Android 52739131954 and regular 52739131932 passed; fresh integrated local transport 25/25, no failures/errors/skips, two mailbox guards and lint. On an authorized Android device, verify destination selection, ambiguous retry, changed/deleted source, denied destination, and no duplicate copied text.

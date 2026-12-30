@@ -138,3 +138,5 @@
 - Security: honor mention preferences and revalidate current membership for new message/group notifications, with serialized unread duplicate prevention.
 
 - API: optional stable native forwarding key and expected source text, canonical copy and scoped conflict/authorization handling.
+
+- Native: explicitly scoped canonical text forwarding, destination selection, retry-safe copy, source conflict handling and forwarded label.

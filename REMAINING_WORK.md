@@ -173,3 +173,5 @@ Native bounded foreground voice recording integrated after isolated Android SDK 
 New message/group notification creation now applies active recipient and live membership checks, mention opt-out, duplicate serialization and a fresh pre-dispatch check. Historical notification visibility, per-conversation mute, group/mention/call provider push wakes and physical device delivery remain open.
 
 Native-compatible idempotent text forwarding API implemented and fresh local API tests passed; integrated hosted CI and native UI remain separate. Legacy web forwarding remains compatible.
+
+Native scoped text forwarding is integrated following isolated Android and regular CI success; fresh local transport 25/25. Supports explicit destination and stable retry for canonical plain text only. Physical device UI, multimedia forwarding, persisted uncertain retry across restart and integrated CI remain separate.

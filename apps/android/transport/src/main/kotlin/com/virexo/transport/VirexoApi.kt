@@ -58,6 +58,8 @@ data class ChatMessage(
     val senderName: String? = null,
     val createdAt: Instant? = null,
     val pinnedById: String? = null,
+    val forwardedFromId: String? = null,
+    val hasAnyAttachments: Boolean = false,
 )
 data class PrivateAttachment(val id: String, val filename: String, val type: String, val size: Int)
 data class PrivateDraft(
@@ -1564,9 +1566,32 @@ class VirexoApi(
                 id -> id.matches(Regex("[a-zA-Z0-9_-]{1,128}"))
             } ?: throw ApiFailure(0, "INVALID_RESPONSE")
         }
+        val forwardedFromId = this["forwardedFromId"]?.takeUnless { it == JsonNull }?.let {
+            (it as? JsonPrimitive)?.takeIf { value -> value.isString }?.content?.takeIf {
+                id -> id.matches(Regex("[a-zA-Z0-9_-]{1,128}"))
+            } ?: throw ApiFailure(0, "INVALID_RESPONSE")
+        }
         return ChatMessage(required("id"), senderId, if (deleted) "" else string("content").orEmpty(),
             deleted, replyToId, edited, status, pinned, reactions,
-            if (deleted) emptyList() else privateAttachments(), senderName, timestamp, pinner)
+            if (deleted) emptyList() else privateAttachments(), senderName, timestamp, pinner,
+            if (deleted) null else forwardedFromId, !deleted && array("attachments").isNotEmpty())
+    }
+
+    /** The server copies the exact visible source text. Retry only with the same source, destination and key. */
+    fun forwardText(accountId: String, sourceMessageId: String, targetChatId: String, expectedText: String, sendKey: String): ChatMessage {
+        require(expectedText.isNotBlank() && expectedText.length <= 2000)
+        require(sendKey.matches(Regex("[a-zA-Z0-9_-]{1,100}")))
+        val data = authenticated("POST", "/messages/${pathId(sourceMessageId)}/forward", buildJsonObject {
+            put("conversationId", pathId(targetChatId))
+            put("expectedContent", expectedText)
+            put("idempotencyKey", sendKey)
+        }, accountId)
+        val row = data["message"] as? JsonObject ?: throw ApiFailure(0, "INVALID_RESPONSE")
+        val message = row.toChatMessage()
+        if (row.required("conversationId") != targetChatId || message.senderId != accountId || message.deleted ||
+            message.forwardedFromId != sourceMessageId || message.content != expectedText || message.hasAnyAttachments)
+            throw ApiFailure(0, "FORWARD_UNCONFIRMED")
+        return message
     }
 
     private fun postText(chatId: String, text: String, sendKey: String, expectedAccountId: String?, replyToId: String? = null): String {
