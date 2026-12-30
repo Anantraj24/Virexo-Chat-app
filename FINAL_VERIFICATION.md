@@ -707,3 +707,6 @@ Fresh local disposable PostgreSQL two-suite regression 11/11 passed (directCalls
 
 ## Native private call history
 - Backend regular CI 52714065100 passed. Isolated native Android 52715222798 passed actual APK assembly, lint, 34 guarded app unit checks and instrumentation APK compilation (63,785,178 bytes SHA-256 1f1412aaf466a58b50367dec77fa9133d4dd55b881bdd75d721addab86db79f6); regular 52715222934 passed. Exact integrated local 23/23 Kotlin transport tests and two guards/lint. Participant history after synthetic SDP/ICE signaling/hangup and outsider denial verified; no physical UI, actual transmitted native media or production provider proof.
+
+## Browser notification preference
+Fresh local 10/10 targeted real disposable PostgreSQL webPushWake/pushWakeQueue tests and lint passed for explicit disabled preference, invalid/legacy preference and existing Android/direct notification isolation. Generic wake remains opt-in and provider transport stays synthetic in tests. A real browser/device/provider delivery test remains open.

@@ -119,3 +119,5 @@
 - API: authenticated participant-only paginated call history with stable cursor and deterministic elapsed-call timeout reporting.
 
 - Native: participant-only call history with bounded pages, call outcome details and revalidated conversation navigation.
+
+- Fix: respect desktop notification opt-out when queuing and dispatching private browser message wakes, preserving the registration.

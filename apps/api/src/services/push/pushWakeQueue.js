@@ -26,6 +26,16 @@ const browser = {
   decode: (device, key) => openWebSubscription(device.sealedSubscription, device.userId, device.familyId, key),
 };
 
+// Desktop notification consent is distinct from browser subscription and login consent.
+// Keep legacy omitted settings compatible, but malformed settings fail closed.
+function desktopAllowed(settings) {
+  try {
+    const value = typeof settings === 'string' ? JSON.parse(settings) : settings;
+    return value == null || (typeof value === 'object' && !Array.isArray(value)
+      && (value.desktopNotifications === undefined || value.desktopNotifications === true));
+  } catch { return false; }
+}
+
 async function enqueue(channel, db, message, now = new Date()) {
   const eligible = await db[channel.device].findMany({
     where: {
@@ -35,11 +45,12 @@ async function enqueue(channel, db, message, now = new Date()) {
         some: { conversationId: message.conversationId, lastReadAt: { lt: message.createdAt }, conversation: { type: 'direct' } },
       } },
     },
-    select: { id: true, userId: true, familyId: true },
+    select: { id: true, userId: true, familyId: true, user: { select: { notificationSettings: true } } },
     orderBy: { updatedAt: 'desc' }, take: 10,
   });
   const expiresAt = new Date(now.getTime() + maximumDelay);
   for (const device of eligible) {
+    if (channel === browser && !desktopAllowed(device.user.notificationSettings)) continue;
     if (!await isAccessSessionActive(device.userId, device.familyId)) continue;
     await db.$executeRaw`
       INSERT INTO ${channel.wakeTable} ("deviceId", "messageId", "messageAt", "retryAt", "expiresAt")
@@ -74,7 +85,7 @@ async function deliver(channel, db, claimRow, transport, key, now) {
   const current = await db[channel.wake].findFirst({
     where: { ...match, expiresAt: { gt: now } },
     include: {
-      device: { include: { user: { select: { accountStatus: true } } } },
+      device: { include: { user: { select: { accountStatus: true, notificationSettings: true } } } },
       message: { select: { isDeleted: true, createdAt: true, conversationId: true } },
     },
   });
@@ -86,7 +97,7 @@ async function deliver(channel, db, claimRow, transport, key, now) {
   });
   const eligible = !message.isDeleted && member && member.lastReadAt < message.createdAt &&
     device.updatedAt > new Date(now.getTime() - staleDeviceAge) && device.user.accountStatus === 'active' &&
-    (channel !== browser || !device.expiresAt || device.expiresAt > now) &&
+    (channel !== browser || (desktopAllowed(device.user.notificationSettings) && (!device.expiresAt || device.expiresAt > now))) &&
     await isAccessSessionActive(device.userId, device.familyId);
   if (!eligible) {
     await db[channel.wake].deleteMany({ where: match });

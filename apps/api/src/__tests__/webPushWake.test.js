@@ -77,6 +77,38 @@ it('skips an expired registration after claim and preserves the unrelated login'
   expect(await prisma.webPushWake.count()).toBe(0);
 });
 
+it('honors disabled desktop notifications before enqueue and after a pending wake', async () => {
+  const f = await fixture();
+  await prisma.user.update({ where: { id: f.member.user.id }, data: { notificationSettings: { desktopNotifications: false } } });
+  await queueDirectBrowserWake(prisma, await f.addMessage(), f.now);
+  expect(await prisma.webPushWake.count()).toBe(0);
+
+  await prisma.user.update({ where: { id: f.member.user.id }, data: { notificationSettings: { desktopNotifications: true } } });
+  await queueDirectBrowserWake(prisma, await f.addMessage(), f.now);
+  expect(await prisma.webPushWake.count()).toBe(1);
+
+  // A revoked preference must invalidate an already-persisted wake without deleting registration.
+  await prisma.user.update({ where: { id: f.member.user.id }, data: { notificationSettings: { desktopNotifications: false } } });
+  const sendWake = vi.fn();
+  expect(await drainBrowserWakes(prisma, { key: f.key, now: () => f.now, transport: { sendWake } })).toEqual({ skipped: 1 });
+  expect(sendWake).not.toHaveBeenCalled();
+  expect(await prisma.webPushWake.count()).toBe(0);
+  expect(await prisma.webPushSubscription.count()).toBe(1);
+});
+
+it('skips invalid and legacy disabled desktop preferences before enqueue', async () => {
+  const f = await fixture();
+  for (const notificationSettings of ['invalid JSON', '{"desktopNotifications":false}', false, { desktopNotifications: 'false' }]) {
+    await prisma.user.update({ where: { id: f.member.user.id }, data: { notificationSettings } });
+    await queueDirectBrowserWake(prisma, await f.addMessage(), f.now);
+    expect(await prisma.webPushWake.count()).toBe(0);
+  }
+  await prisma.user.update({ where: { id: f.member.user.id }, data: { notificationSettings: {} } });
+  await queueDirectBrowserWake(prisma, await f.addMessage(), f.now);
+  expect(await prisma.webPushWake.count()).toBe(1);
+  expect(await prisma.pushWake.count()).toBe(0);
+});
+
 it('uses the standard provider envelope with a generic encrypted payload and no outbound request', async () => {
   const subscription = sample();
   const vapid = { subject: 'mailto:push@example.test', ...webPush.generateVAPIDKeys() };
