@@ -171,3 +171,5 @@ Private report authorization and web report dialog are now implemented: membersh
 Native bounded foreground voice recording integrated after isolated Android SDK assembly and WAV app unit checks passed. Actual microphone recording, device audio playback, permission lifecycle and persistent media recovery remain unverified.
 
 New message/group notification creation now applies active recipient and live membership checks, mention opt-out, duplicate serialization and a fresh pre-dispatch check. Historical notification visibility, per-conversation mute, group/mention/call provider push wakes and physical device delivery remain open.
+
+Native-compatible idempotent text forwarding API implemented and fresh local API tests passed; integrated hosted CI and native UI remain separate. Legacy web forwarding remains compatible.

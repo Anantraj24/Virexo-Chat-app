@@ -1,6 +1,6 @@
 import prisma from '../config/prisma.js';
 import { env } from '../config/env.js';
-import { NotFoundError, ForbiddenError, BadRequestError } from '../utils/errors.js';
+import { AppError, NotFoundError, ForbiddenError, BadRequestError } from '../utils/errors.js';
 import { canPostInConversation, createApiResponse, SOCKET_EVENTS } from '@virexo/shared';
 import { receiptMembersInclude, visibleReceiptCursor } from '../services/receiptVisibility.js';
 import { advanceReceiptCursor } from '../services/receiptCursor.js';
@@ -848,13 +848,13 @@ export async function forwardMessage(req, res, next) {
   try {
     const { id } = req.params;
     const currentUserId = req.user.id || req.user.id;
-    const { conversationId } = req.body;
+    const { conversationId, idempotencyKey, expectedContent } = req.body;
 
     if (!conversationId) {
       throw new BadRequestError('Conversation ID is required', 'CONVERSATION_ID_REQUIRED');
     }
 
-    const forwardedMessage = await prisma.$transaction(async (tx) => {
+    const { message: forwardedMessage, isExisting, direct } = await prisma.$transaction(async (tx) => {
       const rooms = await tx.$queryRaw`SELECT "id", "type", "announcementOnly" FROM "Conversation" WHERE "id" = ${conversationId} FOR UPDATE`;
       if (!rooms.length) throw new NotFoundError('Target conversation not found', 'CONVERSATION_NOT_FOUND');
       const member = await tx.conversationMember.findUnique({
@@ -862,10 +862,27 @@ export async function forwardMessage(req, res, next) {
       });
       if (!member) throw new ForbiddenError('You are not a member of the target conversation', 'NOT_A_MEMBER');
 
+      if (idempotencyKey) {
+        const existing = await tx.message.findUnique({
+          where: { conversationId_senderId_idempotencyKey: { conversationId, senderId: currentUserId, idempotencyKey } },
+          include: messageInclude,
+        });
+        if (existing) {
+          if (existing.forwardedFromId !== id) {
+            throw new AppError('This forwarding key already belongs to another message.', 409, 'FORWARD_KEY_CONFLICT');
+          }
+          return { message: existing, isExisting: true, direct: rooms[0].type === 'direct' };
+        }
+      }
       if (!canPostInConversation(rooms[0], member.role)) {
         throw new ForbiddenError('Only the owner or an admin can post announcements.', 'ANNOUNCEMENT_POSTING_RESTRICTED');
       }
       const sourceMessage = await requireVisibleMessage(tx, id, currentUserId, undefined, { attachments: true });
+      // Native text-only forwarding confirms the exact visible text. Do not silently
+      // forward newly edited text or copy any attachment into another conversation.
+      if (expectedContent !== undefined && (sourceMessage.attachments.length || sourceMessage.content !== expectedContent)) {
+        throw new AppError('The source message changed or includes an attachment.', 409, 'FORWARD_SOURCE_CHANGED');
+      }
       if (sourceMessage.attachments.some(isPrivateAttachment)) {
         throw new BadRequestError('Forwarding private attachments is not supported.', 'PRIVATE_FORWARD_UNAVAILABLE');
       }
@@ -876,6 +893,7 @@ export async function forwardMessage(req, res, next) {
           senderId: currentUserId,
           content: sourceMessage.content || '',
           forwardedFromId: sourceMessage.id,
+          idempotencyKey: idempotencyKey || null,
           attachments: { create: sourceMessage.attachments.map(({ url, publicId, type, filename, size, duration, width, height }) => ({
             url, publicId, type, filename, size, duration, width, height,
           })) },
@@ -889,9 +907,16 @@ export async function forwardMessage(req, res, next) {
       });
       const [receipt] = await advanceReceiptCursor(tx, { conversationId, userId: currentUserId, date: now, read: true });
       if (!receipt) throw new ForbiddenError('You are not a member of the target conversation', 'NOT_A_MEMBER');
-      return saved;
+      return { message: saved, isExisting: false, direct: rooms[0].type === "direct" };
     });
 
+    if (isExisting) return res.status(200).json(createApiResponse(true, { message: forwardedMessage, isExisting }));
+    if (direct && env.WEB_PUSH_REGISTRATION_ENABLED && env.WEB_PUSH_WAKE_QUEUE_ENABLED) {
+      void queueDirectBrowserWake(prisma, forwardedMessage).catch(() => {});
+    }
+    if (direct && env.PUSH_DEVICE_REGISTRATION_ENABLED && env.PUSH_WAKE_QUEUE_ENABLED) {
+      void queueDirectWake(prisma, forwardedMessage).catch(() => {});
+    }
     try {
       const io = getIO();
       io.to(`conversation:${conversationId}`).emit(SOCKET_EVENTS.MESSAGE_NEW, {

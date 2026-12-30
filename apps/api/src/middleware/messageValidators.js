@@ -151,5 +151,13 @@ export const forwardMessageRules = [
     .withMessage('Target conversation ID is required')
     .isString()
     .withMessage('Target conversation ID must be a valid ID'),
+  body('idempotencyKey').optional().isString().matches(/^[a-zA-Z0-9_-]{1,100}$/),
+  body('expectedContent').optional().isString().isLength({ min: 1, max: 2000 }),
+  body().custom((_value, { req }) => {
+    if (req.body.expectedContent !== undefined && !req.body.idempotencyKey) {
+      throw new Error('A stable key is required for a text-forward attempt.');
+    }
+    return true;
+  }),
   handleValidationErrors,
 ];

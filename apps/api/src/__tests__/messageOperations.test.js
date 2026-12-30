@@ -291,6 +291,33 @@ describe('Message Operations API', () => {
       expect(res.body.data.message.conversationId.toString()).toBe(conv2.id.toString());
     });
 
+    it('replays native text forwarding once and rejects a stale source or reused key', async () => {
+      const target = await prisma.conversation.create({ data: {
+        type: 'direct', members: { create: [{ userId: user1.id }, { userId: user3.id }] },
+      } });
+      const forward = (id, key, expectedContent) => request(app)
+        .post(`/api/v1/messages/${id}/forward`).set('Authorization', `Bearer ${token1}`)
+        .send({ conversationId: target.id, idempotencyKey: key, expectedContent });
+      const results = await Promise.all([
+        forward(message.id, 'synthetic-forward-key', 'Original message'),
+        forward(message.id, 'synthetic-forward-key', 'Original message'),
+      ]);
+      expect(results.map(result => result.status).sort()).toEqual([200, 201]);
+      expect(results[0].body.data.message.id).toBe(results[1].body.data.message.id);
+      expect(await prisma.message.count({ where: { conversationId: target.id, forwardedFromId: message.id } })).toBe(1);
+      const other = await prisma.message.create({ data: {
+        conversationId: conversation.id, senderId: user1.id, content: 'Different message',
+      } });
+      const reused = await forward(other.id, 'synthetic-forward-key', 'Different message').expect(409);
+      expect(reused.body.error.code).toBe('FORWARD_KEY_CONFLICT');
+      await prisma.message.update({ where: { id: message.id }, data: { content: 'Edited text' } });
+      const stale = await forward(message.id, 'synthetic-new-key', 'Original message').expect(409);
+      expect(stale.body.error.code).toBe('FORWARD_SOURCE_CHANGED');
+      expect(await prisma.message.count({ where: { conversationId: target.id } })).toBe(1);
+      await prisma.conversationMember.deleteMany({ where: { conversationId: conversation.id, userId: user1.id } });
+      await forward(message.id, 'synthetic-denied-key', 'Edited text').expect(404);
+    });
+
     it('should fail if user not in target conversation', async () => {
       const conv2 = await prisma.conversation.create({ data: {
         type: 'direct',

@@ -748,3 +748,6 @@ Isolated Android 52732707856 passed native debug assembly (63,834,872-byte APK S
 ## New notification recipient scope
 Fresh 14/14 real disposable PostgreSQL tests and targeted lint passed on exact integrated patch, including existing notification and presence/privacy cases. New mention preference, active membership, current target and serialized duplicate behavior exercised; no actual external push provider, old-notification cleanup or per-conversation muting test.
 - Broader reaction regression on the initial unpublished notification candidate exposed a 40P01 cleanup lock race (16/17). Corrected lock strength to preserve foreign-key compatibility and awaited tracked asynchronous work before disposable test teardown. Added cross-account concurrency regression; expanded real PostgreSQL suite 31/31 passed without changing assertions. Corrected source supersedes the unshipped first candidate.
+
+## Native-compatible forwarding API
+Fresh exact source on corrected notification base passed 17/17 real disposable PostgreSQL messageOperations/messageReferences tests and targeted lint. Stable retry, source edit mismatch, key conflict, recipient membership checks and canonical text forwarding checked; earlier fixture cleanup deadlock diagnosed/fixed without weakening assertions. No production forwarding or native UI runtime tested.

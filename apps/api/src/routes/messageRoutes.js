@@ -56,6 +56,6 @@ router.delete('/:id/pin', unpinMessageRules, unpinMessage);
 router.post('/:id/reactions', addReactionRules, addReaction);
 router.delete('/:id/reactions', removeReactionRules, removeReaction);
 
-router.post('/:id/forward', forwardMessageRules, forwardMessage);
+router.post('/:id/forward', messageWriteLimiter, forwardMessageRules, forwardMessage);
 
 export default router;
