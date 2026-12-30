@@ -1,0 +1,208 @@
+diff --git a/apps/android/app/src/androidTest/kotlin/com/virexo/app/PendingMediaReceiptsTest.kt b/apps/android/app/src/androidTest/kotlin/com/virexo/app/PendingMediaReceiptsTest.kt
+index fc9c72b7d46533f7801915a234625c7dc025f480..8a751991069a244d97536ec9f3af93cd3675a94f 100644
+--- a/apps/android/app/src/androidTest/kotlin/com/virexo/app/PendingMediaReceiptsTest.kt
++++ b/apps/android/app/src/androidTest/kotlin/com/virexo/app/PendingMediaReceiptsTest.kt
+@@ -29 +29,5 @@ class PendingMediaReceiptsTest {
+-            store.save(attempt, store.generation(account))
++            val unsent = attempt.copy(attempt = null)
++            store.save(unsent, store.generation(account))
++            val selected = PendingMediaReceipts(context)
++            assertEquals(unsent, selected.read(account, room))
++            selected.save(attempt, selected.generation(account))
+diff --git a/apps/android/app/src/main/kotlin/com/virexo/app/ChatViewModel.kt b/apps/android/app/src/main/kotlin/com/virexo/app/ChatViewModel.kt
+index 8665124632d83c7d1beaff08d334c5ef50ed57c3..253b0d0ea975a944bb7fb6e28d30d3cc399bea5a 100644
+--- a/apps/android/app/src/main/kotlin/com/virexo/app/ChatViewModel.kt
++++ b/apps/android/app/src/main/kotlin/com/virexo/app/ChatViewModel.kt
+@@ -44,0 +45 @@ import com.virexo.transport.OwnReport
++import com.virexo.transport.PrivateDraft
+@@ -2273,0 +2275 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
++        val generation = mediaReceipts.generation(draft.accountId)
+@@ -2281,2 +2283,2 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
+-                    discardVoice()
+-                    state = state.copy(mediaDraft = MediaDraftState(uploaded), notice = "Voice attachment ready. Send when you are ready.")
++                    val saved = retainUploadedDraft(client, uploaded, generation, control)
++                    if (saved) discardVoice()
+@@ -2337,0 +2340,39 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
++    // An uploaded ticket is recoverable before the user chooses Send. No attachment
++    // bytes are persisted; the exact server ticket is encrypted and saved first.
++    private suspend fun retainUploadedDraft(client: VirexoApi, draft: PrivateDraft, generation: Long,
++        control: MediaUploadControl): Boolean {
++        val selected = MediaDraftState(draft)
++        fun current() = selected.matches(state.identity?.id, state.room?.id) && state.room?.canPost == true &&
++            mediaReceipts.generation(draft.accountId) == generation
++        if (!current() || control.cancelled) {
++            withContext(Dispatchers.IO) { runCatching { client.discardPrivateDraft(draft) } }
++            return false
++        }
++        try {
++            withContext(Dispatchers.IO) { mediaReceipts.save(selected, generation) }
++        } catch (cancelled: CancellationException) {
++            throw cancelled
++        } catch (_: Exception) {
++            withContext(Dispatchers.IO) { runCatching { client.discardPrivateDraft(draft) } }
++            if (current()) state = state.copy(mediaRetryUnavailable = true,
++                notice = "Could not safely retain the uploaded attachment. Refresh before choosing another file.")
++            return false
++        }
++        if (control.cancelled) {
++            val removed = if (mediaReceipts.generation(draft.accountId) == generation) withContext(Dispatchers.IO) {
++                val cleared = runCatching { mediaReceipts.remove(draft.accountId, draft.conversationId) }.isSuccess
++                runCatching { client.discardPrivateDraft(draft) }
++                cleared
++            } else true
++            if (current()) state = state.copy(mediaRetryUnavailable = !removed, notice =
++                if (removed) "Upload cancelled. No attachment was sent."
++                else "Upload cancelled without sending; local retry cleanup was not confirmed. Forget the saved retry.")
++            return false
++        }
++        // Keep the encrypted ticket on a normal activity background or navigation.
++        // Authoritative account or room revocation clears it via the existing store.
++        if (current()) state = state.copy(mediaDraft = selected,
++            notice = "Attachment ready. Its encrypted upload ticket is saved until you send or remove it.")
++        return true
++    }
++
+@@ -2344,0 +2386 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
++        val generation = mediaReceipts.generation(account)
+@@ -2386 +2428,2 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
+-                        client.uploadPrivateDraft(account, roomId, filename, mime, bytes, control)
++                        try { client.uploadPrivateDraft(account, roomId, filename, mime, bytes, control) }
++                        finally { bytes.fill(0) }
+@@ -2397 +2440 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
+-                    state = state.copy(mediaDraft = MediaDraftState(draft), notice = "Attachment ready. Send when you are ready.")
++                    retainUploadedDraft(client, draft, generation, control)
+@@ -2437,2 +2480,6 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
+-            withContext(Dispatchers.IO) { client.discardPrivateDraft(selected.draft) }
+-            if (state.mediaDraft == selected) state = state.copy(mediaDraft = null)
++            withContext(Dispatchers.IO) {
++                try { client.discardPrivateDraft(selected.draft) }
++                catch (failure: ApiFailure) { if (failure.status !in setOf(404, 410)) throw failure }
++                mediaReceipts.remove(selected.draft.accountId, selected.draft.conversationId)
++            }
++            if (state.mediaDraft == selected) state = state.copy(mediaDraft = null, mediaRetryUnavailable = false)
+@@ -2456,0 +2504,4 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
++        if (selected.attempt == null && !selected.draft.expiresAt.isAfter(java.time.Instant.now())) {
++            state = state.copy(notice = "This unsent upload expired. Remove it and choose the file again.")
++            return
++        }
+@@ -2463 +2513,0 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
+-            state = state.copy(mediaDraft = prepared)
+@@ -2469 +2519,4 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
+-                state = state.copy(notice = "Could not safely save the attachment retry. No send was attempted.")
++                if (selected.matches(state.identity?.id, state.room?.id) && state.mediaDraft == selected) {
++                    state = state.copy(mediaDraft = null, mediaRetryUnavailable = true,
++                        notice = "Could not safely confirm the stored attachment retry. No send was attempted. Refresh to recover it.")
++                }
+@@ -2472 +2525 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
+-            if (!prepared.matches(state.identity?.id, state.room?.id) || state.mediaDraft != prepared || state.room?.canPost != true ||
++            if (!selected.matches(state.identity?.id, state.room?.id) || state.mediaDraft != selected || state.room?.canPost != true ||
+@@ -2473,0 +2527 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
++            state = state.copy(mediaDraft = prepared)
+@@ -2758 +2812,4 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
+-                restoredMedia != null -> "Recovered an unconfirmed attachment send. Retry with the same key or forget it."
++                restoredMedia?.attempt != null -> "Recovered an unconfirmed attachment send. Retry with the same key or forget it."
++                restoredMedia != null && !restoredMedia.draft.expiresAt.isAfter(java.time.Instant.now()) ->
++                    "Recovered an expired unsent attachment. Remove it and choose the file again."
++                restoredMedia != null -> "Recovered an uploaded attachment. Send or remove it; no message was sent."
+diff --git a/apps/android/app/src/main/kotlin/com/virexo/app/MainActivity.kt b/apps/android/app/src/main/kotlin/com/virexo/app/MainActivity.kt
+index 54b50f32bd98317c504455ee20458a67410bb928..c08c559f90108f39a53172b928fd63faba330a13 100644
+--- a/apps/android/app/src/main/kotlin/com/virexo/app/MainActivity.kt
++++ b/apps/android/app/src/main/kotlin/com/virexo/app/MainActivity.kt
+@@ -699,0 +700 @@ private fun ConversationPane(ui: ChatUi, model: ChatViewModel) {
++            val expiredUnsent = selected != null && selected.attempt == null && !selected.draft.expiresAt.isAfter(java.time.Instant.now())
+@@ -704,0 +706,3 @@ private fun ConversationPane(ui: ChatUi, model: ChatViewModel) {
++                else Text(if (expiredUnsent) "This upload expired. Remove it and select the file again."
++                    else "Encrypted upload ticket retained on this device until sent or removed.",
++                    style = MaterialTheme.typography.bodySmall)
+@@ -786 +790 @@ private fun ConversationPane(ui: ChatUi, model: ChatViewModel) {
+-                    enabled = !ui.busy && (ui.composer.isNotBlank() || selected != null) && ui.replyTarget?.deleted != true,
++                    enabled = !ui.busy && !expiredUnsent && !ui.mediaRetryUnavailable && (ui.composer.isNotBlank() || selected != null) && ui.replyTarget?.deleted != true,
+diff --git a/apps/android/app/src/main/kotlin/com/virexo/app/PendingMediaCodec.kt b/apps/android/app/src/main/kotlin/com/virexo/app/PendingMediaCodec.kt
+index 72d425a271f1533921927c953966a40105878864..c79b45f44d1bc8dadb88ac66c69c04142c6e7cb9 100644
+--- a/apps/android/app/src/main/kotlin/com/virexo/app/PendingMediaCodec.kt
++++ b/apps/android/app/src/main/kotlin/com/virexo/app/PendingMediaCodec.kt
+@@ -10 +10 @@ import java.time.Instant
+-/** Only the uploaded draft ticket and explicit send intent, never attachment bytes. */
++/** Only the uploaded draft ticket and optional explicit send intent, never attachment bytes. */
+@@ -13 +13 @@ internal object PendingMediaCodec {
+-    private const val VERSION = 1
++    private const val VERSION = 2
+@@ -20 +20 @@ internal object PendingMediaCodec {
+-        val attempt = requireNotNull(value.attempt)
++        val attempt = value.attempt
+@@ -25 +25 @@ internal object PendingMediaCodec {
+-        require(sendKey.matches(attempt.key) && attempt.caption.length <= 2000 && attempt.caption == attempt.caption.trim())
++        if (attempt != null) require(sendKey.matches(attempt.key) && attempt.caption.length <= 2000 && attempt.caption == attempt.caption.trim())
+@@ -27,0 +28,3 @@ internal object PendingMediaCodec {
++    fun mayReplace(previous: MediaDraftState, next: MediaDraftState): Boolean =
++        previous == next || previous.draft == next.draft && previous.attempt == null && next.attempt != null
++
+@@ -31 +34 @@ internal object PendingMediaCodec {
+-        val attempt = requireNotNull(value.attempt)
++        val attempt = value.attempt
+@@ -42,2 +45,5 @@ internal object PendingMediaCodec {
+-                out.writeUTF(attempt.key)
+-                out.writeUTF(attempt.caption)
++                out.writeBoolean(attempt != null)
++                if (attempt != null) {
++                    out.writeUTF(attempt.key)
++                    out.writeUTF(attempt.caption)
++                }
+@@ -52 +58,2 @@ internal object PendingMediaCodec {
+-            require(input.readInt() == VERSION)
++            val version = input.readInt()
++            require(version == 1 || version == VERSION)
+@@ -55 +62,2 @@ internal object PendingMediaCodec {
+-            val value = MediaDraftState(draft, MediaDraftState.SendAttempt(input.readUTF(), input.readUTF()))
++            val attempted = version == 1 || input.readUnsignedByte().let { flag -> require(flag in 0..1); flag == 1 }
++            val value = MediaDraftState(draft, if (attempted) MediaDraftState.SendAttempt(input.readUTF(), input.readUTF()) else null)
+diff --git a/apps/android/app/src/main/kotlin/com/virexo/app/PendingMediaReceipts.kt b/apps/android/app/src/main/kotlin/com/virexo/app/PendingMediaReceipts.kt
+index 0841efb02c9b91d03852487f49f537fff0105847..e4149c2cb09efbedab56baaba8ca5acef7df4e3f 100644
+--- a/apps/android/app/src/main/kotlin/com/virexo/app/PendingMediaReceipts.kt
++++ b/apps/android/app/src/main/kotlin/com/virexo/app/PendingMediaReceipts.kt
+@@ -90 +90,4 @@ internal class PendingMediaReceipts(context: Context) {
+-        } else check(read(account, room) == value) { "A different retry is already stored for this chat." }
++        } else {
++            val previous = checkNotNull(read(account, room))
++            check(PendingMediaCodec.mayReplace(previous, value)) { "A different retry is already stored for this chat." }
++        }
+diff --git a/apps/android/app/src/test/kotlin/com/virexo/app/PendingMediaCodecTest.kt b/apps/android/app/src/test/kotlin/com/virexo/app/PendingMediaCodecTest.kt
+index 7e2f79c455237a3a071fd9cba8bab83b09e1a806..503d8fd0bae8338d0f192b1fa27a7a35471f9f31 100644
+--- a/apps/android/app/src/test/kotlin/com/virexo/app/PendingMediaCodecTest.kt
++++ b/apps/android/app/src/test/kotlin/com/virexo/app/PendingMediaCodecTest.kt
+@@ -21 +21,30 @@ class PendingMediaCodecTest {
+-    @Test fun rejectsWrongScopeMalformedVersionTrailingBytesAndUnpreparedDraft() {
++    @Test fun retainsAnUnsentTicketAndAllowsOnlyItsFirstSendAttemptTransition() {
++        val selected = MediaDraftState(draft)
++        val restored = PendingMediaCodec.decode(PendingMediaCodec.encode(selected), draft.accountId, draft.conversationId)
++        assertEquals(selected, restored)
++        assertNull(restored.attempt)
++        val attempted = restored.prepare("caption")
++        assertTrue(PendingMediaCodec.mayReplace(restored, attempted))
++        assertTrue(PendingMediaCodec.mayReplace(attempted, attempted))
++        assertFalse(PendingMediaCodec.mayReplace(attempted, restored))
++        assertFalse(PendingMediaCodec.mayReplace(attempted, restored.prepare("other")))
++        assertFalse(PendingMediaCodec.mayReplace(restored, restored.copy(draft = draft.copy(id = "new_ticket"))))
++    }
++
++    @Test fun readsTheOriginalVersionOneAttemptReceipt() {
++        val legacy = java.io.ByteArrayOutputStream().let { buffer ->
++            java.io.DataOutputStream(buffer).use { out ->
++                out.writeInt(1)
++                for (field in listOf(draft.accountId, draft.conversationId, draft.id, draft.filename, draft.type)) out.writeUTF(field)
++                out.writeInt(draft.size)
++                out.writeUTF(draft.expiresAt.toString())
++                out.writeUTF("legacy_key")
++                out.writeUTF("legacy caption")
++            }
++            buffer.toByteArray()
++        }
++        assertEquals(MediaDraftState(draft, MediaDraftState.SendAttempt("legacy_key", "legacy caption")),
++            PendingMediaCodec.decode(legacy, draft.accountId, draft.conversationId))
++    }
++
++    @Test fun rejectsWrongScopeMalformedVersionTrailingBytesAndUnsafeDraft() {
+@@ -32,2 +61 @@ class PendingMediaCodecTest {
+-        rejects { PendingMediaCodec.decode(encoded.copyOf().also { it[3] = 2 }, draft.accountId, draft.conversationId) }
+-        rejects { PendingMediaCodec.encode(MediaDraftState(draft)) }
++        rejects { PendingMediaCodec.decode(encoded.copyOf().also { it[3] = 3 }, draft.accountId, draft.conversationId) }

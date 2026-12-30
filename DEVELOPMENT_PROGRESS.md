@@ -634,3 +634,7 @@ Original `main`: `b0718d00850e33c9412ad7450c45e77bd5fa13d5`. This is an incremen
 ### Native group push preference integration
 - Account-scoped, explicit group/mention notification choices and confirmation on Native Push settings, independent of provider enrollment. Exact four reviewed native source files passed actual synthetic PostgreSQL/Kotlin transport 32/32 (17 XML suites, no failures/errors/skips), mailbox guards and lint, and the isolated Android SDK gate passed.
 - Native display/interaction on real devices and actual group/mention delivery with a provider remain unverified.
+
+### Durable unsent attachment ticket — isolated Android candidate
+- Extend the encrypted account/room media receipt store to retain a valid uploaded ticket before a send is attempted. First explicit send transitions to a durable attempted key/caption, never automatically sends, and rejects expired unsent tickets. Backward-compatible prior receipt decoding.
+- Fresh synthetic local transport/codec fixture passed 36/36 tests (18 XML reports, zero failure/error/skip), targeted lint and mailbox guards. Exact stage candidate requires isolated Android compilation/CI before source integration.

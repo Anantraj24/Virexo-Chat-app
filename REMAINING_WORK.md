@@ -213,3 +213,5 @@ Group/mention push settings implemented locally for API/web, 50 PostgreSQL check
 Native group/mention push choice staged for isolated SDK verification; physical-device screens and actual provider delivery remain open.
 
 Native group push choice isolated SDK and local transport verification passed; integrated gates and physical/provider delivery verification remain. Unsent uploaded media retention follows.
+
+Unsent uploaded-ticket retention is prepared; isolated native SDK and real device restart/Keystore behavior verification remain. Encrypted raw file recovery follows.
