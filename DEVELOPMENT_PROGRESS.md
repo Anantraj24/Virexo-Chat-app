@@ -621,3 +621,7 @@ Original `main`: `b0718d00850e33c9412ad7450c45e77bd5fa13d5`. This is an incremen
 
 ### Durable attempted media send recovery — integrated
 - Exact reviewed six app files integrated after successful isolated Android and regular web/API CI. Persist only encrypted attempted send metadata scoped to the authenticated account and conversation, preserving its exact client idempotency key. No automatic upload or send. Revocations clear recovery data; unsafe stale room/account results are ignored.
+
+### Opt-in group and mention push preferences
+- Add account-wide explicit none/mentions/all setting, default none. Group and mention wakes revalidate active member/session, joined-at, read state, visibility, mute, deletion/edit and current preference before enqueue and dispatch. Generic provider payloads contain no message text. Group delivery is bounded per message; direct block behavior remains independent.
+- Web settings expose the choice and explain consent; targeted actual-main synthetic PostgreSQL 50/50 across nine suites, changed-file lint and local installed Vite production build passed. Added real-browser regression for the hosted gate. Actual FCM/Web Push delivery remains externally unverified.

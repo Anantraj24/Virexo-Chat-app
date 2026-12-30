@@ -164,3 +164,5 @@
 - Native: private blocked contacts list and explicit, server-authoritative direct contact block/unblock controls.
 
 - Native: encrypted durable recovery of ambiguous attachment sends, exact idempotency keys and captions, explicit reconciliation.
+
+- Notifications: explicit opt-in group/mention wake preferences with account-scoped web controls, privacy rechecks and bounded delivery.

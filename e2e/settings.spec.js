@@ -66,3 +66,33 @@ test('enforces new-chat privacy from real mobile settings and lets the sender re
     await Promise.all([receiver.close(), sender.close()]);
   }
 });
+
+test('group push requires an explicit saved preference and persists across settings refresh', async ({ page }) => {
+  const username = `group_push_${randomUUID().slice(0, 8)}`;
+  const seeded = await page.request.post('http://127.0.0.1:5000/api/v1/auth/signup', {
+    data: { username, email: `${username}@example.test`, password: 'SyntheticPassword123!' },
+  });
+  expect(seeded.status()).toBe(201);
+  const open = async () => {
+    await page.goto('/settings');
+    await page.getByRole('button', { name: 'Notifications', exact: true }).click();
+  };
+  await open();
+  const mode = page.getByRole('combobox', { name: 'Group and channel push alerts' });
+  await expect(mode).toHaveValue('none');
+  const save = async value => {
+    await mode.selectOption(value);
+    const saved = page.waitForResponse(response =>
+      response.url().endsWith('/api/v1/users/notifications') && response.request().method() === 'PATCH');
+    await page.getByRole('button', { name: 'Save Notification Preferences' }).click();
+    const response = await saved;
+    expect(response.status()).toBe(200);
+    expect((await response.json()).data.notificationSettings.groupPushMode).toBe(value);
+  };
+  await save('mentions');
+  await open();
+  await expect(mode).toHaveValue('mentions');
+  await save('none');
+  await open();
+  await expect(mode).toHaveValue('none');
+});

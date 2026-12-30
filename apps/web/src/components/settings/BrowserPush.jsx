@@ -49,7 +49,7 @@ export function BrowserPush({ accountId }) {
   return (
     <section className="rounded-xl border border-zinc-800 p-4 space-y-3" aria-labelledby="browser-push-heading">
       <h2 id="browser-push-heading" className="text-sm font-semibold">Background notifications</h2>
-      <p className="text-sm text-zinc-400">Get a generic alert about new direct messages on this browser. Alerts don’t include message text.</p>
+      <p className="text-sm text-zinc-400">Get generic alerts about new direct messages on this browser. Group and channel alerts require a separate opt-in. Alerts don’t include message text.</p>
       {!supported && !registration?.enabled && <p className="text-sm">Your browser does not allow background notifications.</p>}
       {registration && (supported || registration.enabled) && (
         <Button type="button" variant="outline" onClick={update} isLoading={saving}>

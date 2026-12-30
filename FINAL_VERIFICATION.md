@@ -817,3 +817,6 @@ Main 53c12e548471f166993c86e775ad1e9aa3b71efd passed both [web/API run 527752712
 
 ## Native attempted media recovery
 [Isolated Android run 52778386181](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52778386181) and [regular run 52778386145](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52778386145) succeeded. Debug APK 63,949,560 bytes, SHA-256 37184f15b0926d7ac515d4b5ae8ced8351afdf28777f5f45d23a95b690866df9; 44 guarded app tests, lint, instrumentation APK compilation. Exact fresh synthetic PostgreSQL transport/codec run passed 33/33 (17 XML suites, zero failures/errors/skips), mailbox guards and lint. Integrated CI pending. Physical Keystore/restart checks and real provider behavior remain unverified.
+
+## Group and mention push preference
+Actual media-integrated server checkpoint passed 50/50 disposable PostgreSQL API tests across nine suites, covering explicit opt-in modes, account and membership scope, mute, read state, direct contact privacy and push provider doubles. Changed-file lint and local installed Vite production build passed. Browser regression included for CI; no real push delivery, production or physical-device claim.

@@ -125,6 +125,9 @@ export function SettingsPage() {
   const [notifyOnMention, setNotifyOnMention] = useState(
     user?.notificationSettings?.notifyOnMention ?? true
   );
+  const [groupPushMode, setGroupPushMode] = useState(
+    ['all', 'mentions'].includes(user?.notificationSettings?.groupPushMode) ? user.notificationSettings.groupPushMode : 'none'
+  );
   const [savingNotifications, setSavingNotifications] = useState(false);
 
   // Real-time username availability check (debounced)
@@ -230,6 +233,7 @@ export function SettingsPage() {
         desktopNotifications,
         soundEnabled,
         notifyOnMention,
+        groupPushMode,
       });
 
       if (user) {
@@ -663,9 +667,9 @@ export function SettingsPage() {
                 <div className="flex items-center space-x-3">
                   <AtSign className="w-4 h-4 text-purple-400" />
                   <div>
-                    <div className="text-xs font-semibold text-zinc-200">Notify Only On @Mentions</div>
+                    <div className="text-xs font-semibold text-zinc-200">In-app mention notifications</div>
                     <div className="text-[11px] text-zinc-500 mt-0.5">
-                      Suppress alerts unless you are explicitly tagged in a message.
+                      Show a notification when you are explicitly tagged in a message.
                     </div>
                   </div>
                 </div>
@@ -675,6 +679,17 @@ export function SettingsPage() {
                   onChange={(e) => setNotifyOnMention(e.target.checked)}
                   className="w-4 h-4 rounded border-zinc-700 bg-zinc-800 text-indigo-600 focus:ring-indigo-500"
                 />
+              </label>
+              <label className="block p-3.5 rounded-xl bg-zinc-950/50 border border-zinc-800 space-y-2">
+                <span className="text-xs font-semibold text-zinc-200">Group and channel push alerts</span>
+                <span className="block text-xs text-zinc-400">Optional generic alerts on registered devices. Muted chats stay quiet. Direct message alerts are unchanged. Mention-only also follows your mention preference.</span>
+                <select aria-label="Group and channel push alerts" value={groupPushMode}
+                  onChange={(e) => setGroupPushMode(e.target.value)}
+                  className="w-full min-h-11 rounded-md bg-zinc-900 text-zinc-200 px-2">
+                  <option value="none">None (default)</option>
+                  <option value="mentions">Mentions only</option>
+                  <option value="all">All new messages</option>
+                </select>
               </label>
             </div>
           </div>

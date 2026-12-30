@@ -37,30 +37,54 @@ function desktopAllowed(settings) {
   } catch { return false; }
 }
 
-async function enqueue(channel, db, message, now = new Date()) {
-  const eligible = await db[channel.device].findMany({
-    where: {
-      userId: { not: message.senderId }, updatedAt: { gt: new Date(now.getTime() - staleDeviceAge) },
-      ...(channel === browser ? { OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] } : {}),
-      user: { accountStatus: 'active', conversationMemberships: {
-        some: { conversationId: message.conversationId, lastReadAt: { lt: message.createdAt }, mute: { is: null }, conversation: { type: 'direct' } },
-      } },
-    },
-    select: { id: true, userId: true, familyId: true, user: { select: { notificationSettings: true } } },
-    orderBy: { updatedAt: 'desc' }, take: 10,
-  });
+// Group wakes require a separate explicit account-wide opt-in. Old settings
+// and malformed values fail closed; per-room mute remains authoritative.
+function groupAllowed(settings, username, message) {
+  if (!settings || typeof settings !== 'object' || Array.isArray(settings)) return false;
+  if (settings.groupPushMode === 'all') return true;
+  if (settings.groupPushMode !== 'mentions' || (settings.notifyOnMention !== undefined && settings.notifyOnMention !== true) ||
+      message.forwardedFromId || typeof message.content !== 'string') return false;
+  return [...message.content.matchAll(/@(\w+)/g)].some((match) => match[1] === username);
+}
+
+async function enqueue(channel, kind, db, message, now = new Date()) {
+  const where = {
+    userId: { not: message.senderId }, updatedAt: { gt: new Date(now.getTime() - staleDeviceAge) },
+    ...(channel === browser ? { OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] } : {}),
+    user: { accountStatus: 'active', conversationMemberships: {
+      some: { conversationId: message.conversationId, lastReadAt: { lt: message.createdAt },
+        joinedAt: { lte: message.createdAt }, mute: { is: null }, conversation: { type: kind } },
+    }, ...(kind === 'group' ? { OR: ['all', 'mentions'].map(mode => ({
+      notificationSettings: { path: ['groupPushMode'], equals: mode },
+    })) } : {}) },
+  };
   const expiresAt = new Date(now.getTime() + maximumDelay);
-  for (const device of eligible) {
-    if (channel === browser && !desktopAllowed(device.user.notificationSettings)) continue;
-    if (await hasDirectBlock(db, message.senderId, device.userId)) continue;
-    if (!await isAccessSessionActive(device.userId, device.familyId)) continue;
-    await db.$executeRaw`
-      INSERT INTO ${channel.wakeTable} ("deviceId", "messageId", "messageAt", "retryAt", "expiresAt")
-      SELECT id, ${message.id}, ${message.createdAt}, ${now}, ${expiresAt} FROM ${channel.deviceTable} WHERE id = ${device.id}
-      ON CONFLICT ("deviceId") DO UPDATE SET "messageId" = EXCLUDED."messageId", "messageAt" = EXCLUDED."messageAt",
-        "retryAt" = EXCLUDED."retryAt", "expiresAt" = EXCLUDED."expiresAt", "revision" = ${channel.wakeTable}."revision" + 1, "attempts" = 0
-      WHERE (${channel.wakeTable}."messageAt", ${channel.wakeTable}."messageId") < (EXCLUDED."messageAt", EXCLUDED."messageId")
-    `;
+  // Direct accounts have at most ten active sessions. Group fan-out is bounded
+  // to 1,000 explicitly opted-in registrations per message, read in pages.
+  let cursor;
+  for (let processed = 0; processed < (kind === 'group' ? 1000 : 10);) {
+    const size = kind === 'group' ? 50 : 10;
+    const eligible = await db[channel.device].findMany({
+      where: { ...where, ...(cursor ? { id: { gt: cursor } } : {}) },
+      select: { id: true, userId: true, familyId: true, user: { select: { notificationSettings: true, username: true } } },
+      orderBy: kind === 'group' ? { id: 'asc' } : { updatedAt: 'desc' }, take: size,
+    });
+    for (const device of eligible) {
+      if (channel === browser && !desktopAllowed(device.user.notificationSettings)) continue;
+      if (kind === 'group' && !groupAllowed(device.user.notificationSettings, device.user.username, message)) continue;
+      if (kind === 'direct' && await hasDirectBlock(db, message.senderId, device.userId)) continue;
+      if (!await isAccessSessionActive(device.userId, device.familyId)) continue;
+      await db.$executeRaw`
+        INSERT INTO ${channel.wakeTable} ("deviceId", "messageId", "messageAt", "retryAt", "expiresAt")
+        SELECT id, ${message.id}, ${message.createdAt}, ${now}, ${expiresAt} FROM ${channel.deviceTable} WHERE id = ${device.id}
+        ON CONFLICT ("deviceId") DO UPDATE SET "messageId" = EXCLUDED."messageId", "messageAt" = EXCLUDED."messageAt",
+          "retryAt" = EXCLUDED."retryAt", "expiresAt" = EXCLUDED."expiresAt", "revision" = ${channel.wakeTable}."revision" + 1, "attempts" = 0
+        WHERE (${channel.wakeTable}."messageAt", ${channel.wakeTable}."messageId") < (EXCLUDED."messageAt", EXCLUDED."messageId")
+      `;
+    }
+    processed += eligible.length;
+    if (kind === 'direct' || eligible.length < size) break;
+    cursor = eligible.at(-1).id;
   }
 }
 
@@ -87,20 +111,22 @@ async function deliver(channel, db, claimRow, transport, key, now) {
   const current = await db[channel.wake].findFirst({
     where: { ...match, expiresAt: { gt: now } },
     include: {
-      device: { include: { user: { select: { accountStatus: true, notificationSettings: true } } } },
-      message: { select: { isDeleted: true, createdAt: true, conversationId: true, senderId: true } },
+      device: { include: { user: { select: { accountStatus: true, notificationSettings: true, username: true } } } },
+      message: { select: { isDeleted: true, createdAt: true, conversationId: true, senderId: true, content: true, forwardedFromId: true, conversation: { select: { type: true } } } },
     },
   });
   if (!current) return 'superseded';
   const { device, message } = current;
   const member = await db.conversationMember.findUnique({
     where: { userId_conversationId: { userId: device.userId, conversationId: message.conversationId } },
-    select: { lastReadAt: true, mute: { select: { memberId: true } } },
+    select: { lastReadAt: true, joinedAt: true, mute: { select: { memberId: true } } },
   });
-  const eligible = !message.isDeleted && member && !member.mute && member.lastReadAt < message.createdAt &&
+  const eligible = !message.isDeleted && member && !member.mute && member.lastReadAt < message.createdAt && member.joinedAt <= message.createdAt &&
     device.updatedAt > new Date(now.getTime() - staleDeviceAge) && device.user.accountStatus === 'active' &&
     (channel !== browser || (desktopAllowed(device.user.notificationSettings) && (!device.expiresAt || device.expiresAt > now))) &&
-    !await hasDirectBlock(db, message.senderId, device.userId) &&
+    (message.conversation.type === 'direct'
+      ? !await hasDirectBlock(db, message.senderId, device.userId)
+      : message.conversation.type === 'group' && groupAllowed(device.user.notificationSettings, device.user.username, message)) &&
     await isAccessSessionActive(device.userId, device.familyId);
   if (!eligible) {
     await db[channel.wake].deleteMany({ where: match });
@@ -159,7 +185,9 @@ async function drain(channel, db, { transport, key, now = () => new Date(), limi
   return summary;
 }
 
-export const queueDirectWake = (...args) => enqueue(android, ...args);
-export const queueDirectBrowserWake = (...args) => enqueue(browser, ...args);
+export const queueDirectWake = (...args) => enqueue(android, 'direct', ...args);
+export const queueDirectBrowserWake = (...args) => enqueue(browser, 'direct', ...args);
+export const queueGroupWake = (...args) => enqueue(android, 'group', ...args);
+export const queueGroupBrowserWake = (...args) => enqueue(browser, 'group', ...args);
 export const drainPushWakes = (...args) => drain(android, ...args);
 export const drainBrowserWakes = (...args) => drain(browser, ...args);

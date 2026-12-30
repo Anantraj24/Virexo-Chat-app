@@ -61,6 +61,8 @@ export const updateNotificationRules = [
     .optional()
     .isBoolean()
     .withMessage('notifyOnMention must be a boolean'),
+  body('groupPushMode').optional().custom(value => typeof value === 'string' && ['none', 'mentions', 'all'].includes(value))
+    .withMessage('groupPushMode must be none, mentions or all'),
   handleValidationErrors,
 ];
 

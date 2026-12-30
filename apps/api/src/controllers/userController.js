@@ -1,5 +1,6 @@
 import prisma from '../config/prisma.js';
 import { BadRequestError, NotFoundError } from '../utils/errors.js';
+import { withAccountSessionLock } from '../services/refreshSessionService.js';
 import { createApiResponse } from '@virexo/shared';
 
 import { formatPublicProfile, publicProfileSelect } from '../services/publicProfile.js';
@@ -108,26 +109,23 @@ export async function updatePrivacy(req, res, next) {
 // PATCH /api/v1/users/notifications — Update Notification Settings
 export async function updateNotifications(req, res, next) {
   try {
-    const { emailNotifications, desktopNotifications, soundEnabled, notifyOnMention } = req.body;
-    const userId = req.user.id || req.user.id;
-    
-    const user = await prisma.user.findUnique({ where: { id: userId } });
-
-    if (!user) {
-      throw new NotFoundError('User profile not found', 'USER_NOT_FOUND');
-    }
-
-    const notificationSettings = typeof user.notificationSettings === 'string' ? JSON.parse(user.notificationSettings) : user.notificationSettings || {};
-
-    if (emailNotifications !== undefined) notificationSettings.emailNotifications = emailNotifications;
-    if (desktopNotifications !== undefined) notificationSettings.desktopNotifications = desktopNotifications;
-    if (soundEnabled !== undefined) notificationSettings.soundEnabled = soundEnabled;
-    if (notifyOnMention !== undefined) notificationSettings.notifyOnMention = notifyOnMention;
-
-    const updatedUser = await prisma.user.update({
-      where: { id: userId },
-      data: { notificationSettings }
+    const userId = req.user.id;
+    // Merge partial updates under the account lock. Older clients that do
+    // not send groupPushMode must not overwrite an explicit newer choice.
+    const updatedUser = await withAccountSessionLock(userId, async tx => {
+      const user = await tx.user.findUnique({ where: { id: userId }, select: { notificationSettings: true } });
+      if (!user) return null;
+      let current = user.notificationSettings;
+      if (typeof current === 'string') {
+        try { current = JSON.parse(current); } catch { current = {}; }
+      }
+      const notificationSettings = current && typeof current === 'object' && !Array.isArray(current) ? { ...current } : {};
+      for (const field of ['emailNotifications', 'desktopNotifications', 'soundEnabled', 'notifyOnMention', 'groupPushMode']) {
+        if (req.body[field] !== undefined) notificationSettings[field] = req.body[field];
+      }
+      return tx.user.update({ where: { id: userId }, data: { notificationSettings } });
     });
+    if (!updatedUser) throw new NotFoundError('User profile not found', 'USER_NOT_FOUND');
 
     res.status(200).json(
       createApiResponse(true, {
