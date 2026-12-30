@@ -751,3 +751,6 @@ Fresh 14/14 real disposable PostgreSQL tests and targeted lint passed on exact i
 
 ## Native-compatible forwarding API
 Fresh exact source on corrected notification base passed 17/17 real disposable PostgreSQL messageOperations/messageReferences tests and targeted lint. Stable retry, source edit mismatch, key conflict, recipient membership checks and canonical text forwarding checked; earlier fixture cleanup deadlock diagnosed/fixed without weakening assertions. No production forwarding or native UI runtime tested.
+
+## Native canonical text forwarding candidate
+Integrated voice Android/regular CI 52734963520 / 52734963760 passed (63,834,872-byte APK SHA-256 492b4a99e3e10aec405d6eb3869056ff3cdabca2c4bc379523f44b6951bc685b). Exact seven-file candidate passed fresh apply/reverse/cmp and 25/25 actual disposable Kotlin transport tests, zero failures/errors/skips, two guards and lint. Canonical text, stable retry ID and source-scope/changed-source denial tested; actual native SDK candidate and device GUI pending.
