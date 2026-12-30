@@ -175,3 +175,13 @@ With community flags enabled in an isolated browser/API setup, run the channel t
 The isolated npm run verify:calls gate forces the recipient’s first HTML media playback attempt to reject. It then uses the visible retry control and verifies real synthetic audio/video tracks in Chromium, followed by hang-up and local track release. This is not a test of every browser autoplay policy or cross-network calling.
 
 For current release status and exact verification scope, see [REMAINING_WORK.md](REMAINING_WORK.md).
+
+## Native Android runtime gate
+
+See [Android setup](docs/ANDROID_SETUP.md) for JDK 17, API 36 and Build Tools 35.0.0. The hosted compile/lint lane does not run instrumentation. On a suitable authorized isolated emulator or dedicated test device with the SDK already installed, from `apps/android` run:
+
+```sh
+./gradlew --no-daemon -PvirexoNative=true -Pandroid.builder.sdkDownload=false :app:connectedDebugAndroidTest
+```
+
+Use only test credentials and a disposable local API. The Room test uses a unique synthetic database and the Keystore test a unique test key and private no-backup file; they verify persistence, tamper failure and cleanup when executed. The debug app expects the emulator loopback bridge on port 5000. No actual device runtime, production account, published APK or new license acceptance has been verified here. Repeat sign-in, cold restart, expired/remote-revoked session, offline locked startup and explicit local forget in a rendered native journey before release.

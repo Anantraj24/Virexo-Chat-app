@@ -68,6 +68,7 @@ private fun VirexoScreen(model: ChatViewModel = viewModel()) {
             if (ui.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
             ui.notice?.let { Text(it, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(vertical = 10.dp)) }
             when {
+                ui.restoreLocked -> LockedSignInScreen(ui.busy, model::restoreSavedSession, model::forgetSavedSession)
                 ui.identity == null -> if (ui.emailCodeMode) {
                     EmailCodeScreen(ui, model::requestCode, model::verifyCode, model::cancelEmailCode)
                 } else LoginScreen(ui.busy, model::login, model::openEmailCode)
@@ -240,6 +241,34 @@ private fun DevicesScreen(
                 }, enabled = !ui.busy) { Text("Sign out") }
             },
             dismissButton = { TextButton(onClick = { selected = null; all = false }) { Text("Cancel") } },
+        )
+    }
+}
+
+@Composable
+private fun LockedSignInScreen(busy: Boolean, retry: () -> Unit, forget: () -> Unit) {
+    var confirmForget by remember { mutableStateOf(false) }
+    Column(
+        Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text("Saved sign-in locked", style = MaterialTheme.typography.headlineMedium)
+        Text(if (busy) "Checking your saved sign-in…" else
+            "Your account stays locked until Virexo verifies the saved session with the server.")
+        Button(onClick = retry, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+            Text("Retry saved sign-in")
+        }
+        TextButton(onClick = { confirmForget = true }, enabled = !busy) {
+            Text("Forget saved sign-in")
+        }
+    }
+    if (confirmForget) {
+        AlertDialog(
+            onDismissRequest = { confirmForget = false },
+            title = { Text("Forget this saved sign-in?") },
+            text = { Text("This removes saved credentials on this device only. Pending messages stay locked to their original account and may retry if you sign back in.") },
+            confirmButton = { TextButton(onClick = { confirmForget = false; forget() }) { Text("Forget sign-in") } },
+            dismissButton = { TextButton(onClick = { confirmForget = false }) { Text("Cancel") } },
         )
     }
 }

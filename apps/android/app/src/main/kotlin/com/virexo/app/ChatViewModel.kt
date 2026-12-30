@@ -35,17 +35,73 @@ data class ChatUi(
     val resendDeadline: Long = 0L,
     val devicesOpen: Boolean = false,
     val devices: List<LoginSession>? = null,
+    val restoreLocked: Boolean = false,
 )
+/** One process, one transport and protected vault. Activity recreation must not race refreshes. */
+private object AppSessionClient {
+    private var client: VirexoApi? = null
+    private var outbox: RoomTextOutbox? = null
+
+    @Synchronized
+    fun outbox(application: Application): RoomTextOutbox = outbox ?: RoomTextOutbox(application).also { outbox = it }
+
+    @Synchronized
+    fun get(application: Application): VirexoApi? {
+        val origin = BuildConfig.API_ORIGIN.takeIf { it.isNotBlank() } ?: return null
+        return client ?: VirexoApi(origin, allowLocalHttp = BuildConfig.DEBUG, vault = AndroidSessionVault(application))
+            .also { client = it }
+    }
+}
+
 class ChatViewModel(application: Application) : AndroidViewModel(application) {
-    private val store = RoomTextOutbox(application)
+    private val store = AppSessionClient.outbox(application)
     private var emailAttempt: EmailCodeRequest? = null
-    private val api = BuildConfig.API_ORIGIN.takeIf { it.isNotBlank() }
-        ?.let { VirexoApi(it, allowLocalHttp = BuildConfig.DEBUG) }
-    var state by mutableStateOf(ChatUi(notice = if (api == null) "This build has no API origin." else null))
+    private val api = AppSessionClient.get(application)
+    var state by mutableStateOf(ChatUi(
+        notice = if (api == null) "This build has no API origin." else null,
+        restoreLocked = api != null,
+    ))
         private set
 
+    init {
+        if (api != null) restoreSavedSession()
+    }
+
+    fun restoreSavedSession() {
+        if (!state.restoreLocked || state.identity != null) return
+        work { api ->
+            val restored = try {
+                withContext(Dispatchers.IO) { api.resumeSession() }
+            } catch (failure: ApiFailure) {
+                state = if (failure.status in setOf(401, 403) || failure.code == "INVALID_RESPONSE") {
+                    ChatUi(busy = true, notice = "Your saved session ended. Sign in again.")
+                } else {
+                    state.copy(notice = if (failure.code == "SESSION_STORAGE_FAILED")
+                        "Protected sign-in storage is unavailable. Try again or forget the saved sign-in."
+                    else "Saved sign-in is locked until the server verifies it. Try again.")
+                }
+                return@work
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                state = state.copy(notice = "Saved sign-in is locked. Check your connection and try again.")
+                return@work
+            }
+            if (restored == null) state = ChatUi(busy = true)
+            else signedIn(api, restored)
+        }
+    }
+
+    fun forgetSavedSession() {
+        if (!state.restoreLocked || state.identity != null) return
+        work { api ->
+            withContext(Dispatchers.IO) { api.forgetSession() }
+            state = ChatUi(busy = true, notice = "Saved sign-in removed from this device.")
+        }
+    }
+
     fun login(identifier: String, password: String) {
-        if (state.identity != null || state.emailCodeMode) return
+        if (state.identity != null || state.emailCodeMode || state.restoreLocked) return
         work { api ->
             val identity = withContext(Dispatchers.IO) { api.login(identifier, password) }
             signedIn(api, identity)
@@ -53,7 +109,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun openEmailCode() {
-        if (state.identity != null || state.emailCodeMode) return
+        if (state.identity != null || state.emailCodeMode || state.restoreLocked) return
         work { api ->
             val available = withContext(Dispatchers.IO) { api.authMethods().emailCode }
             state = if (available) state.copy(emailCodeMode = true)
@@ -62,7 +118,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun requestCode(email: String) {
-        if (state.identity != null || !state.emailCodeMode || state.busy) return
+        if (state.identity != null || !state.emailCodeMode || state.busy || state.restoreLocked) return
         val normalized = EmailCodeInput.normalizedEmail(email) ?: return
         if (SystemClock.elapsedRealtime() < state.resendDeadline) return
         work { api ->
@@ -78,7 +134,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun verifyCode(code: String) {
-        if (state.identity != null || !state.emailCodeMode || !EmailCodeInput.validCode(code)) return
+        if (state.identity != null || !state.emailCodeMode || state.restoreLocked || !EmailCodeInput.validCode(code)) return
         val attempt = emailAttempt ?: return
         work { api ->
             val identity = withContext(Dispatchers.IO) { api.verifyEmailCode(attempt, code) }
@@ -226,7 +282,12 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: ApiFailure) {
-                val copy = when (failure.status) {
+                val copy = when {
+                    failure.code == "SESSION_STORAGE_FAILED" -> {
+                        emailAttempt = null
+                        ChatUi(restoreLocked = true, notice = "Protected sign-in storage is unavailable. Try again or forget the saved sign-in.")
+                    }
+                    else -> when (failure.status) {
                     401 -> when {
                         state.identity != null -> {
                             emailAttempt = null
@@ -248,6 +309,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     503 -> state.copy(notice = if (state.emailCodeMode) "Email-code sign-in is unavailable. Use your password or retry later."
                         else "The service is temporarily unavailable. Try again.")
                     else -> state.copy(notice = "The server rejected the request. Try again.")
+                    }
                 }
                 state = copy
             } catch (_: Exception) {

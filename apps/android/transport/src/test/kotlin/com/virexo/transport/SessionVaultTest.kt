@@ -194,6 +194,21 @@ class SessionVaultTest {
         assertNull(f.api().restoreSession())
     }
 
+    @Test fun sameProcessActivityRecoveryRechecksActiveAccount() = Fixture().use { f ->
+        val api = f.login()
+        assertEquals("account_1", api.resumeSession()?.id)
+        assertEquals(1, f.meRequests)
+        assertEquals(0, f.refreshRequests)
+        f.profileStatus = 401
+        assertEquals("account_1", api.resumeSession()?.id)
+        assertEquals("refreshToken=new-cookie", f.vault.record?.refreshCookie)
+        assertEquals(1, f.refreshRequests)
+        f.profileAccount = "different_account"
+        assertEquals("SESSION_CHANGED", assertFailsWith<ApiFailure> { api.resumeSession() }.code)
+        assertNull(f.vault.record)
+        assertEquals("SIGN_IN_REQUIRED", assertFailsWith<ApiFailure> { api.conversations() }.code)
+    }
+
     @Test fun restoresAndRejectsRemotelyRevokedSessionAgainstDisposableRealApi() {
         val origin = System.getenv("VIREXO_ANDROID_TEST_ORIGIN")
         assumeTrue("Disposable Virexo API only", origin != null)

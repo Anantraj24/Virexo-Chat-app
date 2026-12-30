@@ -1,5 +1,7 @@
 # Changelog
 
+- Integrate Android Keystore-backed AES-GCM credential storage, locked startup, same-process recovery and retry/local forget; add native encryption and tamper instrumentation test source. Build/lint verified, device runtime pending.
+
 - Add an opt-in SDK-free trusted credential-vault contract with origin-bound, server-confirmed session recovery, durable rotation handling and revocation/forget cleanup; no plaintext disk implementation.
 
 - Integrate capability-checked native email-code login, cooldown, password fallback and linked-session list/revocation/all-device logout controls with actual server contracts and native input unit tests.

@@ -181,6 +181,23 @@ class VirexoApi(
         }
     }
 
+    /** Activity recreation in the same process revalidates the shared transport's active account. */
+    @Synchronized
+    fun resumeSession(): Identity? {
+        val current = session ?: return restoreSession()
+        try {
+            return try {
+                verifiedIdentity(current)
+            } catch (failure: ApiFailure) {
+                if (failure.status != 401 || failure.code == "SESSION_CHANGED" || current.refreshCookie == null) throw failure
+                verifiedIdentity(refresh(current))
+            }
+        } catch (failure: ApiFailure) {
+            if (failure.status in setOf(401, 403) || failure.code == "INVALID_RESPONSE") clearLocalSession()
+            throw failure
+        }
+    }
+
     /** Explicit local forgetting for locked/offline startup. It does not revoke a remote session. */
     @Synchronized
     fun forgetSession() {
