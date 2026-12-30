@@ -42,7 +42,7 @@ async function enqueue(channel, db, message, now = new Date()) {
       userId: { not: message.senderId }, updatedAt: { gt: new Date(now.getTime() - staleDeviceAge) },
       ...(channel === browser ? { OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] } : {}),
       user: { accountStatus: 'active', conversationMemberships: {
-        some: { conversationId: message.conversationId, lastReadAt: { lt: message.createdAt }, conversation: { type: 'direct' } },
+        some: { conversationId: message.conversationId, lastReadAt: { lt: message.createdAt }, mute: { is: null }, conversation: { type: 'direct' } },
       } },
     },
     select: { id: true, userId: true, familyId: true, user: { select: { notificationSettings: true } } },
@@ -93,9 +93,9 @@ async function deliver(channel, db, claimRow, transport, key, now) {
   const { device, message } = current;
   const member = await db.conversationMember.findUnique({
     where: { userId_conversationId: { userId: device.userId, conversationId: message.conversationId } },
-    select: { lastReadAt: true },
+    select: { lastReadAt: true, mute: { select: { memberId: true } } },
   });
-  const eligible = !message.isDeleted && member && member.lastReadAt < message.createdAt &&
+  const eligible = !message.isDeleted && member && !member.mute && member.lastReadAt < message.createdAt &&
     device.updatedAt > new Date(now.getTime() - staleDeviceAge) && device.user.accountStatus === 'active' &&
     (channel !== browser || (desktopAllowed(device.user.notificationSettings) && (!device.expiresAt || device.expiresAt > now))) &&
     await isAccessSessionActive(device.userId, device.familyId);

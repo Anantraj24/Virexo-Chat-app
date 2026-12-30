@@ -780,6 +780,21 @@ test('removing a group member closes the live conversation and revokes history',
     });
     expect(greeting.status()).toBe(201);
     await expect(page.getByText('Before membership ended', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Conversation details', exact: true }).click();
+    const mute = page.getByRole('switch', { name: 'Mute message notifications' });
+    await expect(mute).toHaveAttribute('aria-checked', 'false');
+    await mute.click();
+    await expect(mute).toHaveAttribute('aria-checked', 'true');
+    const preference = await peer.request.get(`${api}/conversations/${id}/notification-preference`, { headers: b.headers });
+    expect((await preference.json()).data.muted).toBe(true);
+    const ownerPreference = await owner.request.get(`${api}/conversations/${id}/notification-preference`, { headers: a.headers });
+    expect((await ownerPreference.json()).data.muted).toBe(false);
+    await page.getByRole('button', { name: 'Close details' }).click();
+    await page.getByRole('button', { name: 'Conversation details', exact: true }).click();
+    await expect(mute).toHaveAttribute('aria-checked', 'true');
+    await mute.click();
+    await expect(mute).toHaveAttribute('aria-checked', 'false');
+    await page.getByRole('button', { name: 'Close details' }).click();
     const mention = await owner.request.post(`${api}/messages`, {
       headers: a.headers, data: { conversationId: id, content: `Notice for @${b.user.username}`, idempotencyKey: randomUUID() },
     });

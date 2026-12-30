@@ -790,3 +790,6 @@ Isolated Android 52757083137 and regular 52757083007 passed; 63,900,408-byte APK
 
 ## Private upload concurrency
 Deterministic same-account/room upload-versus-message regression reproduced HTTP 500 with the prior locking; original five tests had one failure. Corrected lock strength without changing validation or request behavior; same assertions 5/5 passed, fresh actual integrated source 31/31 real disposable PostgreSQL tests across six suites and targeted lint passed. This proves the exercised local lock ordering, not live cloud-provider capacity. Hosted CI pending.
+
+## Private conversation notification mute
+Gallery integrated Android 52758702338 and regular 52758702315 both passed. The new mute migration and scoped endpoints passed 49/49 actual PostgreSQL regressions and 2/2 web checks on the exact upload-lock-fixed tree; targeted lint and production build passed. Independent previous-schema migration fixture preserved existing synthetic messages and membership; absent mute defaults off, duplicate relation and cascade tested. New real browser scenario is included for hosted CI. No production schema change, real provider delivery or physical device testing was performed.

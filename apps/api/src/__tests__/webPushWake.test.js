@@ -59,7 +59,10 @@ it('committed direct sends enqueue only eligible browser registrations, without 
   await expect.poll(() => prisma.webPushWake.count()).toBe(1);
   expect(await prisma.pushWake.count()).toBe(0);
   const sendWake = vi.fn(async () => ({ status: 'accepted' }));
-  const options = { key: f.key, now: () => f.now, transport: { sendWake } };
+  const due = await prisma.webPushWake.findFirstOrThrow();
+  const workerTime = new Date(Math.max(+f.now, +due.retryAt));
+  expect(workerTime < due.expiresAt).toBe(true);
+  const options = { key: f.key, now: () => workerTime, transport: { sendWake } };
   const results = await Promise.all([drainBrowserWakes(prisma, options), drainBrowserWakes(prisma, options)]);
   expect(results.reduce((sum, result) => sum + (result.accepted ?? 0), 0)).toBe(1);
   expect(sendWake.mock.calls).toEqual([[f.subscription]]);
@@ -129,4 +132,23 @@ it('uses the standard provider envelope with a generic encrypted payload and no 
     sendNotification.mockRejectedValueOnce({ statusCode, body: 'Sensitive provider response that is not returned' });
     expect(await transport.sendWake(subscription)).toEqual({ status });
   }
+});
+
+it('honors the recipient conversation mute before enqueue and again before browser dispatch', async () => {
+  const f = await fixture();
+  const member = await prisma.conversationMember.findUniqueOrThrow({ where: { userId_conversationId: {
+    userId: f.member.user.id, conversationId: f.room.id,
+  } } });
+  await prisma.conversationMute.create({ data: { memberId: member.id } });
+  await queueDirectBrowserWake(prisma, await f.addMessage(), f.now);
+  expect(await prisma.webPushWake.count()).toBe(0);
+  await prisma.conversationMute.delete({ where: { memberId: member.id } });
+  await queueDirectBrowserWake(prisma, await f.addMessage(), f.now);
+  expect(await prisma.webPushWake.count()).toBe(1);
+  await prisma.conversationMute.create({ data: { memberId: member.id } });
+  const sendWake = vi.fn();
+  expect(await drainBrowserWakes(prisma, { key: f.key, now: () => f.now, transport: { sendWake } })).toEqual({ skipped: 1 });
+  expect(sendWake).not.toHaveBeenCalled();
+  expect(await prisma.webPushWake.count()).toBe(0);
+  expect(await prisma.webPushSubscription.count()).toBe(1);
 });

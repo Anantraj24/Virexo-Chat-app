@@ -170,6 +170,8 @@ export function ChatLayout() {
         recipient={recipient}
         conversation={chat.conversation}
         messages={chat.messages}
+        accountId={accountId}
+        notificationPreferenceEnabled={online !== false && !chat.cachedHistory && chat.conversation?.id === id}
       />
 
       {savedEnabled && savedAccount === accountId && <SavedMessagesDialog key={accountId} onClose={() => setSavedAccount(null)} />}

@@ -94,6 +94,13 @@ export const messageWriteLimiter = createAccountRateLimiter({
   message: 'Too many messages. Please wait a minute before retrying.',
 });
 
+export const conversationPreferenceLimiter = createAccountRateLimiter({
+  scope: 'conversation-preference',
+  windowMs: 60 * 1000,
+  max: 30,
+  message: 'Too many preference changes. Please wait a minute before retrying.',
+});
+
 export const communityMutationLimiter = createAccountRateLimiter({
   scope: 'community-mutation',
   windowMs: 15 * 60 * 1000,

@@ -139,7 +139,15 @@ async function visibleMessageRecipient(tx, entityId, recipientId) {
     select: { conversationId: true },
   });
   if (!message) return false;
-  return lockConversationRecipient(tx, message.conversationId, recipientId);
+  // The same member row is locked by the mute setter. Check the preference
+  // only after taking the lock so new message notices respect committed changes.
+  const [member] = await tx.$queryRaw`
+    SELECT "id" FROM "ConversationMember"
+    WHERE "conversationId" = ${message.conversationId} AND "userId" = ${recipientId}
+    FOR SHARE
+  `;
+  if (!member) return false;
+  return !await tx.conversationMute.findUnique({ where: { memberId: member.id }, select: { memberId: true } });
 }
 async function lockConversationRecipient(tx, conversationId, recipientId) {
   const members = await tx.$queryRaw`
@@ -196,7 +204,7 @@ async function deliverNotification({
       });
       if (!recipient || type === 'mention' && !mentionsAllowed(recipient.notificationSettings)) return result.notification;
       if (entityModel === 'Message' && !await prisma.message.findFirst({
-        where: { id: entityId, isDeleted: false, conversation: { members: { some: { userId: recipientId } } } },
+        where: { id: entityId, isDeleted: false, conversation: { members: { some: { userId: recipientId, mute: { is: null } } } } },
         select: { id: true },
       })) return result.notification;
       if (entityModel === 'Conversation' && !await prisma.conversationMember.findUnique({

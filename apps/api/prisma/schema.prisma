@@ -176,12 +176,20 @@ model ConversationMember {
   lastReadAt      DateTime @default(now())
   lastDeliveredAt DateTime @default(now())
   draft           ConversationDraft?
+  mute            ConversationMute?
 
   user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
   conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
 
   @@unique([userId, conversationId])
   @@index([userId, conversationId])
+}
+
+// Private, per-membership preference; absence means ordinary notifications.
+model ConversationMute {
+  memberId  String   @id
+  createdAt DateTime @default(now())
+  member    ConversationMember @relation(fields: [memberId], references: [id], onDelete: Cascade)
 }
 
 model ConversationDraft {

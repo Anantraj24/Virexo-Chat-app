@@ -49,8 +49,13 @@ it('queues only the authorized direct recipient when flags are enabled and preve
   await request(app).post('/api/v1/messages').set('Authorization', `Bearer ${f.owner.token}`)
     .send({ conversationId: f.room.id, content: 'Test wake' }).expect(201);
   await expect.poll(() => prisma.pushWake.count()).toBe(1);
+  // A real HTTP request can take longer than the fixture's initial +2s clock.
+  // Claim at the actual persisted retry boundary, not before the wake is due.
+  const due = await prisma.pushWake.findFirstOrThrow();
+  const workerTime = new Date(Math.max(+f.now, +due.retryAt));
+  expect(workerTime < due.expiresAt).toBe(true);
   const seen = [];
-  const worker = { now: () => f.now, key: f.key, transport: {
+  const worker = { now: () => workerTime, key: f.key, transport: {
     sendWake: async (...args) => { seen.push(args); return { status: 'accepted' }; },
   } };
   const results = await Promise.all([drainPushWakes(prisma, worker), drainPushWakes(prisma, worker)]);
@@ -119,4 +124,25 @@ it('never loses a newer wake committed while the previous provider request is in
     now: () => f.now, key: f.key, transport: { sendWake: async () => ({ status: 'accepted' }) },
   })).toEqual({ accepted: 1 });
   expect(await prisma.pushWake.count()).toBe(0);
+});
+
+it('honors the recipient conversation mute before enqueue and again before dispatch', async () => {
+  const f = await fixture();
+  const member = await prisma.conversationMember.findUniqueOrThrow({ where: { userId_conversationId: {
+    userId: f.member.user.id, conversationId: f.room.id,
+  } } });
+  await prisma.conversationMute.create({ data: { memberId: member.id } });
+  await queueDirectWake(prisma, await f.addMessage(), f.now);
+  expect(await prisma.pushWake.count()).toBe(0);
+  await prisma.conversationMute.delete({ where: { memberId: member.id } });
+  await queueDirectWake(prisma, await f.addMessage(), f.now);
+  expect(await prisma.pushWake.count()).toBe(1);
+  await prisma.conversationMute.create({ data: { memberId: member.id } });
+  let sent = 0;
+  expect(await drainPushWakes(prisma, { key: f.key, now: () => f.now, transport: { sendWake: async () => {
+    sent++; return { status: 'accepted' };
+  } } })).toEqual({ skipped: 1 });
+  expect(sent).toBe(0);
+  expect(await prisma.pushWake.count()).toBe(0);
+  expect(await prisma.pushDevice.count()).toBe(1);
 });

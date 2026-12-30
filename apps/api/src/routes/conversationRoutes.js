@@ -1,8 +1,9 @@
 import express from 'express';
 import { closeCommunityPoll, createCommunityPoll, listCommunityPolls, requireCommunityPolls, voteCommunityPoll } from '../controllers/communityPollController.js';
 import { acceptGroupInvite, issueGroupInvite, requireGroupInvites, revokeGroupInvite } from '../controllers/groupInviteController.js';
-import { communityMutationLimiter, pollVoteLimiter } from '../middleware/rateLimiter.js';
+import { communityMutationLimiter, pollVoteLimiter, conversationPreferenceLimiter } from '../middleware/rateLimiter.js';
 import { listConversationMedia } from '../controllers/conversationMediaController.js';
+import { getConversationNotificationPreference, putConversationNotificationPreference } from '../controllers/conversationNotificationController.js';
 import { getDraft, putDraft, requireDraftSync } from '../controllers/conversationDraftController.js';
 import {
   createOrGetDirect,
@@ -53,6 +54,8 @@ router.put('/:id/polls/:pollId/vote', requireCommunityPolls, pollVoteLimiter, vo
 router.post('/:id/polls/:pollId/close', requireCommunityPolls, communityMutationLimiter, closeCommunityPoll);
 router.get('/:id/presence', getDirectPresence);
 router.get('/:id/media', listConversationMedia);
+router.get('/:id/notification-preference', getConversationNotificationPreference);
+router.put('/:id/notification-preference', conversationPreferenceLimiter, putConversationNotificationPreference);
 router.get('/:id/draft', requireDraftSync, getDraft);
 router.put('/:id/draft', requireDraftSync, putDraft);
 router.patch('/:id', updateGroupRules, updateGroup);

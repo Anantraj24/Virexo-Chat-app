@@ -53,3 +53,9 @@ export const revokeGroupInviteRequest = (conversationId, inviteId) =>
 
 export const acceptGroupInviteRequest = (code) =>
   apiClient.post(`${CONV_BASE}/invitations/accept`, { code });
+
+export const getConversationNotificationPreference = (id, signal) =>
+  apiClient.get(`${CONV_BASE}/${encodeURIComponent(id)}/notification-preference`, { signal });
+
+export const putConversationNotificationPreference = (id, muted, signal) =>
+  apiClient.put(`${CONV_BASE}/${encodeURIComponent(id)}/notification-preference`, { muted }, { signal });
