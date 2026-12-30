@@ -856,3 +856,6 @@ Exact corrected source on the media-integrated tree passed 81/81 real disposable
 
 ## Foreground native communication route picker
 [Isolated Android run 52806103973](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52806103973) passed exact guarded source, APK assembly (64,015,096 bytes; SHA-256 d0b6b0d66d34572a2df078480ffc496673412d2b8b9230ba7a118e11e69c8b6c), lint, 51 guarded app policy checks and instrumentation APK compilation. Local exact fixture passed 42/42 (21 XML reports, zero failures/errors/skips), including three pure route-policy cases. These tests confirm source/build and route-selection policy, not actual headphone/speaker behavior or physical native audio/video.
+
+## Opt-in incoming-call wake API and browser
+Exact reviewed backend/web patch from the audio-route source fixture passed 36/36 disposable PostgreSQL/API and provider-adapter tests in six files, including 12 call-wake tests, expired/declined ring, mute/block/revocation/duplicate handling and generic provider data with bounded TTL. Six focused web checks covered generic service-worker content, same-origin focus/open and history. Changed-path lint and Vite build passed. Additive migration 20261230194500_call_push_wakes was applied only to fresh local synthetic PostgreSQL. No real provider database, delivery, physical Android, automatic answer or deployment was exercised.

@@ -178,3 +178,5 @@
 - Integrate native capability-gated account closure: explicit current-password and typed confirmation, one account-bound request, no automatic replay, live recheck on uncertainty and scoped local cleanup on confirmed closure.
 
 - Add a foreground native call audio output picker with Android-reported compatible devices, observed route state, stale/rejected request feedback, legacy default/speaker fallback and listener/route cleanup.
+
+- Add default-off generic incoming-call Web Push/FCM wakes with explicit account consent, bounded ring expiry and deduplication, authoritative eligibility revalidation, and same-origin browser notification handling. The additive migration is staging-only until approved.

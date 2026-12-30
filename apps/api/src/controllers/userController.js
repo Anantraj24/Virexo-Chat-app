@@ -120,7 +120,7 @@ export async function updateNotifications(req, res, next) {
         try { current = JSON.parse(current); } catch { current = {}; }
       }
       const notificationSettings = current && typeof current === 'object' && !Array.isArray(current) ? { ...current } : {};
-      for (const field of ['emailNotifications', 'desktopNotifications', 'soundEnabled', 'notifyOnMention', 'groupPushMode']) {
+      for (const field of ['emailNotifications', 'desktopNotifications', 'soundEnabled', 'notifyOnMention', 'groupPushMode', 'incomingCallPush']) {
         if (req.body[field] !== undefined) notificationSettings[field] = req.body[field];
       }
       return tx.user.update({ where: { id: userId }, data: { notificationSettings } });

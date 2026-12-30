@@ -10,3 +10,5 @@ export const actOnDirectCall = (id, action) => apiClient.post(`${endpoint(id)}/a
 export const getDirectCallHistory = (before, signal) => apiClient.get(`${root}/history`, {
   params: { limit: 20, ...(before ? { before } : {}) }, signal,
 });
+
+export const checkIncomingCallWake = (signal) => apiClient.get(`${root}/incoming-wake`, { params: { platform: 'browser' }, signal });

@@ -10,6 +10,7 @@ import { notifyCallChanged } from '../socket/callSignalHandler.js';
 import { getCallIceConfig } from '../services/calls/turnCredentials.js';
 import { getIO } from '../socket/socketServer.js';
 import { createDirectCallService } from '../services/calls/directCallService.js';
+import { queueCallWake, checkIncomingWake } from '../services/push/callWakeQueue.js';
 
 const router = express.Router();
 const calls = createDirectCallService(prisma);
@@ -56,8 +57,19 @@ router.post('/', async (req, res, next) => {
       throw new BadRequestError('Choose a direct conversation and call type.', 'INVALID_CALL');
     }
     const result = await calls.start({ conversationId, kind, actor: actor(req) });
-    if (result.ok) announce(result.call);
+    if (result.ok) {
+      announce(result.call);
+      await queueCallWake(prisma, result.call).catch(() => { console.warn('Call wake queue unavailable.'); });
+    }
     sendResult(res, result, 201);
+  } catch (error) { next(error); }
+});
+
+router.get('/incoming-wake', async (req, res, next) => {
+  try {
+    const { platform } = req.query;
+    if (!['android', 'browser'].includes(platform)) throw new BadRequestError('Invalid wake platform.', 'INVALID_WAKE_PLATFORM');
+    res.json(createApiResponse(true, await checkIncomingWake(prisma, { userId: req.user.id, familyId: req.sessionFamilyId, platform })));
   } catch (error) { next(error); }
 });
 

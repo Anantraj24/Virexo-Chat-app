@@ -465,6 +465,9 @@ model DirectCall {
   caller User @relation("CallCaller", fields: [callerId], references: [id], onDelete: Cascade)
   callee User @relation("CallCallee", fields: [calleeId], references: [id], onDelete: Cascade)
 
+  androidWakes PushCallWake[]
+  browserWakes WebPushCallWake[]
+
   @@index([callerId, state])
   @@index([calleeId, state])
   @@index([conversationId])
@@ -509,6 +512,7 @@ model PushDevice {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   wake PushWake?
+  callWakes PushCallWake[]
 
   @@unique([userId, familyId])
   @@index([updatedAt])
@@ -581,6 +585,7 @@ model WebPushSubscription {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   wake WebPushWake?
+  callWakes WebPushCallWake[]
 
   @@unique([userId, familyId])
   @@index([updatedAt])
@@ -602,4 +607,40 @@ model WebPushWake {
   @@index([retryAt])
   @@index([expiresAt])
   @@index([messageId])
+}
+
+model PushCallWake {
+  deviceId String
+  callId String
+  retryAt DateTime
+  expiresAt DateTime
+  attempts Int @default(0)
+  leaseToken String?
+  leasedUntil DateTime?
+  finished Boolean @default(false)
+  device PushDevice @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  call DirectCall @relation(fields: [callId], references: [id], onDelete: Cascade)
+
+  @@id([deviceId, callId])
+  @@index([retryAt])
+  @@index([expiresAt])
+  @@index([callId])
+}
+
+model WebPushCallWake {
+  deviceId String
+  callId String
+  retryAt DateTime
+  expiresAt DateTime
+  attempts Int @default(0)
+  leaseToken String?
+  leasedUntil DateTime?
+  finished Boolean @default(false)
+  device WebPushSubscription @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  call DirectCall @relation(fields: [callId], references: [id], onDelete: Cascade)
+
+  @@id([deviceId, callId])
+  @@index([retryAt])
+  @@index([expiresAt])
+  @@index([callId])
 }

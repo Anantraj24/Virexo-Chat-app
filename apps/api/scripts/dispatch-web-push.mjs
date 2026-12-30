@@ -3,6 +3,7 @@ import console from 'node:console';
 import { env } from '../src/config/env.js';
 import prisma from '../src/config/prisma.js';
 import { drainBrowserWakes } from '../src/services/push/pushWakeQueue.js';
+import { drainCallWakes } from '../src/services/push/callWakeQueue.js';
 import { parseRegistryKey } from '../src/services/push/sealedRegistration.js';
 import { createWebPushTransport } from '../src/services/push/webPushTransport.js';
 
@@ -21,7 +22,7 @@ if (!approved) {
       publicKey: env.WEB_PUSH_VAPID_PUBLIC_KEY,
       privateKey: process.env.WEB_PUSH_VAPID_PRIVATE_KEY,
     });
-    console.log(JSON.stringify(await drainBrowserWakes(prisma, { transport, key })));
+    console.log(JSON.stringify({ calls: await drainCallWakes('browser', prisma, { transport, key }), messages: await drainBrowserWakes(prisma, { transport, key }) }));
   } catch {
     console.error('Browser push dispatch did not finish. Check staging configuration and database connectivity.');
     process.exitCode = 1;

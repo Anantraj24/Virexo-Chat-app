@@ -1,5 +1,5 @@
 import { SOCKET_EVENTS } from '@virexo/shared';
-import { actOnDirectCall, getDirectCall, getDirectCallIce, getOpenDirectCall, startDirectCall } from '../../api/callApi.js';
+import { checkIncomingCallWake, actOnDirectCall, getDirectCall, getDirectCallIce, getOpenDirectCall, startDirectCall } from '../../api/callApi.js';
 import { openPeerMedia } from './peerMedia.js';
 
 export function directCallController({ socket, userId, render }) {
@@ -213,6 +213,17 @@ export function directCallController({ socket, userId, render }) {
     if (current) void end('Connection lost. Start a new call when you reconnect.');
   }
 
+  async function onCallWake(event) {
+    if (event.data?.kind !== 'open_call_update' || disposed || current || busy) return;
+    try {
+      const { data } = await checkIncomingCallWake(abort.signal);
+      if (!disposed && !current && !busy && data?.available === true && data.expiresAt > Date.now()
+          && typeof data.callId === 'string') await refresh(data.callId);
+    } catch { /* No notification-driven call UI without verified eligibility. */ }
+  }
+  const serviceWorker = globalThis.navigator?.serviceWorker;
+  serviceWorker?.addEventListener('message', onCallWake);
+
   const onConnect = () => { void refresh(); };
   socket.on(SOCKET_EVENTS.CALL_CHANGED, changed);
   socket.on(SOCKET_EVENTS.CALL_SIGNAL, onSignal);
@@ -231,6 +242,7 @@ export function directCallController({ socket, userId, render }) {
       clearMedia();
       socket.off(SOCKET_EVENTS.CALL_CHANGED, changed);
       socket.off(SOCKET_EVENTS.CALL_SIGNAL, onSignal);
+      serviceWorker?.removeEventListener('message', onCallWake);
       socket.off('connect', onConnect);
       socket.off('disconnect', onDisconnect);
     },

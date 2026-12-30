@@ -46,3 +46,20 @@ it('does not call external APIs for invalid identifiers or unusable credentials'
   expect(await adapter.sendWake('invalid')).toEqual({ status: 'invalid_installation' });
   expect(await adapter.sendWake(installation)).toEqual({ status: 'credentials_unavailable' });
 });
+
+it('sends only a call wake kind with bounded ring TTL and rejects out-of-range TTL', async () => {
+  const adapter = createFcmTransport({
+    projectId, getAccessToken: () => token,
+    fetcher: async (_url, config) => {
+      const {message} = JSON.parse(config.body);
+      expect(message.fid).toBe(installation);
+      expect(message.data).toEqual({kind:'sync_calls'});
+      expect(message.android.collapse_key).toBe('call_updates');
+      expect(parseInt(message.android.ttl)).toBeLessThanOrEqual(15);
+      expect(parseInt(message.android.ttl)).toBeGreaterThan(0);
+      return ack({name:'fixture'});
+    },
+  });
+  expect(await adapter.sendCallWake(installation,31)).toEqual({status:'rejected'});
+  expect(await adapter.sendCallWake(installation,15)).toEqual({status:'accepted'});
+});

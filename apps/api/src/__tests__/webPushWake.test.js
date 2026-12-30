@@ -165,3 +165,18 @@ it('skips pending and later browser wakes on either direct block without removin
   expect(await prisma.webPushSubscription.count()).toBe(1);
   expect(sendWake).not.toHaveBeenCalled();
 });
+
+it('bounds call wake TTL and encrypts only the generic call sync kind', async () => {
+  const subscription = sample();
+  const vapid = { subject: 'mailto:push@example.test', ...webPush.generateVAPIDKeys() };
+  const sendNotification = vi.fn(async (value, data, options) => {
+    expect(data).toBe(JSON.stringify({kind:'sync_calls'}));
+    expect(options.TTL).toBe(15);
+    expect(webPush.generateRequestDetails(value,data,options).headers['Content-Encoding']).toBe('aes128gcm');
+    return {statusCode:201};
+  });
+  const adapter = createWebPushTransport(vapid,{sendNotification});
+  expect(await adapter.sendCallWake(subscription,31)).toEqual({status:'rejected'});
+  expect(await adapter.sendCallWake(subscription,15)).toEqual({status:'accepted'});
+  expect(sendNotification).toHaveBeenCalledOnce();
+});

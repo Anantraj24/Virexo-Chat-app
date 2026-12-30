@@ -129,6 +129,7 @@ export function SettingsPage() {
   const [groupPushMode, setGroupPushMode] = useState(
     ['all', 'mentions'].includes(user?.notificationSettings?.groupPushMode) ? user.notificationSettings.groupPushMode : 'none'
   );
+  const [incomingCallPush, setIncomingCallPush] = useState(user?.notificationSettings?.incomingCallPush === true);
   const [savingNotifications, setSavingNotifications] = useState(false);
 
   // Real-time username availability check (debounced)
@@ -235,6 +236,7 @@ export function SettingsPage() {
         soundEnabled,
         notifyOnMention,
         groupPushMode,
+        incomingCallPush,
       });
 
       if (user) {
@@ -681,6 +683,13 @@ export function SettingsPage() {
                   onChange={(e) => setNotifyOnMention(e.target.checked)}
                   className="w-4 h-4 rounded border-zinc-700 bg-zinc-800 text-indigo-600 focus:ring-indigo-500"
                 />
+              </label>
+              <label className="flex items-center justify-between gap-4 p-3.5 rounded-xl bg-zinc-950/50 border border-zinc-800 cursor-pointer">
+                <span>
+                  <span className="block text-xs font-semibold text-zinc-200">Incoming call push alerts</span>
+                  <span className="block text-xs text-zinc-400 mt-1">Optional generic call alerts on registered devices when supported. Muted chats stay quiet.</span>
+                </span>
+                <input type="checkbox" checked={incomingCallPush} onChange={(e) => setIncomingCallPush(e.target.checked)} className="w-4 h-4 rounded border-zinc-700 bg-zinc-800" />
               </label>
               <label className="block p-3.5 rounded-xl bg-zinc-950/50 border border-zinc-800 space-y-2">
                 <span className="text-xs font-semibold text-zinc-200">Group and channel push alerts</span>

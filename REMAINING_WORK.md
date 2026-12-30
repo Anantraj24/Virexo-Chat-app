@@ -231,3 +231,5 @@ Protected raw upload recovery passed integrated Android and web/API CI. Account 
 Native foreground audio route selection has source and pure route-policy evidence, including platform-observed choices and safe legacy default/speaker behavior. Await isolated Android SDK and physical Bluetooth/route-change verification; background calls remain separate.
 
 Native account closure passed integrated Android and web/API CI. Foreground communication route selection has local policy and isolated Android SDK evidence. Verify physical Bluetooth/wired/USB/earpiece/speaker changes and legacy system routing separately; background ringing is not covered by this control.
+
+Opt-in incoming-call wake server/API and browser source has local migrated database, provider-double and web evidence. Native client revalidation, actual Web Push/FCM worker cadence/device behavior, reliable background ringing and external cross-network media remain separate. Leave CALL_PUSH_WAKE_ENABLED=false until staged.

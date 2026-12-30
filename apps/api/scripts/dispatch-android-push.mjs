@@ -5,6 +5,7 @@ import { env } from '../src/config/env.js';
 import prisma from '../src/config/prisma.js';
 import { createFcmTransport } from '../src/services/push/fcmTransport.js';
 import { drainPushWakes } from '../src/services/push/pushWakeQueue.js';
+import { drainCallWakes } from '../src/services/push/callWakeQueue.js';
 import { parseRegistryKey } from '../src/services/push/sealedRegistration.js';
 
 const key = parseRegistryKey(env.PUSH_REGISTRY_KEY);
@@ -22,8 +23,7 @@ if (!approved) {
       projectId: process.env.PUSH_FCM_PROJECT_ID,
       getAccessToken: async () => (await (await auth.getClient()).getAccessToken()).token,
     });
-    const result = await drainPushWakes(prisma, { transport, key });
-    console.log(JSON.stringify(result));
+    console.log(JSON.stringify({ calls: await drainCallWakes('android', prisma, { transport, key }), messages: await drainPushWakes(prisma, { transport, key }) }));
   } catch {
     console.error('Push dispatch did not finish. Check staging configuration and database connectivity.');
     process.exitCode = 1;
