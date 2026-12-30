@@ -16,6 +16,13 @@ data class LoginSession(val id: String, val rotatedAt: Instant, val expiresAt: I
 data class AuthMethods(val emailCode: Boolean, val google: Boolean)
 class EmailCodeRequest internal constructor(val email: String)
 data class Chat(val id: String, val name: String, val announcementOnly: Boolean)
+data class CommunitySummary(val id: String, val name: String, val description: String, val visibility: String, val viewerRole: String?)
+data class CommunityPage(val communities: List<CommunitySummary>, val nextCursor: String?)
+data class ChannelSummary(val id: String, val name: String, val description: String, val announcementOnly: Boolean, val joined: Boolean)
+data class CommunityInviteSummary(val id: String, val recipientUsername: String, val expiresAt: Instant)
+class IssuedCommunityInvite internal constructor(val summary: CommunityInviteSummary, val code: String)
+data class CommunityMember(val userId: String, val username: String, val role: String)
+data class CommunityMemberPage(val members: List<CommunityMember>, val nextCursor: String?)
 data class GroupMember(val user: Identity, val role: String)
 data class GroupSnapshot(
     val id: String, val name: String, val description: String, val communityId: String?,
@@ -291,6 +298,175 @@ class VirexoApi(baseUrl: String, allowLocalHttp: Boolean = false) {
             members.count { it.role == "owner" } != 1) throw ApiFailure(0, "INVALID_RESPONSE")
         return GroupSnapshot(id, row.required("name"), row.required("description"), row.string("communityId"),
             row.requiredBoolean("announcementOnly"), members)
+    }
+
+    fun communities(accountId: String, cursor: String? = null, limit: Int = 20): CommunityPage {
+        require(limit in 1..50)
+        val path = buildString {
+            append("/communities?limit=$limit")
+            cursor?.let { append("&cursor=${communityId(it)}") }
+        }
+        val data = authenticated("GET", path, expectedAccountId = accountId)
+        val items = data.array("communities").map { (it as? JsonObject)?.communitySummary() ?: throw ApiFailure(0, "INVALID_RESPONSE") }
+        return CommunityPage(items, checkedCommunityCursor(data, cursor, items.map { it.id }, limit))
+    }
+
+    fun createCommunity(accountId: String, name: String, description: String = "", visibility: String = "private"): CommunitySummary {
+        require(name.trim().length in 1..100 && description.trim().length <= 500 && visibility in setOf("public", "private"))
+        return authenticated("POST", "/communities", buildJsonObject {
+            put("name", name.trim())
+            put("description", description.trim())
+            put("visibility", visibility)
+        }, accountId).communityResult().also {
+            if (it.name != name.trim() || it.description != description.trim() || it.visibility != visibility ||
+                it.viewerRole != "owner") throw ApiFailure(0, "INVALID_RESPONSE")
+        }
+    }
+
+    fun communityDetails(accountId: String, id: String): CommunitySummary =
+        authenticated("GET", "/communities/${communityId(id)}", expectedAccountId = accountId).communityResult(id)
+
+    fun joinPublicCommunity(accountId: String, id: String): CommunitySummary =
+        authenticated("POST", "/communities/${communityId(id)}/join", expectedAccountId = accountId).communityResult(id).also {
+            if (it.visibility != "public" || it.viewerRole == null) throw ApiFailure(0, "INVALID_RESPONSE")
+        }
+
+    fun communityChannels(accountId: String, id: String): List<ChannelSummary> =
+        authenticated("GET", "/communities/${communityId(id)}/channels", expectedAccountId = accountId).array("channels")
+            .map { (it as? JsonObject)?.channelSummary() ?: throw ApiFailure(0, "INVALID_RESPONSE") }
+            .also { validateSearchRows(it.map(ChannelSummary::id), 50) }
+
+    fun createCommunityChannel(accountId: String, id: String, name: String, description: String = "", announcementOnly: Boolean = false): ChannelSummary {
+        require(name.trim().length in 1..100 && description.trim().length <= 500)
+        return authenticated("POST", "/communities/${communityId(id)}/channels", buildJsonObject {
+            put("name", name.trim())
+            put("description", description.trim())
+            put("announcementOnly", announcementOnly)
+        }, accountId).channelResult().also {
+            if (!it.joined || it.name != name.trim() || it.description != description.trim() ||
+                it.announcementOnly != announcementOnly) throw ApiFailure(0, "INVALID_RESPONSE")
+        }
+    }
+
+    fun joinCommunityChannel(accountId: String, id: String, channelId: String): ChannelSummary =
+        authenticated("POST", "/communities/${communityId(id)}/channels/${communityId(channelId)}/join",
+            expectedAccountId = accountId).channelResult(channelId).also {
+            if (!it.joined) throw ApiFailure(0, "INVALID_RESPONSE")
+        }
+
+    /** Codes are returned only by issuance. Don't log, cache or send them to unrelated accounts. */
+    fun issueCommunityInvite(accountId: String, id: String, username: String): IssuedCommunityInvite {
+        require(username.matches(Regex("[a-zA-Z0-9_]{3,30}")))
+        val result = authenticated("POST", "/communities/${communityId(id)}/invitations",
+            buildJsonObject { put("username", username) }, accountId)
+        val row = result["invite"] as? JsonObject ?: throw ApiFailure(0, "INVALID_RESPONSE")
+        val summary = row.communityInviteSummary()
+        val code = row.required("code")
+        if (summary.recipientUsername != username || !validInviteCode(code)) throw ApiFailure(0, "INVALID_RESPONSE")
+        return IssuedCommunityInvite(summary, code)
+    }
+
+    fun communityInvites(accountId: String, id: String): List<CommunityInviteSummary> =
+        authenticated("GET", "/communities/${communityId(id)}/invitations", expectedAccountId = accountId)
+            .array("invites").map {
+                val row = it as? JsonObject ?: throw ApiFailure(0, "INVALID_RESPONSE")
+                if ("code" in row || "codeHash" in row) throw ApiFailure(0, "INVALID_RESPONSE")
+                row.communityInviteSummary()
+            }.also { validateSearchRows(it.map(CommunityInviteSummary::id), 50) }
+
+    fun acceptCommunityInvite(accountId: String, code: String): CommunitySummary {
+        require(validInviteCode(code))
+        return authenticated("POST", "/communities/invitations/accept", buildJsonObject { put("code", code) },
+            accountId).communityResult().also {
+            if (it.visibility != "private" || it.viewerRole != "member") throw ApiFailure(0, "INVALID_RESPONSE")
+        }
+    }
+
+    fun revokeCommunityInvite(accountId: String, id: String, inviteId: String) {
+        communityNoContent(accountId, "DELETE", "/communities/${communityId(id)}/invitations/${communityId(inviteId)}")
+    }
+
+    fun communityMembers(accountId: String, id: String, banned: Boolean = false, cursor: String? = null): CommunityMemberPage {
+        val path = buildString {
+            append("/communities/${communityId(id)}/members?")
+            if (banned) append("banned=true&")
+            cursor?.let { append("cursor=${communityId(it)}") }
+        }
+        val data = authenticated("GET", path, expectedAccountId = accountId)
+        val items = data.array("members").map {
+            val row = it as? JsonObject ?: throw ApiFailure(0, "INVALID_RESPONSE")
+            val user = row["user"] as? JsonObject ?: throw ApiFailure(0, "INVALID_RESPONSE")
+            val role = row.required("role")
+            if (if (banned) role != "banned" else role !in setOf("owner", "member")) throw ApiFailure(0, "INVALID_RESPONSE")
+            CommunityMember(row.requiredCommunityId("userId"), user.required("username"), role)
+        }
+        return CommunityMemberPage(items, checkedCommunityCursor(data, cursor, items.map { it.userId }, 50))
+    }
+
+    fun banCommunityMember(accountId: String, id: String, userId: String) {
+        require(accountId != userId)
+        communityNoContent(accountId, "POST", "/communities/${communityId(id)}/bans/${communityId(userId)}")
+    }
+
+    fun unbanCommunityMember(accountId: String, id: String, userId: String) {
+        require(accountId != userId)
+        communityNoContent(accountId, "DELETE", "/communities/${communityId(id)}/bans/${communityId(userId)}")
+    }
+
+    private fun communityNoContent(accountId: String, method: String, path: String) {
+        val response = authenticatedCall(accountId) { auth -> request(method, path, auth = auth) }
+        if (response.status != 204) throw ApiFailure(0, "INVALID_RESPONSE")
+    }
+
+    private fun validCommunityId(id: String): Boolean = id.matches(Regex("[a-zA-Z0-9_-]{1,100}"))
+    private fun communityId(id: String): String = id.also { require(validCommunityId(it)) }
+    private fun validInviteCode(code: String): Boolean = code.matches(Regex("[a-zA-Z0-9_-]{43}"))
+
+    private fun JsonObject.requiredCommunityId(key: String): String =
+        (nullableCommunityText(key) ?: throw ApiFailure(0, "INVALID_RESPONSE")).also {
+            if (!validCommunityId(it)) throw ApiFailure(0, "INVALID_RESPONSE")
+        }
+
+    private fun JsonObject.nullableCommunityText(key: String): String? {
+        val value = this[key] ?: throw ApiFailure(0, "INVALID_RESPONSE")
+        if (value == JsonNull) return null
+        return (value as? JsonPrimitive)?.takeIf { it.isString }?.content ?: throw ApiFailure(0, "INVALID_RESPONSE")
+    }
+
+    private fun checkedCommunityCursor(data: JsonObject, previous: String?, ids: List<String>, limit: Int): String? {
+        validateSearchRows(ids, limit)
+        val next = data.nullableCommunityText("nextCursor")
+        if (next != null && (!validCommunityId(next) || next == previous || next != ids.lastOrNull())) {
+            throw ApiFailure(0, "INVALID_RESPONSE")
+        }
+        return next
+    }
+
+    private fun JsonObject.communityResult(expectedId: String? = null): CommunitySummary =
+        ((this["community"] as? JsonObject)?.communitySummary() ?: throw ApiFailure(0, "INVALID_RESPONSE")).also {
+            if (expectedId != null && it.id != expectedId) throw ApiFailure(0, "INVALID_RESPONSE")
+        }
+
+    private fun JsonObject.communitySummary(): CommunitySummary {
+        val visibility = required("visibility")
+        val role = nullableCommunityText("viewerRole")
+        if (visibility !in setOf("private", "public") || role != null && role !in setOf("owner", "member") ||
+            visibility == "private" && role == null) throw ApiFailure(0, "INVALID_RESPONSE")
+        return CommunitySummary(requiredCommunityId("id"), required("name"), required("description"), visibility, role)
+    }
+
+    private fun JsonObject.channelResult(expectedId: String? = null): ChannelSummary =
+        ((this["channel"] as? JsonObject)?.channelSummary() ?: throw ApiFailure(0, "INVALID_RESPONSE")).also {
+            if (expectedId != null && it.id != expectedId) throw ApiFailure(0, "INVALID_RESPONSE")
+        }
+
+    private fun JsonObject.channelSummary(): ChannelSummary =
+        ChannelSummary(requiredCommunityId("id"), required("name"), required("description"),
+            requiredBoolean("announcementOnly"), requiredBoolean("joined"))
+
+    private fun JsonObject.communityInviteSummary(): CommunityInviteSummary {
+        val recipient = this["recipient"] as? JsonObject ?: throw ApiFailure(0, "INVALID_RESPONSE")
+        return CommunityInviteSummary(requiredCommunityId("id"), recipient.required("username"), requiredInstant("expiresAt"))
     }
 
     fun recentMessages(chatId: String): List<ChatMessage> = messagePage(chatId).messages

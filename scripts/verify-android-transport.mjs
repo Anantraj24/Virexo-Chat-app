@@ -11,6 +11,7 @@ import { localVerificationEnv } from './verification-env.mjs';
 import { installSyntheticEmailMailbox } from './fixtures/syntheticEmailMailbox.mjs';
 
 Object.assign(process.env, localVerificationEnv(process.env), {
+  COMMUNITIES_ENABLED: 'true',
   PRIVATE_MEDIA_LOCAL_ENABLED: 'true',
   SAVED_MESSAGES_ENABLED: 'true',
   PUSH_DEVICE_REGISTRATION_ENABLED: 'true',

@@ -1,5 +1,7 @@
 # Changelog
 
+- Add account-bound Kotlin community and channel discovery, admission, private invitations and moderation transport with actual local permission verification.
+
 - Serialize group member/owner lifecycle changes, prevent group leave on direct pairs, preserve idempotent role notifications and add typed Kotlin group management.
 
 - Add account-bound Kotlin private attachment upload, preview/discard, idempotent ticket claim and bounded authenticated download without following redirects.
