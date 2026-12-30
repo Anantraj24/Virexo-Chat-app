@@ -189,3 +189,5 @@ Native account signup and reset candidate passed fresh real transport tests on t
 Native signup and password recovery source integrated after isolated Android and corrected regular CI passed; fresh local 28/28 checks. Real delivery, device UI and integrated CI remain separate.
 
 Native shared media gallery candidate staged; local authorized metadata pagination and byte retrieval verified, SDK and physical file export remain pending. Native thumbnails and persistent upload recovery remain separate.
+
+Native shared media gallery integrated after isolated SDK/regular and fresh local 29/29 checks. Actual file-export permission lifecycle, native device UI and external provider remain unverified; integrated CI pending.

@@ -67,6 +67,9 @@ data class PrivateDraft(
     val type: String, val size: Int, val expiresAt: Instant,
 )
 data class PrivateMediaBytes(val mimeType: String, val bytes: ByteArray)
+data class SharedMediaEntry(val messageId: String, val attachment: PrivateAttachment, val createdAt: Instant)
+data class SharedMediaCursor(val cursor: String, val before: String)
+data class SharedMediaPage(val files: List<SharedMediaEntry>, val next: SharedMediaCursor?)
 data class MessageReaction(val userId: String, val emoji: String)
 data class ReactionChange(val message: ChatMessage, val added: Boolean)
 data class SavedMessage(
@@ -1432,6 +1435,50 @@ class VirexoApi(
         cursor.timestamp.matches(Regex("[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z")) &&
             cursor.messageId.matches(Regex("[a-zA-Z0-9_-]{1,100}")) &&
             runCatching { Instant.parse(cursor.timestamp) }.isSuccess
+
+    /** Lists only authenticated, non-deleted private files in the selected conversation. */
+    fun sharedMedia(accountId: String, roomId: String, type: String? = null,
+        olderThan: SharedMediaCursor? = null, limit: Int = 24): SharedMediaPage {
+        require(limit in 1..50 && (type == null || type in supportedMimeTypes.values))
+        val path = buildString {
+            append("/conversations/${pathId(roomId)}/media?limit=$limit")
+            type?.let { append("&type=$it") }
+            olderThan?.let {
+                require(validMediaId(it.cursor) && validSavedCursor(SavedCursor(it.before, it.cursor)))
+                append("&cursor=${it.cursor}&before=${URLEncoder.encode(it.before, "UTF-8")}")
+            }
+        }
+        val data = authenticated("GET", path, expectedAccountId = accountId)
+        val rows = data.array("files").map { item ->
+            val row = item as? JsonObject ?: throw ApiFailure(0, "INVALID_RESPONSE")
+            val id = row.required("id")
+            val kind = row.required("type")
+            val name = row.required("filename")
+            if (!validMediaId(id) || kind !in supportedMimeTypes.values || (type != null && kind != type) ||
+                row.required("url") != "/api/v1/media/attachments/$id/content" || name.isBlank() || name.length > 255)
+                throw ApiFailure(0, "INVALID_MEDIA_RESPONSE")
+            SharedMediaEntry(row.requiredCommunityId("messageId"), PrivateAttachment(id, name, kind, row.mediaSize()),
+                row.requiredInstant("createdAt"))
+        }
+        if (rows.size > limit || rows.distinctBy { it.attachment.id }.size != rows.size ||
+            rows.zipWithNext().any { (a, b) -> a.createdAt < b.createdAt ||
+                (a.createdAt == b.createdAt && a.attachment.id <= b.attachment.id) })
+            throw ApiFailure(0, "INVALID_RESPONSE")
+        if (olderThan != null && rows.any {
+                val boundary = Instant.parse(olderThan.before)
+                it.createdAt > boundary || (it.createdAt == boundary && it.attachment.id >= olderThan.cursor)
+            }) throw ApiFailure(0, "INVALID_RESPONSE")
+        val next = when (val value = data["nextPage"]) {
+            JsonNull -> null
+            is JsonObject -> SharedMediaCursor(value.required("cursor"), value.required("before")).also {
+                if (!validMediaId(it.cursor) || !validSavedCursor(SavedCursor(it.before, it.cursor)) ||
+                    rows.size != limit || rows.lastOrNull()?.attachment?.id != it.cursor ||
+                    rows.lastOrNull()?.createdAt != Instant.parse(it.before)) throw ApiFailure(0, "INVALID_RESPONSE")
+            }
+            else -> throw ApiFailure(0, "INVALID_RESPONSE")
+        }
+        return SharedMediaPage(rows, next)
+    }
 
     /** Bounded in-memory upload. Call off the UI thread; the server validates the actual file signature. */
     fun uploadPrivateDraft(accountId: String, chatId: String, filename: String, mimeType: String, bytes: ByteArray, control: MediaUploadControl? = null): PrivateDraft {

@@ -784,3 +784,6 @@ Corrected regular 52753894357 passed, including workspace browser checks. Isolat
 
 ## Native shared media gallery candidate
 Integrated signup/recovery Android 52755538194 and web/API 52755538169 both passed; actual Android APK 63,884,024 bytes SHA-256 608badf8ec5b4b27beba7c46b5929725a140e0fc36559b825bb63795215726b0 and 40 guarded app tests. Shared media candidate exact source applied/reverse-checked and byte-compared across seven files; fresh real disposable local transport 29/29 passed and earlier two pure JUnit state fixtures passed. Filtered pages, authorized byte access, deletion/membership denial verified on synthetic API. Actual SDK and physical UI/file-export testing remain separate.
+
+## Native shared media gallery integration
+Isolated Android 52757083137 and regular 52757083007 passed; 63,900,408-byte APK SHA-256 7c119aa35e2aae376c43bb9feae41a1ff7945ae5c15a72c6a3fea2d68ab90b0e, 42 guarded app unit checks, lint and instrumentation APK compilation. Fresh exact integrated disposable Kotlin/API 29/29, three synthetic mailbox guards and lint passed. Authenticated byte retrieval, filters, paging and authorization denial tested; actual native document export, UI and provider delivery not tested. Integrated hosted CI pending.

@@ -148,3 +148,5 @@
 - Security: enforce live notification visibility for historical message/group entries, bounded stable pages and private generic desktop previews.
 
 - Native: account signup and password recovery with validated credentials, single-use reset, protected session installation and fresh sign-in after reset.
+
+- Native: filtered private shared-media gallery with scoped paging, explicit authorized save-copy and invalidation on disconnect/revocation.
