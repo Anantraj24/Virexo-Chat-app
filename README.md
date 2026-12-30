@@ -6,7 +6,7 @@
 
 Virexo is an incremental full-stack messaging platform built with React, Express, PostgreSQL and Socket.IO. It includes a responsive browser workspace and a Kotlin transport for a future native Android client.
 
-**Release status: partially complete.** The web/API regression suite and isolated chat workflows have passed; native Android, live provider delivery, and production hosting are not release-qualified. See [the current ten-phase checklist](REMAINING_WORK.md) before deploying or enabling optional integrations.
+**Release status: partially complete.** The web/API regression suite and isolated chat workflows have passed; native Android, live provider delivery, and production hosting are not release-qualified. See [the current ten-phase checklist](REMAINING_WORK.md) before deploying or enabling optional integrations. The isolated [native Android build verification](docs/ANDROID_SETUP.md) is not yet a verified APK.
 
 ## Implementation
 

@@ -73,6 +73,17 @@ try {
   const { conversation: searchGroup } = await post('/conversations/group', {
     name: `Synthetic search group ${fixtureId}`, memberIds: [peer.user.id],
   }, owner.accessToken);
+  // Earlier verification lanes share the disposable DB and may have left public spaces.
+  // Deliberately seed that shape locally too, without clearing unrelated fixture rows.
+  for (const visibility of ['public', 'public', 'private']) {
+    await prisma.communitySpace.create({
+      data: { name: `Synthetic prior ${visibility} ${randomUUID()}`, visibility,
+        members: { create: { userId: peer.user.id, role: 'owner' } } },
+    });
+  }
+  const priorPublicCommunityIds = (await prisma.communitySpace.findMany({
+    where: { visibility: 'public' }, select: { id: true },
+  })).map(row => row.id);
   // Exercise the same two accounts through independent Kotlin and Socket.IO sessions.
   const webOwner = await post('/auth/login', { identifier: owner.user.username, password, rememberMe: false });
   const liveMessages = [];
@@ -139,6 +150,7 @@ try {
       VIREXO_ANDROID_TEST_PASSWORD: password,
       VIREXO_ANDROID_TEST_ROOM_ID: conversation.id,
       VIREXO_ANDROID_TEST_SEARCH_GROUP_ID: searchGroup.id,
+      VIREXO_ANDROID_TEST_PRIOR_PUBLIC_COMMUNITIES: priorPublicCommunityIds.join(','),
       VIREXO_ANDROID_TEST_OTHER_SESSION: verifyAccessToken(webOwner.accessToken).sid,
       VIREXO_ANDROID_TEST_PEER_SESSION: verifyAccessToken(peer.accessToken).sid,
       VIREXO_ANDROID_TEST_OWNER_EMAIL: ownerEmail,

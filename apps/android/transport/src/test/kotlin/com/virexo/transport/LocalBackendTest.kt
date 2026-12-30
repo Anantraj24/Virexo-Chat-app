@@ -213,13 +213,28 @@ class LocalBackendTest {
         assertEquals(400, assertFailsWith<ApiFailure> { api.leaveGroup(identity.id, roomId) }.status)
         val publicSpace = api.createCommunity(identity.id, "Synthetic public community", "Open", "public")
         val privateSpace = api.createCommunity(identity.id, "Synthetic private community")
-        val communityPage = api.communities(identity.id, limit = 1)
-        val nextCommunity = assertNotNull(communityPage.nextCursor)
-        val remainingCommunities = api.communities(identity.id, nextCommunity, 1)
-        assertEquals(setOf(publicSpace.id, privateSpace.id),
-            (communityPage.communities + remainingCommunities.communities).map { it.id }.toSet())
-        assertNull(remainingCommunities.nextCursor)
-        assertEquals(listOf(publicSpace.id), outsider.communities(outsiderIdentity.id).communities.map { it.id })
+        val priorPublic = requireNotNull(System.getenv("VIREXO_ANDROID_TEST_PRIOR_PUBLIC_COMMUNITIES"))
+            .split(',').filter(String::isNotBlank).toSet()
+        assertTrue(priorPublic.size >= 2, "The verifier must cover a pre-populated public directory")
+        fun verifyDirectory(client: VirexoApi, accountId: String, expected: Set<String>) {
+            var cursor: String? = null
+            val found = mutableSetOf<String>()
+            repeat(expected.size) { index ->
+                val page = client.communities(accountId, cursor, limit = 1)
+                val id = page.communities.single().id
+                assertTrue(found.add(id), "A community must not repeat between pages")
+                cursor = if (index == expected.size - 1) {
+                    assertNull(page.nextCursor)
+                    null
+                } else {
+                    assertEquals(id, assertNotNull(page.nextCursor))
+                    page.nextCursor
+                }
+            }
+            assertEquals(expected, found)
+        }
+        verifyDirectory(api, identity.id, priorPublic + publicSpace.id + privateSpace.id)
+        verifyDirectory(outsider, outsiderIdentity.id, priorPublic + publicSpace.id)
         assertNull(outsider.communityDetails(outsiderIdentity.id, publicSpace.id).viewerRole)
         assertEquals(404, assertFailsWith<ApiFailure> { outsider.communityDetails(outsiderIdentity.id, privateSpace.id) }.status)
         assertEquals("SESSION_CHANGED", assertFailsWith<ApiFailure> { outsider.communities(identity.id) }.code)

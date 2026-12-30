@@ -1,0 +1,66 @@
+name: Verify isolated native Android candidate
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'verification/android-native-candidate.patch'
+      - 'apps/android/**'
+      - '.github/workflows/android-native-candidate.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-native-candidate-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  debug-candidate:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Require preinstalled and licensed SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -x "${JAVA_HOME_17_X64:?Runner JDK 17 missing}/bin/java"
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          if [[ -z "$sdk" || ! -f "$sdk/platforms/android-36/android.jar" ||
+                ! -x "$sdk/build-tools/35.0.0/aapt2" || ! -s "$sdk/licenses/android-sdk-license" ]]; then
+            echo "::error::Preinstalled API 36, Build Tools 35.0.0 and existing SDK license are required. No SDK installation or license acceptance will be attempted."
+            exit 1
+          fi
+          echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME_17_X64/bin" >> "$GITHUB_PATH"
+          echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$sdk" >> "$GITHUB_ENV"
+          echo "Preinstalled SDK prerequisites detected; no license acceptance performed."
+      - name: Apply reviewed candidate only in the disposable workflow checkout
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git hash-object apps/android/settings.gradle.kts)" = 9c550910032925068aaab8d25db2fca21d74f080
+          test ! -e apps/android/app
+          test ! -e apps/android/gradle.properties
+          printf '%s  %s\n' 89eb375968674c20599bd244b5291a11ad537f935fe398149b6bfd40f4a880c5 verification/android-native-candidate.patch | sha256sum -c -
+          git apply --check --unidiff-zero --whitespace=error-all verification/android-native-candidate.patch
+          git apply --unidiff-zero --whitespace=error-all verification/android-native-candidate.patch
+      - name: Build and check debug candidate only
+        shell: bash
+        working-directory: apps/android
+        run: |
+          set -euo pipefail
+          ./gradlew --no-daemon --console=plain -PvirexoNative=true \
+            -Pandroid.builder.sdkDownload=false \
+            :app:assembleDebug :app:lintDebug :app:testDebugUnitTest :app:assembleDebugAndroidTest
+          apk=app/build/outputs/apk/debug/app-debug.apk
+          test -s "$apk"
+          sha256sum "$apk"
+          stat -c 'Debug APK size: %s bytes' "$apk"
+          echo "Instrumentation APK compiled; no emulator/device instrumentation run or APK publication was performed."

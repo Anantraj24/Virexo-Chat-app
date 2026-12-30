@@ -16,7 +16,7 @@ Status meanings:
 ## Checkpoint recovery
 
 - [x] **VERIFIED** — Recovered visible thread refresh and remote-media playback recovery from the web checkpoint; see main commits `ee3fb96` and `c2fda11`.
-- [ ] **PARTIALLY IMPLEMENTED** — The Compose/Room checkpoint was recovered in a separate local checkout, with a source export delivered to the owner. It is not integrated into main. Its initial password-login/inbox/text-chat/outbox code, build workflow and instrumentation source are **not** an APK or proof of device behavior. Preserve newer transport changes when merging it.
+- [ ] **PARTIALLY IMPLEMENTED** — The Compose/Room checkpoint was recovered in a separate local checkout, with a source export delivered to the owner. It is not integrated into main. Its initial password-login/inbox/text-chat/outbox code is preserved as a CI-only patch applied to an ephemeral hosted runner checkout, not the default app module. It is **not** an APK or proof of device behavior. Preserve newer transport changes when merging it.
 - [ ] **EXTERNALLY BLOCKED** — Native SDK/platform/build-tool and dependency gates must pass before verified app code can be pushed. An Android SDK license decision was requested. See [manual tasks](MANUAL_TASKS.md).
 - [x] **VERIFIED** — Subsequent web, transport, benchmark and Redis checkpoints are on main; the hosted workflow passed on the evidence baseline. Keep direct main pushes recoverable; no force pushes, release publication or production data operations.
 
@@ -83,7 +83,7 @@ Status meanings:
 
 - [x] **VERIFIED** — Kotlin/JVM transport sign-in, refresh/logout, inbox, stable history, idempotent text outbox policy, and session-bound Android installation registry using disposable API tests.
 - [x] **VERIFIED** — Generic wake queue, browser subscription enrollment/revocation and synthetic delivery contracts. No actual browser-provider or Android device receipt.
-- [ ] **IMPLEMENTED BUT UNVERIFIED** — Recovered local opt-in Compose/Room candidate: initial password login, inbox, text conversation, account-scoped foreground outbox, instrumentation and build-only CI source; not on main.
+- [ ] **IMPLEMENTED BUT UNVERIFIED** — Recovered local opt-in Compose/Room candidate: initial password login, inbox, text conversation, account-scoped foreground outbox, instrumentation and an isolated build-verification patch on main; actual app module is not integrated.
 - [ ] **MISSING** — Compiled/integrated native app, secure Keystore credential restoration, WorkManager synchronization, Socket.IO client, Android Google/email OTP & profile/device flows, native messaging/media/community screens and settings, call UI/RTC, FCM device registration/refresh and background notification/deep links. Implementation must reuse existing backend contracts.
 - [ ] **PARTIALLY IMPLEMENTED** — Notification feature parity, mentions, incoming calls, group preferences, muted chat and preview privacy/cleanup must be verified end-to-end across providers and devices.
 - [ ] **EXTERNALLY BLOCKED** — SDK Platform 36 / Build Tools 35.0.0 installation, applicable license, dependency resolution, emulator/real-device tests, then signed-in isolated workflows. No installable debug APK currently verified.
@@ -104,6 +104,6 @@ Status meanings:
 
 ## Owner-only gates vs. independent engineering
 
-The immediate native gate is confirmation of the SDK terms (or a connected development environment with Android SDK and valid accepted terms already installed). The hosted gate is a correct public HTTPS API origin and an approved staging workspace with genuine provider configuration. Obtain the owner’s approval for new live-services changes; do not request credentials in chat.
+The immediate native gate is the isolated CI build using the standard GitHub runner’s preinstalled SDK and existing license files. If that fails because SDK access or accepted terms are unavailable, use a connected development environment with an authorized SDK installation. The hosted gate is a correct public HTTPS API origin and an approved staging workspace with genuine provider configuration. Obtain the owner’s approval for new live-services changes; do not request credentials in chat.
 
 In parallel, continue repository-only work: account lifecycle checks; native SDK-free contracts; source integration when buildable; remaining web UI and multi-client regressions; local sustained workload/large-history checks. Re-evaluate after each verified commit. No phase is fully release-verified merely because its local tests are green.

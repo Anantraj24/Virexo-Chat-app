@@ -4,7 +4,7 @@
 
 **Latest code evidence:** main `715c47a` passed [GitHub Actions run 52646395672](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52646395672) for web/API and SDK-free Kotlin checks. The following Kotlin community/channel admission checkpoint was locally verified. Optional Redis checks were run separately locally. The [local workload report](PERFORMANCE_REPORT.md) is not production capacity evidence.
 
-**Native gate:** recovered Compose/Room source exists outside main, but the SDK/platform/build-tool and dependency gates prevented an Android build. There is no verified APK or physical-device test. Confirm SDK terms or supply an accepted SDK environment.
+**Native gate:** [isolated native build verification](ANDROID_SETUP.md) uses the recovered Compose/Room source as a candidate patch, only applied in an ephemeral hosted CI checkout. It requires preinstalled SDK and existing license files; no new terms will be accepted. There is no verified APK or physical-device test yet.
 
 **Hosting gate:** the documented public API has not been verified healthy and the published frontend was observed using a loopback API origin. Obtain the correct HTTPS API origin and validate hosting readiness before release.
 
