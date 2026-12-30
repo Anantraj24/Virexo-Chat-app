@@ -1,6 +1,7 @@
 package com.virexo.app
 
 import android.app.Application
+import android.os.SystemClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -10,6 +11,8 @@ import com.virexo.transport.ApiFailure
 import com.virexo.transport.Chat
 import com.virexo.transport.ChatMessage
 import com.virexo.transport.Identity
+import com.virexo.transport.EmailCodeRequest
+import com.virexo.transport.LoginSession
 import com.virexo.transport.VirexoApi
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -27,19 +30,118 @@ data class ChatUi(
     val notice: String? = null,
     val queuedCount: Int = 0,
     val composer: String = "",
+    val emailCodeMode: Boolean = false,
+    val codeEmail: String? = null,
+    val resendDeadline: Long = 0L,
+    val devicesOpen: Boolean = false,
+    val devices: List<LoginSession>? = null,
 )
 class ChatViewModel(application: Application) : AndroidViewModel(application) {
     private val store = RoomTextOutbox(application)
+    private var emailAttempt: EmailCodeRequest? = null
     private val api = BuildConfig.API_ORIGIN.takeIf { it.isNotBlank() }
         ?.let { VirexoApi(it, allowLocalHttp = BuildConfig.DEBUG) }
     var state by mutableStateOf(ChatUi(notice = if (api == null) "This build has no API origin." else null))
         private set
 
-    fun login(identifier: String, password: String) = work {
-        val identity = withContext(Dispatchers.IO) { it.login(identifier, password) }
+    fun login(identifier: String, password: String) {
+        if (state.identity != null || state.emailCodeMode) return
+        work { api ->
+            val identity = withContext(Dispatchers.IO) { api.login(identifier, password) }
+            signedIn(api, identity)
+        }
+    }
+
+    fun openEmailCode() {
+        if (state.identity != null || state.emailCodeMode) return
+        work { api ->
+            val available = withContext(Dispatchers.IO) { api.authMethods().emailCode }
+            state = if (available) state.copy(emailCodeMode = true)
+                else state.copy(notice = "Email-code sign-in is unavailable. Use your password.")
+        }
+    }
+
+    fun requestCode(email: String) {
+        if (state.identity != null || !state.emailCodeMode || state.busy) return
+        val normalized = EmailCodeInput.normalizedEmail(email) ?: return
+        if (SystemClock.elapsedRealtime() < state.resendDeadline) return
+        work { api ->
+            // A resend replaces the previous attempt. Do not leave a stale UI after a failure.
+            emailAttempt = null
+            state = state.copy(codeEmail = null)
+            val attempt = withContext(Dispatchers.IO) { api.requestEmailCode(normalized) }
+            emailAttempt = attempt
+            state = state.copy(codeEmail = attempt.email,
+                resendDeadline = SystemClock.elapsedRealtime() + EmailCodeInput.resendDelayMillis,
+                notice = "If your account supports email-code sign-in, a code will be sent.")
+        }
+    }
+
+    fun verifyCode(code: String) {
+        if (state.identity != null || !state.emailCodeMode || !EmailCodeInput.validCode(code)) return
+        val attempt = emailAttempt ?: return
+        work { api ->
+            val identity = withContext(Dispatchers.IO) { api.verifyEmailCode(attempt, code) }
+            emailAttempt = null
+            signedIn(api, identity)
+        }
+    }
+
+    fun cancelEmailCode() {
+        if (state.identity != null || !state.emailCodeMode) return
+        work { api ->
+            withContext(Dispatchers.IO) { api.cancelEmailCode() }
+            emailAttempt = null
+            state = ChatUi(busy = true)
+        }
+    }
+
+    private suspend fun signedIn(api: VirexoApi, identity: Identity) {
         state = ChatUi(identity = identity, busy = true)
-        syncQueue(it)
-        loadInbox(it)
+        syncQueue(api)
+        loadInbox(api)
+    }
+
+    fun openDevices() {
+        if (state.identity == null) return
+        work { api ->
+            state = state.copy(devicesOpen = true, devices = null)
+            state = state.copy(devices = withContext(Dispatchers.IO) { api.loginSessions() })
+        }
+    }
+
+    fun closeDevices() {
+        if (state.busy) return
+        state = state.copy(devicesOpen = false, devices = null, notice = null)
+        refresh()
+    }
+
+    fun revokeDevice(id: String) {
+        val target = state.devices?.firstOrNull { it.id == id } ?: return
+        if (!state.devicesOpen || target.current) return
+        work { api ->
+            state = state.copy(devices = null)
+            val current = withContext(Dispatchers.IO) { api.revokeLoginSession(target.id) }
+            if (current) {
+                // Fail closed if the server identifies the supposedly remote device as ours.
+                val accountId = state.identity?.id
+                state = ChatUi(busy = true)
+                if (accountId != null) withContext(Dispatchers.IO) { store.discardAccount(accountId) }
+            } else {
+                state = state.copy(devices = null, notice = "Session revoked.")
+                state = state.copy(devices = withContext(Dispatchers.IO) { api.loginSessions() })
+            }
+        }
+    }
+
+    fun logoutAll() {
+        val accountId = state.identity?.id ?: return
+        if (!state.devicesOpen) return
+        work { api ->
+            withContext(Dispatchers.IO) { api.logoutAll() }
+            state = ChatUi(busy = true, notice = "All sessions signed out.")
+            withContext(Dispatchers.IO) { store.discardAccount(accountId) }
+        }
     }
 
     fun refresh() = work { api ->
@@ -125,12 +227,26 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 throw cancelled
             } catch (failure: ApiFailure) {
                 val copy = when (failure.status) {
-                    401 -> if (state.identity == null) ChatUi(notice = "Sign-in did not succeed. Check your credentials.")
-                           else ChatUi(notice = "Your session expired. Sign in again.")
+                    401 -> when {
+                        state.identity != null -> {
+                            emailAttempt = null
+                            ChatUi(notice = "Your session expired. Sign in again.")
+                        }
+                        state.emailCodeMode && failure.code == "INVALID_EMAIL_CODE" ->
+                            state.copy(notice = "That code is invalid or expired. Check it or request a new code.")
+                        state.emailCodeMode -> {
+                            emailAttempt = null
+                            state.copy(codeEmail = null, notice = "Request a new sign-in code.")
+                        }
+                        else -> ChatUi(notice = "Sign-in did not succeed. Check your credentials.")
+                    }
                     403, 404 -> state.copy(
                         room = null, messages = emptyList(), composer = "",
                         notice = "This action or conversation is not available. Refresh the inbox.",
                     )
+                    429 -> state.copy(notice = "Too many attempts. Wait before trying again.")
+                    503 -> state.copy(notice = if (state.emailCodeMode) "Email-code sign-in is unavailable. Use your password or retry later."
+                        else "The service is temporarily unavailable. Try again.")
                     else -> state.copy(notice = "The server rejected the request. Try again.")
                 }
                 state = copy

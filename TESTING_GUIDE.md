@@ -18,7 +18,7 @@ For a single command, set DATABASE_URL to that disposable local database and run
 
 Use a separate local database for manual testing (not the disposable database that the test suite clears). Copy the root .env.example values into process environment or the app's local environment files as appropriate. Do not copy live provider keys. Use console email with synthetic recipients. Run `npm run dev` to launch web and API on ports 5173 and 5000.
 
-The workspace layout browser suite controls API responses in Playwright only; these fixtures are not shipped in the client and do not prove server, realtime or sync behavior. API or end-to-end results must be logged separately. The hosted native debug APK was built and lint passed for the recovered candidate; no APK is published or approved beta declared. For local commands and exact verification scope see [Android setup](docs/ANDROID_SETUP.md).
+The workspace layout browser suite controls API responses in Playwright only; these fixtures are not shipped in the client and do not prove server, realtime or sync behavior. API or end-to-end results must be logged separately. The hosted native debug APK was built and lint passed for the integrated app and email-code/device candidate; the latter has three passing native input tests. Emulator/device runtime is unverified; no APK is published or approved beta declared. For local commands and exact verification scope see [Android setup](docs/ANDROID_SETUP.md).
 
 Historical cold-offline web shell baseline: `8419591b776ef87d7917ce6910c0618478b024eb`. See [development progress](DEVELOPMENT_PROGRESS.md) and [verification results](FINAL_VERIFICATION.md) for newer checkpoints.
 

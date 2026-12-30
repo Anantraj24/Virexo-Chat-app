@@ -47,6 +47,7 @@ jobs:
           test -f apps/android/app/build.gradle.kts
           test -f apps/android/gradle.properties
           test ! -e verification/android-native-candidate.patch
+          test ! -e verification/android-auth-ui-candidate.patch
       - name: Assemble native debug app with bounded build memory
         shell: bash
         working-directory: apps/android
@@ -71,3 +72,18 @@ jobs:
             :app:lintDebug :app:testDebugUnitTest :app:assembleDebugAndroidTest
           test -s app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
           echo "Instrumentation APK compiled; no emulator/device instrumentation run or APK publication was performed."
+
+      - name: Confirm actual auth input unit tests
+        shell: bash
+        working-directory: apps/android
+        run: |
+          set -euo pipefail
+          python3 - <<'PYTEST'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          path = Path("app/build/test-results/testDebugUnitTest/TEST-com.virexo.app.EmailCodeInputTest.xml")
+          report = ET.parse(path).getroot()
+          assert int(report.attrib["tests"]) >= 3, "Expected auth input/cooldown unit tests"
+          assert all(int(report.attrib.get(k, "0")) == 0 for k in ("failures", "errors", "skipped"))
+          print("Native auth input unit tests passed")
+          PYTEST
