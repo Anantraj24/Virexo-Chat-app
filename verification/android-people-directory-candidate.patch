@@ -1,0 +1,298 @@
+diff --git a/apps/android/app/src/main/kotlin/com/virexo/app/ChatViewModel.kt b/apps/android/app/src/main/kotlin/com/virexo/app/ChatViewModel.kt
+index c63bb59..ff7de1d 100644
+--- a/apps/android/app/src/main/kotlin/com/virexo/app/ChatViewModel.kt
++++ b/apps/android/app/src/main/kotlin/com/virexo/app/ChatViewModel.kt
+@@ -45,0 +46,7 @@ internal data class ChatUi(
++    val directoryMode: NewConversationMode? = null,
++    val directoryQuery: String = "",
++    val directoryResults: List<Identity>? = null,
++    val selectedPeople: List<Identity> = emptyList(),
++    val groupName: String = "",
++    val groupDescription: String = "",
++    val groupCreateUncertain: Boolean = false,
+@@ -167,0 +175,108 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
++    fun openDirectory(mode: NewConversationMode) {
++        if (state.identity == null || state.busy || state.room != null || state.queueOpen || state.devicesOpen) return
++        if (mode == NewConversationMode.GROUP && state.groupCreateUncertain) {
++            state = state.copy(notice = "Group creation was not confirmed. Refresh chats and check your conversations first.")
++            return
++        }
++        state = state.copy(directoryMode = mode, directoryQuery = "", directoryResults = null,
++            selectedPeople = emptyList(), groupName = "", groupDescription = "", notice = null)
++    }
++
++    fun closeDirectory() {
++        if (state.busy) return
++        state = state.copy(directoryMode = null, directoryQuery = "", directoryResults = null,
++            selectedPeople = emptyList(), groupName = "", groupDescription = "", notice = null)
++        refresh()
++    }
++
++    fun editDirectoryQuery(value: String) {
++        if (!state.busy && state.directoryMode != null) {
++            state = state.copy(directoryQuery = value.take(200), directoryResults = null, notice = null)
++        }
++    }
++
++    fun searchPeople() {
++        val accountId = state.identity?.id ?: return
++        val query = state.directoryQuery.trim()
++        if (state.directoryMode == null || query.length < 2) return
++        work { api ->
++            state = state.copy(directoryResults = null)
++            val hits = withContext(Dispatchers.IO) { api.searchUsers(accountId, query) }
++            if (state.identity?.id == accountId && state.directoryMode != null && state.directoryQuery.trim() == query) {
++                state = state.copy(directoryResults = PeopleSelection.results(accountId, hits))
++            }
++        }
++    }
++
++    fun editGroupName(value: String) {
++        if (!state.busy && state.directoryMode == NewConversationMode.GROUP && !state.groupCreateUncertain)
++            state = state.copy(groupName = value.take(100))
++    }
++
++    fun editGroupDescription(value: String) {
++        if (!state.busy && state.directoryMode == NewConversationMode.GROUP && !state.groupCreateUncertain)
++            state = state.copy(groupDescription = value.take(500))
++    }
++
++    fun toggleGroupMember(id: String) {
++        val accountId = state.identity?.id ?: return
++        if (state.busy || state.directoryMode != NewConversationMode.GROUP || state.groupCreateUncertain) return
++        val person = state.selectedPeople.firstOrNull { it.id == id }
++            ?: state.directoryResults?.firstOrNull { it.id == id } ?: return
++        state = state.copy(selectedPeople = PeopleSelection.toggle(accountId, state.selectedPeople, person))
++    }
++
++    fun startDirect(personId: String) {
++        val accountId = state.identity?.id ?: return
++        if (state.directoryMode != NewConversationMode.DIRECT ||
++            state.directoryResults?.any { it.id == personId && it.id != accountId } != true) return
++        work { api ->
++            val result = try {
++                withContext(Dispatchers.IO) { api.openDirect(accountId, personId) }
++            } catch (failure: ApiFailure) {
++                if (failure.code == "DIRECT_MESSAGE_RESTRICTED") {
++                    state = state.copy(notice = "This person does not accept new direct chats from you.")
++                    return@work
++                }
++                throw failure
++            }
++            openCreatedRoom(api, result.chat)
++        }
++    }
++
++    fun createGroup() {
++        val accountId = state.identity?.id ?: return
++        if (state.directoryMode != NewConversationMode.GROUP || state.groupCreateUncertain ||
++            !PeopleSelection.validGroup(state.groupName, state.groupDescription, state.selectedPeople)) return
++        val name = state.groupName.trim()
++        val description = state.groupDescription.trim()
++        val selected = state.selectedPeople.map(Identity::id)
++        work { api ->
++            val created = try {
++                withContext(Dispatchers.IO) { api.createGroup(accountId, name, description, selected) }
++            } catch (cancelled: CancellationException) {
++                throw cancelled
++            } catch (failure: ApiFailure) {
++                if (failure.status == 0 || failure.status in 200..299 || failure.status == 408 || failure.status >= 500) {
++                    state = state.copy(groupCreateUncertain = true,
++                        notice = "Group creation outcome is unknown. Return to chats and refresh before creating it again.")
++                    return@work
++                }
++                throw failure
++            } catch (_: Exception) {
++                state = state.copy(groupCreateUncertain = true,
++                    notice = "Group creation outcome is unknown. Return to chats and refresh before creating it again.")
++                return@work
++            }
++            openCreatedRoom(api, Chat(created.id, created.name, created.announcementOnly))
++        }
++    }
++
++    private suspend fun openCreatedRoom(api: VirexoApi, room: Chat) {
++        state = state.copy(directoryMode = null, directoryResults = null, directoryQuery = "",
++            selectedPeople = emptyList(), groupName = "", groupDescription = "",
++            chats = listOf(room) + state.chats.filterNot { it.id == room.id },
++            room = room, messages = emptyList(), composer = "", replyTarget = null, olderCursor = null, unreadCount = null)
++        loadRoom(api, room)
++    }
++
+@@ -330 +445 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
+-        state = state.copy(chats = chats)
++        state = state.copy(chats = chats, groupCreateUncertain = false)
+diff --git a/apps/android/app/src/main/kotlin/com/virexo/app/MainActivity.kt b/apps/android/app/src/main/kotlin/com/virexo/app/MainActivity.kt
+index 40ce073..6cc2327 100644
+--- a/apps/android/app/src/main/kotlin/com/virexo/app/MainActivity.kt
++++ b/apps/android/app/src/main/kotlin/com/virexo/app/MainActivity.kt
+@@ -45 +45 @@ private fun VirexoScreen(model: ChatViewModel = viewModel()) {
+-    BackHandler(enabled = !ui.busy && (ui.room != null || ui.devicesOpen || ui.emailCodeMode || ui.queueOpen)) {
++    BackHandler(enabled = !ui.busy && (ui.room != null || ui.devicesOpen || ui.emailCodeMode || ui.queueOpen || ui.directoryMode != null)) {
+@@ -46,0 +47 @@ private fun VirexoScreen(model: ChatViewModel = viewModel()) {
++            ui.directoryMode != null -> model.closeDirectory()
+@@ -56 +57,7 @@ private fun VirexoScreen(model: ChatViewModel = viewModel()) {
+-                title = { Text(if (ui.queueOpen) "Pending messages" else if (ui.devicesOpen) "Linked devices" else ui.room?.name ?: "Virexo") },
++                title = { Text(when {
++                    ui.directoryMode == NewConversationMode.DIRECT -> "New chat"
++                    ui.directoryMode == NewConversationMode.GROUP -> "New group"
++                    ui.queueOpen -> "Pending messages"
++                    ui.devicesOpen -> "Linked devices"
++                    else -> ui.room?.name ?: "Virexo"
++                }) },
+@@ -58 +65,2 @@ private fun VirexoScreen(model: ChatViewModel = viewModel()) {
+-                    if (ui.queueOpen) TextButton(onClick = model::closeQueue, enabled = !ui.busy) { Text("Back") }
++                    if (ui.directoryMode != null) TextButton(onClick = model::closeDirectory, enabled = !ui.busy) { Text("Chats") }
++                    else if (ui.queueOpen) TextButton(onClick = model::closeQueue, enabled = !ui.busy) { Text("Back") }
+@@ -63 +71 @@ private fun VirexoScreen(model: ChatViewModel = viewModel()) {
+-                    if (ui.identity != null && ui.room == null && !ui.devicesOpen && !ui.queueOpen) {
++                    if (ui.identity != null && ui.room == null && !ui.devicesOpen && !ui.queueOpen && ui.directoryMode == null) {
+@@ -77,0 +86 @@ private fun VirexoScreen(model: ChatViewModel = viewModel()) {
++                ui.directoryMode != null -> PeopleDirectoryScreen(ui, model)
+@@ -88,0 +98,6 @@ private fun VirexoScreen(model: ChatViewModel = viewModel()) {
++                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
++                        Button(onClick = { model.openDirectory(NewConversationMode.DIRECT) }, enabled = !ui.busy,
++                            modifier = Modifier.weight(1f)) { Text("New chat") }
++                        OutlinedButton(onClick = { model.openDirectory(NewConversationMode.GROUP) },
++                            enabled = !ui.busy && !ui.groupCreateUncertain, modifier = Modifier.weight(1f)) { Text("New group") }
++                    }
+@@ -105,0 +121,71 @@ private fun VirexoScreen(model: ChatViewModel = viewModel()) {
++@Composable
++private fun PeopleDirectoryScreen(ui: ChatUi, model: ChatViewModel) {
++    val groupMode = ui.directoryMode == NewConversationMode.GROUP
++    val selected = ui.selectedPeople.mapTo(HashSet()) { it.id }
++    val results = ui.directoryResults
++    val enabled = !ui.busy && !ui.groupCreateUncertain
++    var confirmGroup by remember { mutableStateOf(false) }
++    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
++        LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
++            if (groupMode) item(key = "group-fields") {
++                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
++                    OutlinedTextField(ui.groupName, model::editGroupName, Modifier.fillMaxWidth(),
++                        label = { Text("Group name") }, singleLine = true, enabled = enabled)
++                    OutlinedTextField(ui.groupDescription, model::editGroupDescription, Modifier.fillMaxWidth(),
++                        label = { Text("Description (optional)") }, maxLines = 3, enabled = enabled)
++                    Text("Selected members (${ui.selectedPeople.size}/${PeopleSelection.maxMembers})",
++                        style = MaterialTheme.typography.titleMedium)
++                    if (ui.selectedPeople.isEmpty()) Text("Search for people to add.")
++                    ui.selectedPeople.forEach { person ->
++                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
++                            Text(person.displayName.ifBlank { person.username }, modifier = Modifier.weight(1f))
++                            TextButton(onClick = { model.toggleGroupMember(person.id) }, enabled = enabled) { Text("Remove") }
++                        }
++                    }
++                }
++            }
++            item(key = "people-search") {
++                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
++                    Text(if (groupMode) "Find members" else "Find someone to message", style = MaterialTheme.typography.titleLarge)
++                    OutlinedTextField(ui.directoryQuery, model::editDirectoryQuery, Modifier.fillMaxWidth(),
++                        label = { Text("Name or username") }, singleLine = true, enabled = enabled)
++                    Button(onClick = model::searchPeople, enabled = enabled && ui.directoryQuery.trim().length >= 2) {
++                        Text("Search people")
++                    }
++                    if (results != null && results.isEmpty() && !ui.busy) Text("No matching people.")
++                }
++            }
++            items(results.orEmpty(), key = { "person:${it.id}" }) { person ->
++                val chosen = person.id in selected
++                OutlinedCard(Modifier.fillMaxWidth()) {
++                    Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
++                        Column(Modifier.weight(1f).padding(end = 6.dp)) {
++                            Text(person.displayName.ifBlank { person.username }, style = MaterialTheme.typography.titleMedium)
++                            Text("@${person.username}", style = MaterialTheme.typography.bodySmall)
++                        }
++                        TextButton(
++                            onClick = { if (groupMode) model.toggleGroupMember(person.id) else model.startDirect(person.id) },
++                            enabled = enabled && (!groupMode || chosen || selected.size < PeopleSelection.maxMembers),
++                        ) { Text(if (!groupMode) "Message" else if (chosen) "Remove" else "Add") }
++                    }
++                }
++            }
++        }
++        if (groupMode) {
++            Button(onClick = { confirmGroup = true }, modifier = Modifier.fillMaxWidth(),
++                enabled = enabled && PeopleSelection.validGroup(ui.groupName, ui.groupDescription, ui.selectedPeople)) {
++                Text("Create group")
++            }
++        }
++    }
++    if (confirmGroup) {
++        AlertDialog(
++            onDismissRequest = { confirmGroup = false },
++            title = { Text("Create this group?") },
++            text = { Text("This creates a group named ${ui.groupName.trim()} with ${ui.selectedPeople.size} selected members.") },
++            confirmButton = { TextButton(onClick = { confirmGroup = false; model.createGroup() }, enabled = enabled) { Text("Create") } },
++            dismissButton = { TextButton(onClick = { confirmGroup = false }) { Text("Cancel") } },
++        )
++    }
++}
++
+diff --git a/apps/android/app/src/main/kotlin/com/virexo/app/PeopleSelection.kt b/apps/android/app/src/main/kotlin/com/virexo/app/PeopleSelection.kt
+new file mode 100644
+index 0000000..fad2269
+--- /dev/null
++++ b/apps/android/app/src/main/kotlin/com/virexo/app/PeopleSelection.kt
+@@ -0,0 +1,23 @@
++package com.virexo.app
++
++import com.virexo.transport.Identity
++
++internal enum class NewConversationMode { DIRECT, GROUP }
++
++internal object PeopleSelection {
++    const val maxMembers = 20
++
++    fun results(accountId: String, hits: List<Identity>): List<Identity> =
++        hits.filter { it.id != accountId }.distinctBy(Identity::id)
++
++    fun toggle(accountId: String, selected: List<Identity>, person: Identity): List<Identity> {
++        if (person.id == accountId) return selected
++        if (selected.any { it.id == person.id }) return selected.filterNot { it.id == person.id }
++        if (selected.size >= maxMembers) return selected
++        return selected + person
++    }
++
++    fun validGroup(name: String, description: String, selected: List<Identity>): Boolean =
++        name.trim().length in 1..100 && description.trim().length <= 500 &&
++            selected.size in 1..maxMembers && selected.distinctBy(Identity::id).size == selected.size
++}
+diff --git a/apps/android/app/src/test/kotlin/com/virexo/app/PeopleSelectionTest.kt b/apps/android/app/src/test/kotlin/com/virexo/app/PeopleSelectionTest.kt
+new file mode 100644
+index 0000000..3e3e721
+--- /dev/null
++++ b/apps/android/app/src/test/kotlin/com/virexo/app/PeopleSelectionTest.kt
+@@ -0,0 +1,33 @@
++package com.virexo.app
++
++import com.virexo.transport.Identity
++import org.junit.Assert.*
++import org.junit.Test
++
++class PeopleSelectionTest {
++    private fun person(id: String) = Identity(id, id, id)
++
++    @Test fun omitsSelfAndDeduplicatesSearchHits() {
++        assertEquals(listOf(person("a"), person("b")),
++            PeopleSelection.results("self", listOf(person("a"), person("self"), person("b"), person("a"))))
++    }
++
++    @Test fun selectionPersistsAcrossSearchesAndTogglesById() {
++        val original = PeopleSelection.toggle("self", emptyList(), person("a"))
++        assertEquals(original, PeopleSelection.toggle("self", original, person("self")))
++        val both = PeopleSelection.toggle("self", original, person("b"))
++        assertEquals(listOf(person("a"), person("b")), both)
++        assertEquals(listOf(person("b")), PeopleSelection.toggle("self", both, Identity("a", "updated", "")))
++    }
++
++    @Test fun validatesNameLimitsAndCapsTheNumberOfSelectedMembers() {
++        val max = (1..PeopleSelection.maxMembers).map { person("u$it") }
++        assertEquals(max, PeopleSelection.toggle("self", max, person("extra")))
++        assertTrue(PeopleSelection.validGroup(" Study group ", "", max))
++        assertFalse(PeopleSelection.validGroup(" ", "", max))
++        assertFalse(PeopleSelection.validGroup("g".repeat(101), "", max))
++        assertFalse(PeopleSelection.validGroup("Valid", "x".repeat(501), max))
++        assertFalse(PeopleSelection.validGroup("Valid", "", emptyList()))
++        assertFalse(PeopleSelection.validGroup("Valid", "", listOf(person("a"), person("a"))))
++    }
++}
