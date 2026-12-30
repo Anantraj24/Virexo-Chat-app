@@ -1,0 +1,234 @@
+diff --git a/apps/android/app/src/main/kotlin/com/virexo/app/CallAudioRoute.kt b/apps/android/app/src/main/kotlin/com/virexo/app/CallAudioRoute.kt
+new file mode 100644
+index 0000000..78e7ef0
+--- /dev/null
++++ b/apps/android/app/src/main/kotlin/com/virexo/app/CallAudioRoute.kt
+@@ -0,0 +1,37 @@
++package com.virexo.app
++
++internal data class CallAudioRoute(val id: Int, val label: String)
++
++internal data class CallAudioRoutes(
++    val choices: List<CallAudioRoute> = emptyList(),
++    val selectedId: Int? = null,
++    val selectedLabel: String = "System route",
++    val feedback: String? = null,
++)
++
++/** Routing state is a platform observation, not a claim that an accepted request has taken effect. */
++internal object CallAudioRoutePolicy {
++    const val SYSTEM_DEFAULT = -1
++    const val LEGACY_SPEAKER = -2
++
++    fun modern(devices: List<CallAudioRoute>, current: CallAudioRoute?, feedback: String? = null): CallAudioRoutes {
++        val clean = devices.filter { it.id >= 0 && it.label.isNotBlank() }.distinctBy { it.id }
++            .sortedWith(compareBy<CallAudioRoute> { it.label }.thenBy { it.id })
++        val observed = current?.takeIf { it.id >= 0 && it.label.isNotBlank() }
++        return CallAudioRoutes(
++            listOf(CallAudioRoute(SYSTEM_DEFAULT, "System default")) + clean,
++            observed?.id,
++            observed?.label ?: "System route",
++            feedback,
++        )
++    }
++
++    fun legacy(speaker: Boolean, feedback: String? = null) = CallAudioRoutes(
++        listOf(CallAudioRoute(SYSTEM_DEFAULT, "System default"), CallAudioRoute(LEGACY_SPEAKER, "Speaker")),
++        if (speaker) LEGACY_SPEAKER else null,
++        if (speaker) "Speaker" else "System route",
++        feedback,
++    )
++
++    fun mayRequest(routes: CallAudioRoutes, id: Int) = routes.choices.any { it.id == id }
++}
+diff --git a/apps/android/app/src/main/kotlin/com/virexo/app/NativeCallController.kt b/apps/android/app/src/main/kotlin/com/virexo/app/NativeCallController.kt
+index a32834d..2174f6d 100644
+--- a/apps/android/app/src/main/kotlin/com/virexo/app/NativeCallController.kt
++++ b/apps/android/app/src/main/kotlin/com/virexo/app/NativeCallController.kt
+@@ -19 +19 @@ internal data class NativeCallUi(
+-    val speaker: Boolean = false,
++    val audioRoutes: CallAudioRoutes = CallAudioRoutes(),
+@@ -73 +73 @@ internal class NativeCallController(
+-        state = state.copy(localVideo = null, remoteVideo = null, mediaConnected = false, micMuted = false, cameraOff = false, speaker = false)
++        state = state.copy(localVideo = null, remoteVideo = null, mediaConnected = false, micMuted = false, cameraOff = false, audioRoutes = CallAudioRoutes())
+@@ -255 +255,2 @@ internal class NativeCallController(
+-                    onError = { scope.launch { if (active()) failMedia(call) } })
++                    onError = { scope.launch { if (active()) failMedia(call) } },
++                    onAudioRoutes = { routes -> scope.launch { if (active() && media != null) state = state.copy(audioRoutes = routes) } })
+@@ -281 +282 @@ internal class NativeCallController(
+-    fun speaker() {
++    fun selectAudioRoute(id: Int) {
+@@ -283,2 +284 @@ internal class NativeCallController(
+-        val enabled = !state.speaker
+-        engine.speaker(enabled); state = state.copy(speaker = enabled)
++        if (state.mediaConnected && CallAudioRoutePolicy.mayRequest(state.audioRoutes, id)) engine.selectAudioRoute(id)
+diff --git a/apps/android/app/src/main/kotlin/com/virexo/app/NativeCallScreen.kt b/apps/android/app/src/main/kotlin/com/virexo/app/NativeCallScreen.kt
+index 33b93cd..41ccbbe 100644
+--- a/apps/android/app/src/main/kotlin/com/virexo/app/NativeCallScreen.kt
++++ b/apps/android/app/src/main/kotlin/com/virexo/app/NativeCallScreen.kt
+@@ -47,0 +48 @@ internal fun NativeCallControls(ui: ChatUi, model: ChatViewModel, room: Chat? =
++    var routeMenu by remember(state.call?.id) { mutableStateOf(false) }
+@@ -88 +89,13 @@ internal fun NativeCallControls(ui: ChatUi, model: ChatViewModel, room: Chat? =
+-                            TextButton(onClick = controller::speaker) { Text(if (state.speaker) "Earpiece" else "Speaker") }
++                            Box {
++                                TextButton(onClick = { routeMenu = true }, enabled = state.audioRoutes.choices.isNotEmpty()) {
++                                    Text("Audio output")
++                                }
++                                DropdownMenu(expanded = routeMenu && state.audioRoutes.choices.isNotEmpty(), onDismissRequest = { routeMenu = false }) {
++                                    state.audioRoutes.choices.forEach { route ->
++                                        DropdownMenuItem(text = { Text(route.label) }, onClick = {
++                                            routeMenu = false
++                                            controller.selectAudioRoute(route.id)
++                                        })
++                                    }
++                                }
++                            }
+@@ -89,0 +103,2 @@ internal fun NativeCallControls(ui: ChatUi, model: ChatViewModel, room: Chat? =
++                        Text("Current audio: ${state.audioRoutes.selectedLabel}", style = MaterialTheme.typography.bodySmall)
++                        state.audioRoutes.feedback?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+diff --git a/apps/android/app/src/main/kotlin/com/virexo/app/NativePeerMedia.kt b/apps/android/app/src/main/kotlin/com/virexo/app/NativePeerMedia.kt
+index 11a4ac1..1080599 100644
+--- a/apps/android/app/src/main/kotlin/com/virexo/app/NativePeerMedia.kt
++++ b/apps/android/app/src/main/kotlin/com/virexo/app/NativePeerMedia.kt
+@@ -4,0 +5 @@ import android.media.AudioDeviceInfo
++import android.media.AudioDeviceCallback
+@@ -6,0 +8,2 @@ import android.os.Build
++import android.os.Handler
++import android.os.Looper
+@@ -23,0 +27 @@ internal class NativePeerMedia(
++    private val onAudioRoutes: (CallAudioRoutes) -> Unit,
+@@ -44,0 +49,2 @@ internal class NativePeerMedia(
++    private var deviceCallback: AudioDeviceCallback? = null
++    private var removeRouteListener: (() -> Unit)? = null
+@@ -74,0 +81 @@ internal class NativePeerMedia(
++            observeAudioRoutes(it)
+@@ -187,7 +194,43 @@ internal class NativePeerMedia(
+-    fun speaker(enabled: Boolean) = submit {
+-        audio?.let { manager ->
+-            if (Build.VERSION.SDK_INT >= 31) {
+-                if (enabled) manager.availableCommunicationDevices.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
+-                    ?.let { manager.setCommunicationDevice(it) }
+-                else manager.clearCommunicationDevice()
+-            } else manager.isSpeakerphoneOn = enabled
++    private fun routeLabel(device: AudioDeviceInfo): String {
++        val kind = when (device.type) {
++            AudioDeviceInfo.TYPE_BUILTIN_EARPIECE -> "Earpiece"
++            AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> "Speaker"
++            AudioDeviceInfo.TYPE_BLUETOOTH_SCO, AudioDeviceInfo.TYPE_BLE_HEADSET,
++            AudioDeviceInfo.TYPE_BLE_SPEAKER, AudioDeviceInfo.TYPE_HEARING_AID -> "Bluetooth"
++            AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_WIRED_HEADPHONES -> "Wired audio"
++            AudioDeviceInfo.TYPE_USB_DEVICE, AudioDeviceInfo.TYPE_USB_HEADSET -> "USB audio"
++            else -> "Other audio"
++        }
++        // System-provided display name stays in the call UI, never sent or logged.
++        val name = device.productName?.toString()?.trim()?.take(48).orEmpty()
++        return if (kind in setOf("Bluetooth", "Wired audio", "USB audio", "Other audio") && name.isNotEmpty()) "$kind: $name" else kind
++    }
++
++    private fun readRoutes(manager: AudioManager, feedback: String? = null): CallAudioRoutes =
++        if (Build.VERSION.SDK_INT >= 31) {
++            val devices = manager.availableCommunicationDevices.filter { it.isSink }.map { CallAudioRoute(it.id, routeLabel(it)) }
++            val current = manager.communicationDevice?.let { CallAudioRoute(it.id, routeLabel(it)) }
++            CallAudioRoutePolicy.modern(devices, current, feedback)
++        } else CallAudioRoutePolicy.legacy(manager.isSpeakerphoneOn, feedback)
++
++    private fun publishRoutes(manager: AudioManager, feedback: String? = null) {
++        if (!closed.get()) onAudioRoutes(runCatching { readRoutes(manager, feedback) }
++            .getOrElse { CallAudioRoutes(feedback = "Audio route unavailable on this device.") })
++    }
++
++    private fun observeAudioRoutes(manager: AudioManager) {
++        if (Build.VERSION.SDK_INT >= 31) {
++            // Notify only while this foreground media engine owns the call; no Bluetooth scanning.
++            val listener = AudioManager.OnCommunicationDeviceChangedListener { publishRoutes(manager) }
++            runCatching {
++                manager.addOnCommunicationDeviceChangedListener(executor, listener)
++                removeRouteListener = { manager.removeOnCommunicationDeviceChangedListener(listener) }
++            }
++            val callback = object : AudioDeviceCallback() {
++                override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) { submit { publishRoutes(manager) } }
++                override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) { submit { publishRoutes(manager) } }
++            }
++            runCatching {
++                manager.registerAudioDeviceCallback(callback, Handler(Looper.getMainLooper()))
++                deviceCallback = callback
++            }
+@@ -194,0 +238,25 @@ internal class NativePeerMedia(
++        publishRoutes(manager)
++    }
++
++    fun selectAudioRoute(id: Int) = submit {
++        val manager = audio ?: return@submit
++        val outcome = runCatching {
++            if (!CallAudioRoutePolicy.mayRequest(readRoutes(manager), id)) return@runCatching "Audio output is no longer available."
++            if (Build.VERSION.SDK_INT >= 31) {
++                if (id == CallAudioRoutePolicy.SYSTEM_DEFAULT) {
++                    manager.clearCommunicationDevice()
++                    null
++                } else {
++                    val device = manager.availableCommunicationDevices.firstOrNull { it.isSink && it.id == id }
++                        ?: return@runCatching "Audio output is no longer available."
++                    if (!manager.setCommunicationDevice(device)) "Audio output selection was rejected."
++                    else if (manager.communicationDevice?.id != id) "Waiting for the system route."
++                    else null
++                }
++            } else {
++                manager.isSpeakerphoneOn = id == CallAudioRoutePolicy.LEGACY_SPEAKER
++                if (manager.isSpeakerphoneOn != (id == CallAudioRoutePolicy.LEGACY_SPEAKER)) "Audio output selection was not confirmed."
++                else null
++            }
++        }.getOrElse { "Audio output unavailable on this device." }
++        publishRoutes(manager, outcome)
+@@ -214,0 +283,4 @@ internal class NativePeerMedia(
++            runCatching { removeRouteListener?.invoke() }
++            removeRouteListener = null
++            runCatching { deviceCallback?.let { audio?.unregisterAudioDeviceCallback(it) } }
++            deviceCallback = null
+@@ -216,2 +288,2 @@ internal class NativePeerMedia(
+-                if (Build.VERSION.SDK_INT >= 31) audio?.clearCommunicationDevice()
+-                originalSpeaker?.let { audio?.isSpeakerphoneOn = it }
++                if (originalMode != null && Build.VERSION.SDK_INT >= 31) audio?.clearCommunicationDevice()
++                if (Build.VERSION.SDK_INT < 31) originalSpeaker?.let { audio?.isSpeakerphoneOn = it }
+diff --git a/apps/android/app/src/test/kotlin/com/virexo/app/CallAudioRouteTest.kt b/apps/android/app/src/test/kotlin/com/virexo/app/CallAudioRouteTest.kt
+new file mode 100644
+index 0000000..83383f2
+--- /dev/null
++++ b/apps/android/app/src/test/kotlin/com/virexo/app/CallAudioRouteTest.kt
+@@ -0,0 +1,37 @@
++package com.virexo.app
++
++import org.junit.Assert.*
++import org.junit.Test
++
++class CallAudioRouteTest {
++    @Test fun onlyActualPlatformRoutesAreSelectable() {
++        val routes = CallAudioRoutePolicy.modern(
++            listOf(CallAudioRoute(5, "Bluetooth"), CallAudioRoute(2, "Speaker"), CallAudioRoute(5, "Duplicate"),
++                CallAudioRoute(-1, "Invalid"), CallAudioRoute(9, "")),
++            CallAudioRoute(2, "Speaker"),
++        )
++        assertEquals(listOf(-1, 5, 2), routes.choices.map { it.id })
++        assertEquals(2, routes.selectedId)
++        assertTrue(CallAudioRoutePolicy.mayRequest(routes, 5))
++        assertFalse(CallAudioRoutePolicy.mayRequest(routes, 9))
++        assertFalse(CallAudioRoutePolicy.mayRequest(routes, -2))
++    }
++
++    @Test fun acceptedButUnobservedRequestDoesNotClaimRouteChanged() {
++        val routes = CallAudioRoutePolicy.modern(
++            listOf(CallAudioRoute(5, "Bluetooth")), CallAudioRoute(2, "Speaker"), "Waiting for the system route.",
++        )
++        assertEquals("Speaker", routes.selectedLabel)
++        assertEquals(2, routes.selectedId)
++        assertFalse(CallAudioRoutePolicy.mayRequest(routes, 2))
++        assertEquals("Waiting for the system route.", routes.feedback)
++    }
++
++    @Test fun legacyDefaultDoesNotClaimEarpieceOrBluetooth() {
++        val routes = CallAudioRoutePolicy.legacy(false)
++        assertNull(routes.selectedId)
++        assertEquals("System route", routes.selectedLabel)
++        assertFalse(CallAudioRoutePolicy.mayRequest(routes, 5))
++        assertEquals("Speaker", CallAudioRoutePolicy.legacy(true).selectedLabel)
++    }
++}
