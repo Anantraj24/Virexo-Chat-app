@@ -1,0 +1,464 @@
+diff --git a/apps/android/app/src/main/kotlin/com/virexo/app/ChatViewModel.kt b/apps/android/app/src/main/kotlin/com/virexo/app/ChatViewModel.kt
+index 91b3d20..c63bb59 100644
+--- a/apps/android/app/src/main/kotlin/com/virexo/app/ChatViewModel.kt
++++ b/apps/android/app/src/main/kotlin/com/virexo/app/ChatViewModel.kt
+@@ -13,0 +14 @@ import com.virexo.transport.Identity
++import com.virexo.transport.HistoryCursor
+@@ -41,0 +43,3 @@ internal data class ChatUi(
++    val olderCursor: HistoryCursor? = null,
++    val unreadCount: Int? = null,
++    val latestRevision: Long = 0,
+@@ -214 +218 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
+-        state = state.copy(room = room, messages = emptyList(), composer = "", replyTarget = null)
++        state = state.copy(room = room, messages = emptyList(), composer = "", replyTarget = null, olderCursor = null, unreadCount = null)
+@@ -220 +224 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
+-        state = state.copy(room = null, messages = emptyList(), composer = "", replyTarget = null, notice = null)
++        state = state.copy(room = null, messages = emptyList(), composer = "", replyTarget = null, olderCursor = null, unreadCount = null, notice = null)
+@@ -229 +233 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
+-        if (state.busy || state.room == null || state.room?.announcementOnly == true) return
++        if (state.busy || state.room == null || state.room?.canPost != true) return
+@@ -277,0 +282 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
++        if (!room.canPost) return
+@@ -327,0 +333,69 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
++    fun loadOlder() {
++        val room = state.room ?: return
++        val accountId = state.identity?.id ?: return
++        val boundary = state.olderCursor ?: return
++        if (state.queueOpen || state.devicesOpen) return
++        work { api ->
++            val page = withContext(Dispatchers.IO) {
++                api.messagePage(room.id, olderThan = boundary, expectedAccountId = accountId)
++            }
++            if (state.room?.id == room.id && state.olderCursor == boundary && state.identity?.id == accountId) {
++                state = state.copy(messages = HistoryWindow.prepend(state.messages, boundary, page),
++                    olderCursor = page.next, unreadCount = page.unreadCount ?: state.unreadCount)
++            }
++        }
++    }
++
++    fun markRoomRead() {
++        val room = state.room ?: return
++        val accountId = state.identity?.id ?: return
++        if (state.queueOpen || state.devicesOpen || (state.unreadCount ?: 0) == 0) return
++        work { api ->
++            val receipt = withContext(Dispatchers.IO) { api.markRead(accountId, room.id) }
++            if (state.room?.id == room.id && state.identity?.id == accountId) {
++                state = state.copy(unreadCount = receipt.unreadCount)
++            }
++        }
++    }
++
++    fun editMessage(messageId: String, text: String) {
++        val accountId = state.identity?.id ?: return
++        val room = state.room ?: return
++        val original = state.messages.firstOrNull { it.id == messageId && it.senderId == accountId && !it.deleted } ?: return
++        val content = text.trim().takeIf { it.isNotEmpty() && it.length <= 2000 && it != original.content } ?: return
++        mutateMessage(room, accountId) { api -> api.editText(accountId, messageId, content) }
++    }
++
++    fun deleteMessage(messageId: String) {
++        val accountId = state.identity?.id ?: return
++        val room = state.room ?: return
++        if (state.messages.none { it.id == messageId && it.senderId == accountId && !it.deleted }) return
++        mutateMessage(room, accountId) { api -> api.deleteForEveryone(accountId, messageId) }
++    }
++
++    private fun mutateMessage(room: Chat, accountId: String, mutation: (VirexoApi) -> ChatMessage) {
++        if (state.queueOpen || state.devicesOpen) return
++        work { api ->
++            val updated = try {
++                withContext(Dispatchers.IO) { mutation(api) }
++            } catch (failure: ApiFailure) {
++                if (failure.status !in setOf(403, 404)) throw failure
++                // Distinguish a denied message operation from revoked conversation access.
++                try {
++                    loadRoom(api, room)
++                } catch (check: Exception) {
++                    // Do not retain private room content when an access denial cannot be revalidated.
++                    state = state.copy(room = null, messages = emptyList(), olderCursor = null,
++                        unreadCount = null, replyTarget = null, composer = "")
++                    throw check
++                }
++                state = state.copy(notice = "This message action was not allowed. Messages refreshed.")
++                return@work
++            }
++            if (state.identity?.id == accountId && state.room?.id == room.id) {
++                state = state.copy(messages = state.messages.map { if (it.id == updated.id) updated else it },
++                    replyTarget = if (state.replyTarget?.id == updated.id) updated else state.replyTarget)
++            }
++        }
++    }
++
+@@ -329 +403,4 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
+-        val messages = withContext(Dispatchers.IO) { api.recentMessages(room.id) }
++        val accountId = state.identity?.id ?: return
++        val (details, page) = withContext(Dispatchers.IO) {
++            api.conversationDetails(accountId, room.id) to api.messagePage(room.id, expectedAccountId = accountId)
++        }
+@@ -331,2 +408,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
+-        val updatedTarget = target?.let { selected -> messages.firstOrNull { it.id == selected.id } ?: selected }
+-        state = state.copy(room = room, messages = messages, replyTarget = updatedTarget)
++        val updatedTarget = target?.let { selected -> page.messages.firstOrNull { it.id == selected.id } }
++        // Drop earlier cached pages (including old reply previews) on fresh authorization.
++        state = state.copy(room = details, messages = page.messages, replyTarget = updatedTarget,
++            olderCursor = page.next, unreadCount = page.unreadCount, latestRevision = state.latestRevision + 1,
++            notice = if (target != null && updatedTarget == null)
++                "Reply target is no longer loaded. Your text is retained; select the target again."
++            else state.notice)
+@@ -365 +447 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
+-                        room = null, messages = emptyList(), composer = "", replyTarget = null,
++                        room = null, messages = emptyList(), composer = "", replyTarget = null, olderCursor = null, unreadCount = null,
+diff --git a/apps/android/app/src/main/kotlin/com/virexo/app/HistoryWindow.kt b/apps/android/app/src/main/kotlin/com/virexo/app/HistoryWindow.kt
+new file mode 100644
+index 0000000..73bf741
+--- /dev/null
++++ b/apps/android/app/src/main/kotlin/com/virexo/app/HistoryWindow.kt
+@@ -0,0 +1,19 @@
++package com.virexo.app
++
++import com.virexo.transport.ApiFailure
++import com.virexo.transport.ChatMessage
++import com.virexo.transport.HistoryCursor
++import com.virexo.transport.MessagePage
++
++/** Pages are oldest-first. A refresh replaces, rather than merges, older potentially stale data. */
++internal object HistoryWindow {
++    fun prepend(current: List<ChatMessage>, boundary: HistoryCursor, page: MessagePage): List<ChatMessage> {
++        val currentIds = current.mapTo(HashSet()) { it.id }
++        val olderIds = page.messages.mapTo(HashSet()) { it.id }
++        if (olderIds.size != page.messages.size || currentIds.size != current.size ||
++            olderIds.any { it in currentIds } || page.next == boundary ||
++            (page.messages.isEmpty() && page.next != null)
++        ) throw ApiFailure(0, "INVALID_HISTORY_PAGE")
++        return page.messages + current
++    }
++}
+diff --git a/apps/android/app/src/main/kotlin/com/virexo/app/MainActivity.kt b/apps/android/app/src/main/kotlin/com/virexo/app/MainActivity.kt
+index 94170e4..40ce073 100644
+--- a/apps/android/app/src/main/kotlin/com/virexo/app/MainActivity.kt
++++ b/apps/android/app/src/main/kotlin/com/virexo/app/MainActivity.kt
+@@ -14,0 +15 @@ import androidx.compose.foundation.lazy.items
++import androidx.compose.foundation.lazy.rememberLazyListState
+@@ -99,23 +100,72 @@ private fun VirexoScreen(model: ChatViewModel = viewModel()) {
+-                else -> {
+-                    TextButton(onClick = model::refresh, enabled = !ui.busy) { Text("Refresh messages") }
+-                    LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+-                        items(ui.messages, key = { it.id }) { message ->
+-                            Card(Modifier.fillMaxWidth()) {
+-                                Column(Modifier.padding(12.dp)) {
+-                                    Text(if (message.senderId == ui.identity.id) "You" else "Member",
+-                                        style = MaterialTheme.typography.labelMedium)
+-                                    if (!message.deleted && message.replyToId != null) {
+-                                        val parent = ui.messages.firstOrNull { it.id == message.replyToId }
+-                                        Text(if (parent?.deleted == true) "Reply to deleted message" else
+-                                            "Reply to: ${parent?.content?.take(80)?.takeIf(String::isNotBlank) ?: "earlier message"}",
+-                                            style = MaterialTheme.typography.labelMedium)
+-                                    }
+-                                    Text(if (message.deleted) "Message deleted" else message.content)
+-                                    if (!message.deleted && message.edited) Text("Edited", style = MaterialTheme.typography.labelSmall)
+-                                    if (!message.deleted && message.senderId == ui.identity.id) {
+-                                        message.status?.let { status ->
+-                                            Text(status.replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.labelSmall)
+-                                        }
+-                                    }
+-                                    if (!message.deleted && !ui.room.announcementOnly) {
+-                                        TextButton(onClick = { model.chooseReply(message.id) }, enabled = !ui.busy) { Text("Reply") }
++                else -> key(ui.room.id) { ConversationPane(ui, model) }
++            }
++        }
++    }
++}
++
++@Composable
++private fun ConversationPane(ui: ChatUi, model: ChatViewModel) {
++    val room = ui.room ?: return
++    val account = ui.identity ?: return
++    val list = rememberLazyListState()
++    var editing by remember { mutableStateOf<com.virexo.transport.ChatMessage?>(null) }
++    var deleting by remember { mutableStateOf<com.virexo.transport.ChatMessage?>(null) }
++    val format = remember { DateTimeFormatter.ofLocalizedDateTime(FormatStyle.SHORT).withZone(ZoneId.systemDefault()) }
++    LaunchedEffect(room.id, ui.latestRevision) {
++        if (ui.messages.isNotEmpty()) list.scrollToItem(ui.messages.lastIndex + if (ui.olderCursor != null) 1 else 0)
++    }
++    Column(Modifier.fillMaxSize()) {
++        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
++            TextButton(onClick = model::refresh, enabled = !ui.busy) { Text("Refresh") }
++            if ((ui.unreadCount ?: 0) > 0) {
++                TextButton(onClick = model::markRoomRead, enabled = !ui.busy) { Text("Mark read (${ui.unreadCount})") }
++            }
++        }
++        LazyColumn(state = list, modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
++            if (ui.olderCursor != null) {
++                item(key = "history-load") {
++                    TextButton(onClick = model::loadOlder, enabled = !ui.busy, modifier = Modifier.fillMaxWidth()) {
++                        Text("Load earlier messages")
++                    }
++                }
++            }
++            items(ui.messages, key = { "message:${it.id}" }) { message ->
++                val own = message.senderId == account.id
++                val replyAllowed = room.canPost && !message.deleted
++                val editAllowed = own && !message.deleted && message.content.isNotBlank()
++                val deleteAllowed = own && !message.deleted
++                var menuOpen by remember { mutableStateOf(false) }
++                Row(Modifier.fillMaxWidth(), horizontalArrangement = if (own) Arrangement.End else Arrangement.Start) {
++                    Card(
++                        modifier = Modifier.fillMaxWidth(0.9f),
++                        colors = CardDefaults.cardColors(containerColor =
++                            if (own) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant),
++                    ) {
++                        Column(Modifier.padding(horizontal = 12.dp, vertical = 9.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
++                            Text(if (own) "You" else message.senderName ?: "Member", style = MaterialTheme.typography.labelMedium)
++                            if (!message.deleted && message.replyToId != null) {
++                                val parent = ui.messages.firstOrNull { it.id == message.replyToId }
++                                Text(if (parent?.deleted == true) "Reply to deleted message" else
++                                    "Reply to: ${parent?.content?.take(80)?.takeIf(String::isNotBlank) ?: "earlier message"}",
++                                    style = MaterialTheme.typography.labelMedium)
++                            }
++                            Text(if (message.deleted) "Message deleted" else message.content)
++                            val metadata = listOfNotNull(
++                                message.createdAt?.let { format.format(it) },
++                                "Edited".takeIf { !message.deleted && message.edited },
++                                message.status?.replaceFirstChar { it.uppercase() }.takeIf { own && !message.deleted },
++                            ).joinToString(" · ")
++                            if (metadata.isNotBlank()) Text(metadata, style = MaterialTheme.typography.labelSmall)
++                            if (replyAllowed || editAllowed || deleteAllowed) {
++                                Box {
++                                    TextButton(onClick = { menuOpen = true }, enabled = !ui.busy) { Text("Actions") }
++                                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
++                                        if (replyAllowed) DropdownMenuItem(text = { Text("Reply") }, onClick = {
++                                            menuOpen = false; model.chooseReply(message.id)
++                                        })
++                                        if (editAllowed) DropdownMenuItem(text = { Text("Edit message") }, onClick = {
++                                            menuOpen = false; editing = message
++                                        })
++                                        if (deleteAllowed) DropdownMenuItem(text = { Text("Delete for everyone") }, onClick = {
++                                            menuOpen = false; deleting = message
++                                        })
+@@ -127,22 +176,0 @@ private fun VirexoScreen(model: ChatViewModel = viewModel()) {
+-                    if (ui.queuedCount > 0) {
+-                        TextButton(onClick = model::openQueue, enabled = !ui.busy) {
+-                            Text("${ui.queuedCount} pending or needs review")
+-                        }
+-                    }
+-                    ui.replyTarget?.let { target ->
+-                        Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+-                            Text(if (target.deleted) "Original message deleted. Cancel reply." else "Replying to: ${target.content.take(80)}",
+-                                modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+-                            TextButton(onClick = model::cancelReply, enabled = !ui.busy) { Text("Cancel") }
+-                        }
+-                    }
+-                    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+-                        OutlinedTextField(
+-                            ui.composer, model::editComposer, Modifier.weight(1f),
+-                            label = { Text("Message") }, enabled = !ui.busy && !ui.room.announcementOnly,
+-                        )
+-                        TextButton(
+-                            onClick = model::send,
+-                            enabled = !ui.busy && !ui.room.announcementOnly && ui.composer.isNotBlank() && ui.replyTarget?.deleted != true,
+-                        ) { Text("Send") }
+-                    }
+@@ -151,0 +180,52 @@ private fun VirexoScreen(model: ChatViewModel = viewModel()) {
++        if (!ui.busy && ui.messages.isEmpty()) Text("No messages loaded.")
++        if (ui.queuedCount > 0) {
++            TextButton(onClick = model::openQueue, enabled = !ui.busy) {
++                Text("${ui.queuedCount} pending or needs review")
++            }
++        }
++        ui.replyTarget?.let { target ->
++            Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
++                Text(if (target.deleted) "Original message deleted. Cancel reply." else "Replying to: ${target.content.take(80)}",
++                    modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
++                TextButton(onClick = model::cancelReply, enabled = !ui.busy) { Text("Cancel") }
++            }
++        }
++        if (!room.canPost) {
++            Text("Only authorized members can post here.", modifier = Modifier.padding(vertical = 12.dp))
++        } else {
++            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
++                OutlinedTextField(
++                    ui.composer, model::editComposer, Modifier.weight(1f),
++                    label = { Text("Message") }, enabled = !ui.busy,
++                )
++                TextButton(
++                    onClick = model::send,
++                    enabled = !ui.busy && ui.composer.isNotBlank() && ui.replyTarget?.deleted != true,
++                ) { Text("Send") }
++            }
++        }
++    }
++    editing?.let { target ->
++        var text by remember(target.id) { mutableStateOf(target.content) }
++        AlertDialog(
++            onDismissRequest = { editing = null },
++            title = { Text("Edit message") },
++            text = {
++                OutlinedTextField(text, { text = it.take(2000) }, Modifier.fillMaxWidth(),
++                    label = { Text("Message") }, enabled = !ui.busy)
++            },
++            confirmButton = { TextButton(onClick = {
++                editing = null; model.editMessage(target.id, text)
++            }, enabled = !ui.busy && text.trim().isNotEmpty() && text.trim() != target.content) { Text("Save") } },
++            dismissButton = { TextButton(onClick = { editing = null }) { Text("Cancel") } },
++        )
++    }
++    deleting?.let { target ->
++        AlertDialog(
++            onDismissRequest = { deleting = null },
++            title = { Text("Delete for everyone?") },
++            text = { Text("The server may reject deletion outside the allowed time window. A successful deletion removes the message content for everyone.") },
++            confirmButton = { TextButton(onClick = { deleting = null; model.deleteMessage(target.id) },
++                enabled = !ui.busy) { Text("Delete") } },
++            dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel") } },
++        )
+diff --git a/apps/android/app/src/test/kotlin/com/virexo/app/HistoryWindowTest.kt b/apps/android/app/src/test/kotlin/com/virexo/app/HistoryWindowTest.kt
+new file mode 100644
+index 0000000..3281b2e
+--- /dev/null
++++ b/apps/android/app/src/test/kotlin/com/virexo/app/HistoryWindowTest.kt
+@@ -0,0 +1,41 @@
++package com.virexo.app
++
++import com.virexo.transport.ApiFailure
++import com.virexo.transport.ChatMessage
++import com.virexo.transport.HistoryCursor
++import com.virexo.transport.MessagePage
++import org.junit.Assert.*
++import org.junit.Test
++
++class HistoryWindowTest {
++    private fun msg(id: String, content: String = id, deleted: Boolean = false) =
++        ChatMessage(id, "sender", content, deleted)
++    private val boundary = HistoryCursor("2026-12-01T00:00:00Z", "new")
++
++    @Test fun prependsOlderRowsWithoutTouchingExistingTombstones() {
++        val current = listOf(msg("new", "", deleted = true), msg("latest"))
++        val old = MessagePage(listOf(msg("older"), msg("old")), null)
++        assertEquals(listOf("older", "old", "new", "latest"),
++            HistoryWindow.prepend(current, boundary, old).map(ChatMessage::id))
++        assertTrue(HistoryWindow.prepend(current, boundary, old)[2].deleted)
++        assertEquals(current, HistoryWindow.prepend(current, boundary, MessagePage(emptyList(), null)))
++    }
++
++    @Test fun rejectsDuplicatesStalledCursorAndEmptyNonterminalPage() {
++        val current = listOf(msg("new", "", deleted = true))
++        val invalid = listOf(
++            MessagePage(listOf(msg("new", "stale body")), null),
++            MessagePage(listOf(msg("old"), msg("old")), null),
++            MessagePage(listOf(msg("old")), boundary),
++            MessagePage(emptyList(), HistoryCursor("2026-11-01T00:00:00Z", "old")),
++        )
++        invalid.forEach { page ->
++            try {
++                HistoryWindow.prepend(current, boundary, page)
++                fail("Invalid history page accepted")
++            } catch (failure: ApiFailure) {
++                assertEquals("INVALID_HISTORY_PAGE", failure.code)
++            }
++        }
++    }
++}
+diff --git a/apps/android/transport/src/main/kotlin/com/virexo/transport/VirexoApi.kt b/apps/android/transport/src/main/kotlin/com/virexo/transport/VirexoApi.kt
+index 3117376..27c4a4d 100644
+--- a/apps/android/transport/src/main/kotlin/com/virexo/transport/VirexoApi.kt
++++ b/apps/android/transport/src/main/kotlin/com/virexo/transport/VirexoApi.kt
+@@ -18 +18 @@ class EmailCodeRequest internal constructor(val email: String)
+-data class Chat(val id: String, val name: String, val announcementOnly: Boolean)
++data class Chat(val id: String, val name: String, val announcementOnly: Boolean, val canPost: Boolean = !announcementOnly)
+@@ -36,0 +37,2 @@ data class ChatMessage(
++    val senderName: String? = null,
++    val createdAt: Instant? = null,
+@@ -59 +61 @@ data class HistoryCursor(val timestamp: String, val messageId: String)
+-data class MessagePage(val messages: List<ChatMessage>, val next: HistoryCursor?)
++data class MessagePage(val messages: List<ChatMessage>, val next: HistoryCursor?, val unreadCount: Int? = null)
+@@ -341,5 +343,3 @@ class VirexoApi(
+-    fun conversations(): List<Chat> = authenticated("GET", "/conversations?limit=40").array("conversations").map { entry ->
+-        entry.jsonObject.run {
+-            val id = required("id")
+-            val label = string("name")?.takeIf(String::isNotBlank) ?: "Direct conversation"
+-            Chat(id, label, this["announcementOnly"]?.jsonPrimitive?.booleanOrNull == true)
++    fun conversations(): List<Chat> = authenticatedCall(null) { current ->
++        request("GET", "/conversations?limit=40", auth = current).data.array("conversations").map { item ->
++            (item as? JsonObject ?: throw ApiFailure(0, "INVALID_RESPONSE")).chatSummary(current.accountId)
+@@ -348,0 +349,30 @@ class VirexoApi(
++    /** Revalidate names and posting permissions against current membership before opening a room. */
++    fun conversationDetails(accountId: String, chatId: String): Chat {
++        val data = authenticated("GET", "/conversations/${pathId(chatId)}", expectedAccountId = accountId)
++        val row = data["conversation"] as? JsonObject ?: throw ApiFailure(0, "INVALID_RESPONSE")
++        return row.chatSummary(accountId).also {
++            if (it.id != chatId) throw ApiFailure(0, "INVALID_RESPONSE")
++        }
++    }
++
++    private fun JsonObject.chatSummary(accountId: String): Chat {
++        val id = required("id")
++        if (!id.matches(Regex("[a-zA-Z0-9_-]{1,128}"))) throw ApiFailure(0, "INVALID_RESPONSE")
++        val type = required("type")
++        if (type !in setOf("direct", "group")) throw ApiFailure(0, "INVALID_RESPONSE")
++        val members = array("members").map { it as? JsonObject ?: throw ApiFailure(0, "INVALID_RESPONSE") }
++        val viewer = members.singleOrNull { it.string("userId") == accountId }
++            ?: throw ApiFailure(0, "INVALID_RESPONSE")
++        val role = viewer.required("role")
++        if (role !in setOf("owner", "admin", "moderator", "member")) throw ApiFailure(0, "INVALID_RESPONSE")
++        val announcement = requiredBoolean("announcementOnly")
++        val label = if (type == "direct") {
++            if (members.size != 2) throw ApiFailure(0, "INVALID_RESPONSE")
++            val peer = members.single { it.required("userId") != accountId }
++            val user = peer["user"] as? JsonObject ?: throw ApiFailure(0, "INVALID_RESPONSE")
++            if (user.required("id") != peer.required("userId")) throw ApiFailure(0, "INVALID_RESPONSE")
++            user.string("displayName")?.takeIf(String::isNotBlank) ?: user.required("username")
++        } else string("name")?.takeIf(String::isNotBlank) ?: "Group conversation"
++        return Chat(id, label, announcement, !announcement || type != "group" || role in setOf("owner", "admin"))
++    }
++
+@@ -616 +646,2 @@ class VirexoApi(
+-    fun messagePage(chatId: String, olderThan: HistoryCursor? = null, limit: Int = 40): MessagePage {
++    fun messagePage(chatId: String, olderThan: HistoryCursor? = null, limit: Int = 40,
++        expectedAccountId: String? = null): MessagePage {
+@@ -625 +656 @@ class VirexoApi(
+-        val data = authenticated("GET", path)
++        val data = authenticated("GET", path, expectedAccountId = expectedAccountId)
+@@ -629,0 +661 @@ class VirexoApi(
++        if (messages.size > limit || messages.distinctBy { it.id }.size != messages.size) throw ApiFailure(0, "INVALID_RESPONSE")
+@@ -638 +670,5 @@ class VirexoApi(
+-        return MessagePage(messages, next)
++        val unread = data["unreadCount"]?.let {
++            (it as? JsonPrimitive)?.takeUnless { value -> value.isString }?.intOrNull?.takeIf { n -> n >= 0 }
++                ?: throw ApiFailure(0, "INVALID_RESPONSE")
++        }
++        return MessagePage(messages, next, unread)
+@@ -971 +1007,11 @@ class VirexoApi(
+-        return ChatMessage(required("id"), required("senderId"), if (deleted) "" else string("content").orEmpty(),
++        val senderId = required("senderId")
++        val senderName = this["sender"]?.takeUnless { it == JsonNull }?.let {
++            val sender = it as? JsonObject ?: throw ApiFailure(0, "INVALID_RESPONSE")
++            if (sender.required("id") != senderId) throw ApiFailure(0, "INVALID_RESPONSE")
++            sender.string("displayName")?.takeIf(String::isNotBlank) ?: sender.required("username")
++        }
++        val timestamp = this["createdAt"]?.let {
++            if ((it as? JsonPrimitive)?.isString != true) throw ApiFailure(0, "INVALID_RESPONSE")
++            requiredInstant("createdAt")
++        }
++        return ChatMessage(required("id"), senderId, if (deleted) "" else string("content").orEmpty(),
+@@ -973 +1019 @@ class VirexoApi(
+-            if (deleted) emptyList() else privateAttachments())
++            if (deleted) emptyList() else privateAttachments(), senderName, timestamp)
+diff --git a/apps/android/transport/src/test/kotlin/com/virexo/transport/LocalBackendTest.kt b/apps/android/transport/src/test/kotlin/com/virexo/transport/LocalBackendTest.kt
+index e174498..6134f0e 100644
+--- a/apps/android/transport/src/test/kotlin/com/virexo/transport/LocalBackendTest.kt
++++ b/apps/android/transport/src/test/kotlin/com/virexo/transport/LocalBackendTest.kt
+@@ -41,0 +42,3 @@ class LocalBackendTest {
++        assertEquals(identity.displayName.ifBlank { identity.username }, newestPage.messages.single().senderName)
++        assertNotNull(newestPage.messages.single().createdAt)
++        assertNotNull(newestPage.unreadCount)
+@@ -65,0 +69,6 @@ class LocalBackendTest {
++        val expectedPeerName = peerAccount.displayName.ifBlank { peerAccount.username }
++        assertEquals(expectedPeerName, api.conversations().single { it.id == roomId }.name)
++        assertEquals(expectedPeerName, api.conversationDetails(identity.id, roomId).name)
++        assertEquals("SESSION_CHANGED", assertFailsWith<ApiFailure> {
++            api.messagePage(roomId, expectedAccountId = peerAccount.id)
++        }.code)
+@@ -253,0 +263,3 @@ class LocalBackendTest {
++        assertTrue(api.conversationDetails(identity.id, channel.id).canPost)
++        assertEquals(false, peerTransport.conversationDetails(peerAccount.id, channel.id).canPost)
++        assertEquals(false, peerTransport.conversations().single { it.id == channel.id }.canPost)
