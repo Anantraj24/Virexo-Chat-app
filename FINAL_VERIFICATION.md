@@ -704,3 +704,6 @@ Fresh local disposable PostgreSQL two-suite regression 11/11 passed (directCalls
 
 - Integrated profile Android/regular CI 52712150077 / 52712150092 passed (63,768,794-byte debug APK SHA-256 b30089b50804b42345917bc1c7f70109045c9fb179f320bf2a61f25aff8d135d).
 - Native call-history candidate exact fresh local 23/23 real Kotlin transport tests, zero errors/fails/skips, two mailbox guards and lint. The history checks use actual disposable API/PostgreSQL and selected-session signaling with synthetic SDP/ICE; no physical Android calls or UI execution. Isolated Android build pending.
+
+## Native private call history
+- Backend regular CI 52714065100 passed. Isolated native Android 52715222798 passed actual APK assembly, lint, 34 guarded app unit checks and instrumentation APK compilation (63,785,178 bytes SHA-256 1f1412aaf466a58b50367dec77fa9133d4dd55b881bdd75d721addab86db79f6); regular 52715222934 passed. Exact integrated local 23/23 Kotlin transport tests and two guards/lint. Participant history after synthetic SDP/ICE signaling/hangup and outsider denial verified; no physical UI, actual transmitted native media or production provider proof.

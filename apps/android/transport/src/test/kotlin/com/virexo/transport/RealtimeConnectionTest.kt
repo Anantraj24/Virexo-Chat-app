@@ -184,6 +184,25 @@ class RealtimeConnectionTest {
             assertEquals("ended", caller.actOnCall(callerId, call.id, CallAction.HANGUP).state)
             assertFalse(send(sa, CallSignal.Ice(call.id, "candidate:fixture", "0", 0)))
             assertNull(callee.activeCall(calleeId))
+            val outgoing = caller.callHistory(callerId, limit = 1).entries.single()
+            val incoming = sibling.callHistory(calleeId, limit = 1).entries.single()
+            assertEquals(call.id, outgoing.id)
+            assertEquals(call.id, incoming.id)
+            assertEquals("outgoing", outgoing.direction)
+            assertEquals("incoming", incoming.direction)
+            assertEquals(callerId, incoming.peer.id)
+            assertEquals(calleeId, outgoing.peer.id)
+            assertEquals("hangup", incoming.reason)
+            assertFalse(incoming.missed)
+            assertNotNull(incoming.acceptedAt)
+            assertEquals("SESSION_CHANGED", assertFailsWith<ApiFailure> { sibling.callHistory(callerId) }.code)
+            val outsider = api()
+            val outsiderId = outsider.login(requireNotNull(System.getenv("VIREXO_ANDROID_TEST_OUTSIDER_USER")), password).id
+            try {
+                assertTrue(outsider.callHistory(outsiderId).entries.none { it.id == call.id })
+                assertEquals(404, assertFailsWith<ApiFailure> { outsider.callHistory(outsiderId, before = call.id) }.status)
+            } finally { outsider.logout() }
+
         } finally {
             sa.close(); sb.close(); sc.close()
             caller.logout(); callee.logout(); sibling.logout()

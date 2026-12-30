@@ -201,3 +201,5 @@ Native foreground calls isolated [CI 52704364366](https://github.com/Anantraj24/
 Native explicit synchronized draft isolated CI 52707500411 and regular CI 52707500444 passed. Exact integrated local run: 22 actual Kotlin transport tests, zero failures/errors/skips, two guards and lint. Verify native rendered UI, account scope, conflicts and offline states on an authorized device.
 
 Native profile/privacy isolated CI 52710953361 and regular CI 52710953369 passed. Exact integrated local Kotlin: 23 tests, zero errors/failures/skips, two mailbox guards and lint. Physical native screen rendering and privacy transitions need authorized device verification.
+
+Native call history isolated 52715222798 and regular 52715222934 passed; exact integrated local Kotlin 23/23 including scoped history, two guards and lint. Verify physical Android list, pagination, expiry/failure and account isolation on an authorized device, plus actual audio/video separately.

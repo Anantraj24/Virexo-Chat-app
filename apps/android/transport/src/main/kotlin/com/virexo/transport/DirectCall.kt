@@ -7,6 +7,12 @@ data class DirectCall(
     val kind: String, val state: String, val createdAt: Long, val ringExpiresAt: Long,
     val acceptedAt: Long?, val endedAt: Long?, val reason: String?, val selectedSession: Boolean,
 )
+data class CallHistoryEntry(
+    val id: String, val roomId: String, val kind: String, val direction: String, val peer: Identity,
+    val createdAt: Long, val acceptedAt: Long?, val endedAt: Long, val reason: String, val missed: Boolean,
+)
+data class CallHistoryPage(val entries: List<CallHistoryEntry>, val next: String?)
+
 enum class CallAction(val value: String) {
     ACCEPT("accept"), CANCEL("cancel"), DECLINE("decline"), BUSY("busy"), HANGUP("hangup")
 }

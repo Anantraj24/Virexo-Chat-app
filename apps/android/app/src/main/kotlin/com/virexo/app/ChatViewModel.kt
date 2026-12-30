@@ -36,6 +36,7 @@ import com.virexo.transport.PendingText
 import com.virexo.transport.SyncedDraft
 import com.virexo.transport.OwnProfile
 import com.virexo.transport.PrivacyChange
+import com.virexo.transport.CallHistoryEntry
 
 internal enum class RealtimeStatus { OFFLINE, CONNECTING, CONNECTED, RECONNECTING }
 
@@ -49,6 +50,9 @@ internal data class ChatUi(
     val cachedAt: Long? = null,
     val cacheSettingsOpen: Boolean = false,
     val profileOpen: Boolean = false,
+    val callHistoryOpen: Boolean = false,
+    val callHistoryRows: List<CallHistoryEntry>? = null,
+    val callHistoryNext: String? = null,
     val ownProfile: OwnProfile? = null,
     val cacheEnabled: Boolean = false,
     val room: Chat? = null,
@@ -458,6 +462,56 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
                     state = state.copy(googleLinked = withContext(Dispatchers.IO) { client.googleLinked(account) },
                         notice = "Google linking was not confirmed. Check your password and start again.")
                 }
+            }
+        }
+    }
+
+    fun openCallHistory() {
+        if (state.identity == null || state.busy || state.room != null) return
+        state = state.copy(callHistoryOpen = true, callHistoryRows = null, callHistoryNext = null)
+        loadCallHistory()
+    }
+
+    fun loadCallHistory(older: Boolean = false) {
+        val account = state.identity?.id ?: return
+        if (!state.callHistoryOpen || state.busy) return
+        val previous = if (older) state.callHistoryRows ?: return else emptyList()
+        val cursor = if (older) state.callHistoryNext ?: return else null
+        if (previous.size >= 100) return
+        work { client ->
+            try {
+                val page = withContext(Dispatchers.IO) { client.callHistory(account, cursor) }
+                if (state.identity?.id == account && state.callHistoryOpen) {
+                    if (page.entries.any { item -> previous.any { it.id == item.id } }) {
+                        state = state.copy(callHistoryNext = null, notice = "Call history changed. Refresh to review.")
+                    } else {
+                        val combined = previous + page.entries
+                        state = state.copy(callHistoryRows = combined, callHistoryNext = page.next.takeIf { combined.size < 100 })
+                    }
+                }
+            } catch (failure: ApiFailure) {
+                if (failure.status == 404) {
+                    state = state.copy(callHistoryRows = if (older) previous else null, callHistoryNext = null,
+                        notice = if (older) "The older page is no longer available. Refresh history." else "Call history is unavailable on this server.")
+                } else throw failure
+            }
+        }
+    }
+
+    fun closeCallHistory() {
+        if (state.busy) return
+        state = state.copy(callHistoryOpen = false, callHistoryRows = null, callHistoryNext = null, notice = null)
+        refresh()
+    }
+
+    fun openCallConversation(roomId: String) {
+        val account = state.identity?.id ?: return
+        if (!state.callHistoryOpen || state.busy || state.callHistoryRows?.none { it.roomId == roomId } != false) return
+        work { client ->
+            val room = withContext(Dispatchers.IO) { client.conversationDetails(account, roomId) }
+            if (state.identity?.id == account && state.callHistoryOpen) {
+                state = state.copy(callHistoryOpen = false, callHistoryRows = null, callHistoryNext = null)
+                openCreatedRoom(client, room)
             }
         }
     }

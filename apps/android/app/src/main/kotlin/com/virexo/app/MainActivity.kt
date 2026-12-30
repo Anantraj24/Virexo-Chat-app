@@ -64,8 +64,9 @@ private fun VirexoScreen(model: ChatViewModel = viewModel()) {
     LaunchedEffect(ui.identity, ui.restoreLocked, ui.busy, ui.googleCapabilitiesChecked) {
         if (ui.identity == null && !ui.restoreLocked && !ui.busy && !ui.googleCapabilitiesChecked) model.refreshGoogleAvailability()
     }
-    BackHandler(enabled = !ui.busy && (ui.room != null || ui.profileOpen || ui.cacheSettingsOpen || ui.pushSettingsOpen || ui.googleSettingsOpen || ui.devicesOpen || ui.emailCodeMode || ui.queueOpen || ui.savedOpen || ui.communityState != null || ui.directoryMode != null)) {
+    BackHandler(enabled = !ui.busy && (ui.room != null || ui.callHistoryOpen || ui.profileOpen || ui.cacheSettingsOpen || ui.pushSettingsOpen || ui.googleSettingsOpen || ui.devicesOpen || ui.emailCodeMode || ui.queueOpen || ui.savedOpen || ui.communityState != null || ui.directoryMode != null)) {
         when {
+            ui.callHistoryOpen -> model.closeCallHistory()
             ui.profileOpen -> model.closeProfileSettings()
             ui.cacheSettingsOpen -> model.closeCacheSettings()
             ui.pushSettingsOpen -> model.closePushSettings()
@@ -89,6 +90,7 @@ private fun VirexoScreen(model: ChatViewModel = viewModel()) {
                 title = { Text(when {
                     ui.directoryMode == NewConversationMode.DIRECT -> "New chat"
                     ui.directoryMode == NewConversationMode.GROUP -> "New group"
+                    ui.callHistoryOpen -> "Call history"
                     ui.profileOpen -> "Profile and privacy"
                     ui.cacheSettingsOpen -> "Offline history"
                     ui.pushSettingsOpen -> "Notifications"
@@ -104,7 +106,8 @@ private fun VirexoScreen(model: ChatViewModel = viewModel()) {
                     else -> ui.room?.name ?: "Virexo"
                 }) },
                 navigationIcon = {
-                    if (ui.profileOpen) TextButton(onClick = model::closeProfileSettings, enabled = !ui.busy) { Text("Back") }
+                    if (ui.callHistoryOpen) TextButton(onClick = model::closeCallHistory, enabled = !ui.busy) { Text("Back") }
+                    else if (ui.profileOpen) TextButton(onClick = model::closeProfileSettings, enabled = !ui.busy) { Text("Back") }
                     else if (ui.cacheSettingsOpen) TextButton(onClick = model::closeCacheSettings, enabled = !ui.busy) { Text("Back") }
                     else if (ui.pushSettingsOpen) TextButton(onClick = model::closePushSettings, enabled = !ui.busy) { Text("Back") }
                     else if (ui.googleSettingsOpen) TextButton(onClick = model::closeGoogleSettings, enabled = !ui.busy && ui.googleAttempt == null) { Text("Back") }
@@ -120,7 +123,7 @@ private fun VirexoScreen(model: ChatViewModel = viewModel()) {
                     else if (ui.room != null) TextButton(onClick = model::backToInbox, enabled = !ui.busy) { Text("Chats") }
                 },
                 actions = {
-                    if (ui.identity != null && ui.room == null && !ui.profileOpen && !ui.cacheSettingsOpen && !ui.pushSettingsOpen && !ui.googleSettingsOpen && !ui.devicesOpen && !ui.queueOpen && !ui.savedOpen && ui.communityState == null && ui.directoryMode == null) {
+                    if (ui.identity != null && ui.room == null && !ui.callHistoryOpen && !ui.profileOpen && !ui.cacheSettingsOpen && !ui.pushSettingsOpen && !ui.googleSettingsOpen && !ui.devicesOpen && !ui.queueOpen && !ui.savedOpen && ui.communityState == null && ui.directoryMode == null) {
                         TextButton(onClick = model::logout, enabled = !ui.busy) { Text("Sign out") }
                     }
                 },
@@ -144,6 +147,7 @@ private fun VirexoScreen(model: ChatViewModel = viewModel()) {
                 ui.identity == null -> if (ui.emailCodeMode) {
                     EmailCodeScreen(ui, model::requestCode, model::verifyCode, model::cancelEmailCode)
                 } else LoginScreen(ui.busy || ui.googleAttempt != null, model::login, model::openEmailCode, ui.googleAvailable, model::startGoogleLogin)
+                ui.callHistoryOpen -> NativeCallHistoryScreen(ui, model)
                 ui.profileOpen -> OwnProfileScreen(ui, model)
                 ui.cacheSettingsOpen -> OfflineHistorySettings(ui, model)
                 ui.pushSettingsOpen -> NativePushScreen(ui, model)
@@ -180,6 +184,7 @@ private fun VirexoScreen(model: ChatViewModel = viewModel()) {
                         TextButton(onClick = model::openSaved, enabled = !ui.busy) { Text("Saved messages") }
                         TextButton(onClick = model::openCommunities, enabled = !ui.busy) { Text("Communities") }
                     }
+                    TextButton(onClick = model::openCallHistory, enabled = !ui.busy) { Text("Call history") }
                     TextButton(onClick = model::openProfileSettings, enabled = !ui.busy) { Text("Profile and privacy") }
                     TextButton(onClick = model::openCacheSettings, enabled = !ui.busy) { Text("Offline history") }
                     if (ui.cachedInbox) Text("Saved chat list", style = MaterialTheme.typography.labelMedium)

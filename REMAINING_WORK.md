@@ -153,3 +153,5 @@ Native own-profile editing and per-field privacy controls integrated after isola
 Private bounded call-history API is implemented and locally tested; regular hosted CI, native history screen compilation/device execution and web history parity remain separate. Production call data is not accessed.
 
 Native authenticated call history staged for isolated Android compilation; local transport tests passed. Actual device rendering, separate-device calls, real media and background/missed-call notification integration remain open.
+
+Native private call-history screen integrated after successful isolated Android and regular CI; local participant history, bounded pages and outsider denial passed. Actual native UI, real audio/video, separate-device relay and incoming/background notification behaviour remain unverified. Web call-history UI remains separate.

@@ -1047,6 +1047,44 @@ class VirexoApi(
         }
     }
 
+    fun callHistory(accountId: String, before: String? = null, limit: Int = 20): CallHistoryPage {
+        require(limit in 1..50)
+        val query = "/calls/history?limit=$limit" + (before?.let { "&before=${communityId(it)}" } ?: "")
+        val data = authenticated("GET", query, expectedAccountId = accountId)
+        val entries = data.array("calls").map { value ->
+            val row = value as? JsonObject ?: throw ApiFailure(0, "INVALID_RESPONSE")
+            fun millis(key: String): Long? {
+                val raw = row[key] ?: throw ApiFailure(0, "INVALID_RESPONSE")
+                return if (raw == JsonNull) null else
+                    (raw as? JsonPrimitive)?.takeUnless { it.isString }?.longOrNull?.takeIf { it >= 0 }
+                        ?: throw ApiFailure(0, "INVALID_RESPONSE")
+            }
+            val peer = row["peer"] as? JsonObject ?: throw ApiFailure(0, "INVALID_RESPONSE")
+            val person = Identity(peer.requiredCommunityId("id"), peer.required("username"), peer.required("displayName"))
+            val created = millis("createdAt") ?: throw ApiFailure(0, "INVALID_RESPONSE")
+            val accepted = millis("acceptedAt")
+            val ended = millis("endedAt") ?: throw ApiFailure(0, "INVALID_RESPONSE")
+            val kind = row.required("kind")
+            val direction = row.required("direction")
+            val reason = row.required("reason")
+            val missed = row.requiredBoolean("missed")
+            if (person.id == accountId || person.username.length !in 3..30 || person.displayName.length > 50 ||
+                kind !in setOf("audio", "video") || direction !in setOf("incoming", "outgoing") ||
+                reason !in setOf("timeout", "busy", "declined", "cancelled", "hangup") ||
+                ended < created || accepted != null && (accepted < created || accepted > ended) ||
+                missed != (direction == "incoming" && accepted == null && reason == "timeout"))
+                throw ApiFailure(0, "INVALID_RESPONSE")
+            CallHistoryEntry(row.requiredCommunityId("id"), row.requiredCommunityId("conversationId"), kind, direction,
+                person, created, accepted, ended, reason, missed)
+        }
+        val next = data.nullableCommunityText("next")?.also { if (!it.matches(Regex("[a-zA-Z0-9_-]{1,100}"))) throw ApiFailure(0, "INVALID_RESPONSE") }
+        if (entries.size > limit || entries.map { it.id }.toSet().size != entries.size ||
+            entries.any { it.id == before } || entries.zipWithNext().any { (a, b) -> a.createdAt < b.createdAt } ||
+            next != null && (entries.size != limit || next != entries.lastOrNull()?.id))
+            throw ApiFailure(0, "INVALID_RESPONSE")
+        return CallHistoryPage(entries, next)
+    }
+
     fun activeCall(accountId: String): DirectCall? {
         val data = authenticated("GET", "/calls/active", expectedAccountId = accountId)
         val value = data["call"] ?: throw ApiFailure(0, "INVALID_RESPONSE")
