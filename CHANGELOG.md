@@ -134,3 +134,5 @@
 - Web: accessible account/room-scoped report dialog, request cancellation and real acknowledgement validation.
 
 - Native: explicit scoped foreground microphone recording with bounded WAV encoding, stop/cancel, memory cleanup and explicit private attachment send.
+
+- Security: honor mention preferences and revalidate current membership for new message/group notifications, with serialized unread duplicate prevention.

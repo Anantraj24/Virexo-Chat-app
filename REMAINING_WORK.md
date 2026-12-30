@@ -169,3 +169,5 @@ Native bounded private audio/video playback integrated after successful isolated
 Private report authorization and web report dialog are now implemented: membership-scoped message/room access, bounded inputs, per-account submission budget, pending duplicate serialization and validated web receipt. Fresh local API/web checks passed; integrated hosted browser regression, native reporting, block/unblock, moderator workflow and account deletion remain open.
 
 Native bounded foreground voice recording integrated after isolated Android SDK assembly and WAV app unit checks passed. Actual microphone recording, device audio playback, permission lifecycle and persistent media recovery remain unverified.
+
+New message/group notification creation now applies active recipient and live membership checks, mention opt-out, duplicate serialization and a fresh pre-dispatch check. Historical notification visibility, per-conversation mute, group/mention/call provider push wakes and physical device delivery remain open.

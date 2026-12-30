@@ -744,3 +744,7 @@ Fresh exact five-file candidate applied/reversed/byte-compared and passed 24/24 
 
 ## Integrated native foreground voice recording
 Isolated Android 52732707856 passed native debug assembly (63,834,872-byte APK SHA-256 4abc26f7bdd50526b0f80d2c29777bde75ad49ad7441f32022257256cc0985bf), lint, 36 guarded app unit checks including two WAV format/bounds checks, and instrumentation APK compilation. Regular 52732707819 passed. Exact integrated local Kotlin transport 24/24, zero failures/errors/skips, two mailbox guards and lint. No physical or emulator microphone/capture/playback/permission lifecycle testing. Integrated hosted CI pending.
+
+## New notification recipient scope
+Fresh 14/14 real disposable PostgreSQL tests and targeted lint passed on exact integrated patch, including existing notification and presence/privacy cases. New mention preference, active membership, current target and serialized duplicate behavior exercised; no actual external push provider, old-notification cleanup or per-conversation muting test.
+- Broader reaction regression on the initial unpublished notification candidate exposed a 40P01 cleanup lock race (16/17). Corrected lock strength to preserve foreign-key compatibility and awaited tracked asynchronous work before disposable test teardown. Added cross-account concurrency regression; expanded real PostgreSQL suite 31/31 passed without changing assertions. Corrected source supersedes the unshipped first candidate.

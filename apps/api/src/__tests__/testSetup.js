@@ -4,6 +4,7 @@ import prisma from '../config/prisma.js';
 import { generateAccessToken } from '../utils/token.js';
 import { env } from '../config/env.js';
 import { assertDisposableDatabase } from './disposableDatabase.js';
+import { drainNotifications } from '../controllers/notificationController.js';
 
 /**
  * Setup hook for Prisma (if needed).
@@ -27,6 +28,7 @@ export async function teardownTestDB() {
 export async function cleanCollections() {
   assertDisposableDatabase({ nodeEnv: env.NODE_ENV, databaseUrl: env.DATABASE_URL });
 
+  await drainNotifications(); // Await committed asynchronous fixture notifications before truncating.
   // Delete all records in reverse dependency order
   await prisma.$executeRawUnsafe(`TRUNCATE TABLE "AdminAuditLog", "Report", "Notification", "MessageAudit", "ReadReceipt", "Reaction", "Attachment", "Message", "ConversationMember", "Conversation", "RefreshToken", "User" CASCADE;`);
 }
