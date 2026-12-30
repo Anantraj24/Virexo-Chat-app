@@ -114,3 +114,11 @@ export const mediaUploadLimiter = createAccountRateLimiter({
   max: 10,
   message: 'Too many uploads. Please try again later.',
 });
+
+
+export const pushRegistrationLimiter = createAccountRateLimiter({
+  scope: 'push-registration',
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  message: 'Too many notification registration changes. Please try again later.',
+});

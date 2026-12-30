@@ -127,3 +127,5 @@ Native Google challenge backend implemented and targeted tests passed. Browser a
 Native Google Credential Manager candidate is staged separately until the actual Android build, lint and app unit checks succeed. Google provider remains disabled by default; no real Android credential chooser, account linking or login device verification yet.
 
 Native Google Credential Manager login, linking and unlinking controls integrated after successful isolated Android and regular CI. Real Google OAuth credentials, configured OAuth signing identity, actual device login/link validation and native integration CI remain separate gates. No APK uploaded.
+
+Native push backend data-only wake and independent per-account device/browser registration limiter tested locally (21/21). Native Firebase client configuration, actual provider delivery, group/mentions/call wake and device logout/permission lifecycle remain open.

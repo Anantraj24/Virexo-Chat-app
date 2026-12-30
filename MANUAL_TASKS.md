@@ -19,3 +19,6 @@ Production readiness also needs the hosting owner to verify the actual deployed 
 
 ### Android Google sign-in staged verification
 Keep `GOOGLE_ANDROID_SIGN_IN_ENABLED=false` until the native client is built and the owner has an approved test OAuth configuration (exact Android application ID and signing certificate fingerprints, associated Web OAuth client ID). Enter configuration only in the approved provider/hosting interfaces. Validate real device credential selection, linkage, unlinking and login before enabling production. Existing web Google flag remains independent.
+
+### Native FCM staging
+Use an approved Firebase project matching Android's application ID and configured signing identity. Provide only the native Firebase public app/project/sender fields to the app build and keep server service-account credentials in the hosting secret store. Test explicit permission and opt-in, registration refresh, private generic data-only wake, logout/revoke cleanup and provider rejection before enabling live dispatch. Existing direct-message wake scope is not yet group, mention or incoming-call parity.

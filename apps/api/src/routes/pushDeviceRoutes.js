@@ -3,7 +3,7 @@ import { createApiResponse } from '@virexo/shared';
 import { env } from '../config/env.js';
 import prisma from '../config/prisma.js';
 import { authenticate } from '../middleware/auth.js';
-import { authLimiter } from '../middleware/rateLimiter.js';
+import { pushRegistrationLimiter } from '../middleware/rateLimiter.js';
 import { AppError, BadRequestError, NotFoundError, UnauthorizedError } from '../utils/errors.js';
 import { validInstallationId } from '../services/push/fcmTransport.js';
 import { digestRegistration, parseRegistryKey, sealRegistration } from '../services/push/sealedRegistration.js';
@@ -30,7 +30,7 @@ router.get('/current', async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
-router.put('/current', authLimiter, async (req, res, next) => {
+router.put('/current', pushRegistrationLimiter, async (req, res, next) => {
   try {
     const key = parseRegistryKey(env.PUSH_REGISTRY_KEY);
     if (!key) throw new AppError('Device registration is not configured.', 503, 'PUSH_CONFIG_REQUIRED');
@@ -62,7 +62,7 @@ router.put('/current', authLimiter, async (req, res, next) => {
   } catch (error) { next(error.code === 'P2002' ? conflict() : error); }
 });
 
-router.delete('/current', authLimiter, async (req, res, next) => {
+router.delete('/current', pushRegistrationLimiter, async (req, res, next) => {
   try {
     const scope = current(req);
     await withAccountSessionLock(scope.userId, (tx) => tx.pushDevice.deleteMany({ where: scope }));

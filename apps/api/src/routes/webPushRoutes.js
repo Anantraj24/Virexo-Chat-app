@@ -3,7 +3,7 @@ import { createApiResponse } from '@virexo/shared';
 import { env } from '../config/env.js';
 import prisma from '../config/prisma.js';
 import { authenticate } from '../middleware/auth.js';
-import { authLimiter } from '../middleware/rateLimiter.js';
+import { pushRegistrationLimiter } from '../middleware/rateLimiter.js';
 import { AppError, BadRequestError, NotFoundError, UnauthorizedError } from '../utils/errors.js';
 import { parseWebSubscription, validPushPublicKey } from '../services/push/webSubscription.js';
 import { digestRegistration, parseRegistryKey, sealWebSubscription } from '../services/push/sealedRegistration.js';
@@ -41,7 +41,7 @@ router.get('/current', async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
-router.put('/current', authLimiter, async (req, res, next) => {
+router.put('/current', pushRegistrationLimiter, async (req, res, next) => {
   try {
     const configured = config();
     if (!configured) throw new AppError('Browser notifications are not configured.', 503, 'PUSH_CONFIG_REQUIRED');
@@ -76,7 +76,7 @@ router.put('/current', authLimiter, async (req, res, next) => {
   } catch (error) { next(error.code === 'P2002' ? conflict() : error); }
 });
 
-router.delete('/current', authLimiter, async (req, res, next) => {
+router.delete('/current', pushRegistrationLimiter, async (req, res, next) => {
   try {
     const account = scope(req);
     await withAccountSessionLock(account.userId, (tx) => tx.webPushSubscription.deleteMany({ where: account }));

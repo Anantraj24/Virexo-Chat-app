@@ -23,8 +23,8 @@ export function createFcmTransport({
             message: {
               fid: installationId,
               data: { kind: 'sync_messages' },
-              notification: { title: 'Virexo', body: 'You have a chat update.' },
-              android: { ttl: '60s', collapse_key: 'chat_updates' },
+              // Data-only wake: Android must recheck its active account/session and local opt-in.
+              android: { ttl: '60s', collapse_key: 'chat_updates', priority: 'HIGH' },
             },
           }),
         });

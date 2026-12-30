@@ -663,3 +663,8 @@ A signed-in user can create a private or public space. Private entries are absen
 ## Integrated native Google candidate
 - Backend [regular CI 52691722770](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52691722770) passed at 9f63b67. Native candidate [Android CI 52693562192](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52693562192) passed debug assembly, lint, 28 app unit checks, and instrumentation APK compilation. APK 14,221,965 bytes SHA-256 9c6464c635f4254c7bd85695ac804682e03da9e09bd3ae6b256154852cbc6c1c. [Regular CI 52693562107](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52693562107) passed. No genuine Google account, physical device or Android credential picker tested.
 - Exact integrated source disposable local transport: 20 Kotlin tests passed with zero failures/errors/skips, two mailbox guards and lint; no actual Android device or Google provider.
+
+- Integrated Google native [Android CI 52694846205](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52694846205) passed at d925a79: APK 14,221,965 bytes, SHA-256 4a78508dab87c53f0fecbdc0ebf2b64d50e23ae165013716685ade984c35695a; lint, 28 app tests and instrumentation APK compilation passed. No OAuth/device testing.
+
+## Native push backend
+- Fresh-base 21/21 targeted real disposable PostgreSQL and mocked-provider tests across six files passed; targeted lint passed. The FCM HTTP payload test confirms generic data-only delivery parameters, not a live notification or actual device token. Both registration routes use separate account-limited mutation buckets; no new external services enabled.

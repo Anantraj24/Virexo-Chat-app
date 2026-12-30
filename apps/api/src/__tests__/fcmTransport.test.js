@@ -18,8 +18,7 @@ it('posts a short-lived generic wake with project and installation scope and no 
         message: {
           fid: installation,
           data: { kind: 'sync_messages' },
-          notification: { title: 'Virexo', body: 'You have a chat update.' },
-          android: { ttl: '60s', collapse_key: 'chat_updates' },
+          android: { ttl: '60s', collapse_key: 'chat_updates', priority: 'HIGH' },
         },
       });
       return ack({ name: 'projects/virexo-fixture/messages/fixture-message' });
