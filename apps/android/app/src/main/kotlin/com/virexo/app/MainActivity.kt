@@ -60,8 +60,10 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun VirexoScreen(model: ChatViewModel = viewModel()) {
     val ui = model.state
-    BackHandler(enabled = !ui.busy && (ui.room != null || ui.devicesOpen || ui.emailCodeMode || ui.queueOpen || ui.directoryMode != null)) {
+    BackHandler(enabled = !ui.busy && (ui.room != null || ui.devicesOpen || ui.emailCodeMode || ui.queueOpen || ui.savedOpen || ui.directoryMode != null)) {
         when {
+            ui.searchState != null -> model.closeConversationSearch()
+            ui.savedOpen -> model.closeSaved()
             ui.directoryMode != null -> model.closeDirectory()
             ui.queueOpen -> model.closeQueue()
             ui.devicesOpen -> model.closeDevices()
@@ -75,18 +77,22 @@ private fun VirexoScreen(model: ChatViewModel = viewModel()) {
                 title = { Text(when {
                     ui.directoryMode == NewConversationMode.DIRECT -> "New chat"
                     ui.directoryMode == NewConversationMode.GROUP -> "New group"
+                    ui.searchState != null -> "Search messages"
+                    ui.savedOpen -> "Saved messages"
                     ui.queueOpen -> "Pending messages"
                     ui.devicesOpen -> "Linked devices"
                     else -> ui.room?.name ?: "Virexo"
                 }) },
                 navigationIcon = {
-                    if (ui.directoryMode != null) TextButton(onClick = model::closeDirectory, enabled = !ui.busy) { Text("Chats") }
+                    if (ui.searchState != null) TextButton(onClick = model::closeConversationSearch, enabled = !ui.busy) { Text("Back") }
+                    else if (ui.savedOpen) TextButton(onClick = model::closeSaved, enabled = !ui.busy) { Text("Chats") }
+                    else if (ui.directoryMode != null) TextButton(onClick = model::closeDirectory, enabled = !ui.busy) { Text("Chats") }
                     else if (ui.queueOpen) TextButton(onClick = model::closeQueue, enabled = !ui.busy) { Text("Back") }
                     else if (ui.devicesOpen) TextButton(onClick = model::closeDevices, enabled = !ui.busy) { Text("Chats") }
                     else if (ui.room != null) TextButton(onClick = model::backToInbox, enabled = !ui.busy) { Text("Chats") }
                 },
                 actions = {
-                    if (ui.identity != null && ui.room == null && !ui.devicesOpen && !ui.queueOpen && ui.directoryMode == null) {
+                    if (ui.identity != null && ui.room == null && !ui.devicesOpen && !ui.queueOpen && !ui.savedOpen && ui.directoryMode == null) {
                         TextButton(onClick = model::logout, enabled = !ui.busy) { Text("Sign out") }
                     }
                 },
@@ -109,6 +115,8 @@ private fun VirexoScreen(model: ChatViewModel = viewModel()) {
                 ui.identity == null -> if (ui.emailCodeMode) {
                     EmailCodeScreen(ui, model::requestCode, model::verifyCode, model::cancelEmailCode)
                 } else LoginScreen(ui.busy, model::login, model::openEmailCode)
+                ui.searchState != null -> ConversationSearchScreen(ui, model)
+                ui.savedOpen -> SavedMessagesScreen(ui, model)
                 ui.directoryMode != null -> PeopleDirectoryScreen(ui, model)
                 ui.queueOpen -> PendingMessagesScreen(ui, model::refresh, model::retryQueued, model::discardQueued)
                 ui.devicesOpen -> DevicesScreen(ui, model::openDevices, model::revokeDevice, model::logoutAll)
@@ -127,6 +135,7 @@ private fun VirexoScreen(model: ChatViewModel = viewModel()) {
                         OutlinedButton(onClick = { model.openDirectory(NewConversationMode.GROUP) },
                             enabled = !ui.busy && !ui.groupCreateUncertain, modifier = Modifier.weight(1f)) { Text("New group") }
                     }
+                    TextButton(onClick = model::openSaved, enabled = !ui.busy) { Text("Saved messages") }
                     if (ui.chats.isEmpty() && !ui.busy) Text("No conversations yet.")
                     LazyColumn {
                         items(ui.chats, key = { it.id }) { chat ->
@@ -139,6 +148,76 @@ private fun VirexoScreen(model: ChatViewModel = viewModel()) {
                     }
                 }
                 else -> key(ui.room.id) { ConversationPane(ui, model) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ConversationSearchScreen(ui: ChatUi, model: ChatViewModel) {
+    val search = ui.searchState ?: return
+    LaunchedEffect(search.accountId, search.roomId, search.submittedQuery) {
+        if (search.submittedQuery != null) while (true) {
+            delay(10_000)
+            model.refreshConversationSearch()
+        }
+    }
+    val format = remember { DateTimeFormatter.ofLocalizedDateTime(FormatStyle.SHORT).withZone(ZoneId.systemDefault()) }
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedTextField(search.query, model::editConversationSearch, Modifier.fillMaxWidth(),
+            label = { Text("Search this conversation") }, enabled = !ui.busy, singleLine = true)
+        Row {
+            Button(onClick = model::submitConversationSearch, enabled = !ui.busy && search.query.isNotBlank()) { Text("Search") }
+            if (search.submittedQuery != null) TextButton(onClick = model::refreshConversationSearch, enabled = !ui.busy) { Text("Refresh") }
+        }
+        if (search.results == null && search.submittedQuery != null && !ui.busy) Text("Results need refresh.")
+        else if (search.results?.isEmpty() == true) Text("No matching messages.")
+        LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            items(search.results.orEmpty(), key = { it.id }) { result ->
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(12.dp)) {
+                        Text(result.content)
+                        Text(format.format(result.createdAt), style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+            }
+            if (search.next != null) item(key = "search-older") {
+                TextButton(onClick = model::loadOlderSearchResults, enabled = !ui.busy) { Text("More results") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SavedMessagesScreen(ui: ChatUi, model: ChatViewModel) {
+    LaunchedEffect(ui.identity?.id) {
+        while (true) {
+            delay(6_000)
+            model.refreshSaved()
+        }
+    }
+    val format = remember { DateTimeFormatter.ofLocalizedDateTime(FormatStyle.SHORT).withZone(ZoneId.systemDefault()) }
+    Column(Modifier.fillMaxSize()) {
+        TextButton(onClick = model::refreshSaved, enabled = !ui.busy) { Text("Refresh saved messages") }
+        val rows = ui.savedRows
+        if (rows == null && !ui.busy) Text("Could not load saved messages. Try refresh.")
+        else if (rows?.isEmpty() == true) Text("No saved messages.")
+        LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            items(rows.orEmpty(), key = { it.id }) { saved ->
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(saved.sender.displayName.ifBlank { saved.sender.username }, style = MaterialTheme.typography.labelMedium)
+                        Text(saved.content.ifBlank { "Message with attachment" })
+                        Text("Saved ${format.format(saved.savedAt)}", style = MaterialTheme.typography.labelSmall)
+                        Row {
+                            TextButton(onClick = { model.openSavedConversation(saved.id) }, enabled = !ui.busy) { Text("Open chat") }
+                            TextButton(onClick = { model.removeBookmark(saved.id) }, enabled = !ui.busy) { Text("Remove bookmark") }
+                        }
+                    }
+                }
+            }
+            if (ui.savedCursor != null) item(key = "saved-load-more") {
+                TextButton(onClick = model::loadOlderSaved, enabled = !ui.busy) { Text("Load earlier saved messages") }
             }
         }
     }
@@ -232,6 +311,7 @@ private fun ConversationPane(ui: ChatUi, model: ChatViewModel) {
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             TextButton(onClick = model::refresh, enabled = !ui.busy) { Text("Refresh") }
+            TextButton(onClick = model::openConversationSearch, enabled = !ui.busy && ui.mediaDraft == null) { Text("Search") }
             if ((ui.unreadCount ?: 0) > 0) {
                 TextButton(onClick = model::markRoomRead, enabled = !ui.busy) { Text("Mark read (${ui.unreadCount})") }
             }
@@ -249,6 +329,8 @@ private fun ConversationPane(ui: ChatUi, model: ChatViewModel) {
                 val replyAllowed = room.canPost && !message.deleted
                 val editAllowed = own && !message.deleted && message.content.isNotBlank()
                 val deleteAllowed = own && !message.deleted
+                val pinAllowed = MessageActionPolicy.canSetPin(account.id, room, message)
+                val reactAllowed = !message.deleted && message.id !in ui.reactionUncertain
                 var menuOpen by remember { mutableStateOf(false) }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = if (own) Arrangement.End else Arrangement.Start) {
                     Card(
@@ -286,7 +368,14 @@ private fun ConversationPane(ui: ChatUi, model: ChatViewModel) {
                                 message.status?.replaceFirstChar { it.uppercase() }.takeIf { own && !message.deleted },
                             ).joinToString(" · ")
                             if (metadata.isNotBlank()) Text(metadata, style = MaterialTheme.typography.labelSmall)
-                            if (replyAllowed || editAllowed || deleteAllowed) {
+                            if (!message.deleted && message.pinned) Text("Pinned", style = MaterialTheme.typography.labelSmall)
+                            if (!message.deleted && message.reactions.isNotEmpty()) {
+                                Text(message.reactions.groupingBy { it.emoji }.eachCount().entries.joinToString("  ") { (emoji, count) -> "$emoji $count" },
+                                    style = MaterialTheme.typography.labelMedium)
+                            }
+                            if (message.id in ui.reactionUncertain) Text("Reaction unconfirmed. Refresh to check.",
+                                style = MaterialTheme.typography.labelSmall)
+                            if (!message.deleted) {
                                 Box {
                                     TextButton(onClick = { menuOpen = true }, enabled = !ui.busy) { Text("Actions") }
                                     DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
@@ -299,6 +388,18 @@ private fun ConversationPane(ui: ChatUi, model: ChatViewModel) {
                                         if (deleteAllowed) DropdownMenuItem(text = { Text("Delete for everyone") }, onClick = {
                                             menuOpen = false; deleting = message
                                         })
+                                        if (pinAllowed) DropdownMenuItem(text = { Text(if (message.pinned) "Unpin" else "Pin") }, onClick = {
+                                            menuOpen = false; model.setMessagePin(message.id)
+                                        })
+                                        DropdownMenuItem(text = { Text("Save message") }, onClick = {
+                                            menuOpen = false; model.saveMessage(message.id)
+                                        })
+                                        if (reactAllowed) MessageActionPolicy.reactions.forEach { (emoji, label) ->
+                                            val selected = message.reactions.any { it.emoji == emoji && it.userId == account.id }
+                                            DropdownMenuItem(text = { Text(if (selected) "Remove $label $emoji" else "$label $emoji") }, onClick = {
+                                                menuOpen = false; model.reactToMessage(message.id, emoji)
+                                            })
+                                        }
                                     }
                                 }
                             }

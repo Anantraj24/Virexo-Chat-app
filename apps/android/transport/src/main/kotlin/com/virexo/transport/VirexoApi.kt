@@ -15,7 +15,8 @@ data class Identity(val id: String, val username: String, val displayName: Strin
 data class LoginSession(val id: String, val rotatedAt: Instant, val expiresAt: Instant, val current: Boolean)
 data class AuthMethods(val emailCode: Boolean, val google: Boolean)
 class EmailCodeRequest internal constructor(val email: String)
-data class Chat(val id: String, val name: String, val announcementOnly: Boolean, val canPost: Boolean = !announcementOnly)
+data class Chat(val id: String, val name: String, val announcementOnly: Boolean, val canPost: Boolean = !announcementOnly,
+    val canPin: Boolean = false, val canManagePins: Boolean = false)
 data class CommunitySummary(val id: String, val name: String, val description: String, val visibility: String, val viewerRole: String?)
 data class CommunityPage(val communities: List<CommunitySummary>, val nextCursor: String?)
 data class ChannelSummary(val id: String, val name: String, val description: String, val announcementOnly: Boolean, val joined: Boolean)
@@ -36,6 +37,7 @@ data class ChatMessage(
     val privateAttachments: List<PrivateAttachment> = emptyList(),
     val senderName: String? = null,
     val createdAt: Instant? = null,
+    val pinnedById: String? = null,
 )
 data class PrivateAttachment(val id: String, val filename: String, val type: String, val size: Int)
 data class PrivateDraft(
@@ -397,7 +399,9 @@ class VirexoApi(
             if (user.required("id") != peer.required("userId")) throw ApiFailure(0, "INVALID_RESPONSE")
             user.string("displayName")?.takeIf(String::isNotBlank) ?: user.required("username")
         } else string("name")?.takeIf(String::isNotBlank) ?: "Group conversation"
-        return Chat(id, label, announcement, !announcement || type != "group" || role in setOf("owner", "admin"))
+        val manager = role in setOf("owner", "admin")
+        return Chat(id, label, announcement, !announcement || type != "group" || manager,
+            canPin = type == "direct" || manager, canManagePins = manager)
     }
 
     /** Reopen an existing pair or request a new direct chat; the server decides recipient privacy. */
@@ -1038,9 +1042,15 @@ class VirexoApi(
             if ((it as? JsonPrimitive)?.isString != true) throw ApiFailure(0, "INVALID_RESPONSE")
             requiredInstant("createdAt")
         }
+        val pinned = !deleted && requiredBoolean("isPinned")
+        val pinner = if (!pinned) null else this["pinnedById"]?.takeUnless { it == JsonNull }?.let {
+            (it as? JsonPrimitive)?.takeIf { value -> value.isString }?.content?.takeIf {
+                id -> id.matches(Regex("[a-zA-Z0-9_-]{1,128}"))
+            } ?: throw ApiFailure(0, "INVALID_RESPONSE")
+        }
         return ChatMessage(required("id"), senderId, if (deleted) "" else string("content").orEmpty(),
-            deleted, replyToId, edited, status, !deleted && requiredBoolean("isPinned"), reactions,
-            if (deleted) emptyList() else privateAttachments(), senderName, timestamp)
+            deleted, replyToId, edited, status, pinned, reactions,
+            if (deleted) emptyList() else privateAttachments(), senderName, timestamp, pinner)
     }
 
     private fun postText(chatId: String, text: String, sendKey: String, expectedAccountId: String?, replyToId: String? = null): String {

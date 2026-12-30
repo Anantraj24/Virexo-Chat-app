@@ -69,6 +69,8 @@ class LocalBackendTest {
         val expectedPeerName = peerAccount.displayName.ifBlank { peerAccount.username }
         assertEquals(expectedPeerName, api.conversations().single { it.id == roomId }.name)
         assertEquals(expectedPeerName, api.conversationDetails(identity.id, roomId).name)
+        assertTrue(api.conversationDetails(identity.id, roomId).canPin)
+        assertTrue(peerTransport.conversationDetails(peerAccount.id, roomId).canPin)
         assertEquals("SESSION_CHANGED", assertFailsWith<ApiFailure> {
             api.messagePage(roomId, expectedAccountId = peerAccount.id)
         }.code)
@@ -97,11 +99,15 @@ class LocalBackendTest {
         assertTrue(api.recentMessages(roomId).single { it.id == first }.reactions.isEmpty())
         assertTrue(peerTransport.toggleReaction(peerAccount.id, first, thumbsUp).added)
         assertTrue(peerTransport.removeReaction(peerAccount.id, first, thumbsUp).reactions.isEmpty())
-        assertTrue(peerTransport.setPinned(peerAccount.id, first, true).pinned)
+        val pinned = peerTransport.setPinned(peerAccount.id, first, true)
+        assertTrue(pinned.pinned)
+        assertEquals(peerAccount.id, pinned.pinnedById)
         assertTrue(api.recentMessages(roomId).single { it.id == first }.pinned)
+        assertEquals(peerAccount.id, api.recentMessages(roomId).single { it.id == first }.pinnedById)
         assertEquals(403, assertFailsWith<ApiFailure> { api.setPinned(identity.id, first, false) }.status)
         assertEquals(false, peerTransport.setPinned(peerAccount.id, first, false).pinned)
         assertEquals(false, api.recentMessages(roomId).single { it.id == first }.pinned)
+        assertNull(api.recentMessages(roomId).single { it.id == first }.pinnedById)
 
         val savedAt = api.saveMessage(identity.id, first)
         assertEquals(savedAt, api.saveMessage(identity.id, first))
@@ -261,7 +267,9 @@ class LocalBackendTest {
         }.status)
         assertTrue(peerTransport.joinCommunityChannel(peerAccount.id, publicSpace.id, channel.id).joined)
         assertTrue(api.conversationDetails(identity.id, channel.id).canPost)
+        assertTrue(api.conversationDetails(identity.id, channel.id).canManagePins)
         assertEquals(false, peerTransport.conversationDetails(peerAccount.id, channel.id).canPost)
+        assertEquals(false, peerTransport.conversationDetails(peerAccount.id, channel.id).canPin)
         assertEquals(false, peerTransport.conversations().single { it.id == channel.id }.canPost)
         assertEquals("ANNOUNCEMENT_POSTING_RESTRICTED", assertFailsWith<ApiFailure> {
             peerTransport.sendText(channel.id, "Forbidden announcement", "forbidden-announcement-key")

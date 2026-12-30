@@ -16,6 +16,8 @@ import com.virexo.transport.Chat
 import com.virexo.transport.ChatMessage
 import com.virexo.transport.Identity
 import com.virexo.transport.HistoryCursor
+import com.virexo.transport.SavedMessage
+import com.virexo.transport.SavedCursor
 import com.virexo.transport.EmailCodeRequest
 import com.virexo.transport.LoginSession
 import com.virexo.transport.VirexoApi
@@ -68,6 +70,11 @@ internal data class ChatUi(
     val typingUsers: Set<String> = emptySet(),
     val mediaDraft: MediaDraftState? = null,
     val imagePreview: AttachmentImagePreview? = null,
+    val reactionUncertain: Set<String> = emptySet(),
+    val savedOpen: Boolean = false,
+    val savedRows: List<SavedMessage>? = null,
+    val savedCursor: SavedCursor? = null,
+    val searchState: ConversationSearchState? = null,
 )
 /** One process, one transport and protected vault. Activity recreation must not race refreshes. */
 private object AppSessionClient {
@@ -223,7 +230,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
             is RealtimeEvent.RoomRejected -> if (state.room?.id == event.roomId) {
                 pendingPicker = null
                 pendingExport = null
-                state = state.copy(joinedRoomId = null, typingUsers = emptySet(), room = null, mediaDraft = null, imagePreview = null,
+                state = state.copy(joinedRoomId = null, typingUsers = emptySet(), room = null, searchState = null, mediaDraft = null, imagePreview = null, reactionUncertain = emptySet(),
                     messages = emptyList(), olderCursor = null, unreadCount = null, replyTarget = null,
                     composer = "", notice = "Could not rejoin this conversation. Refresh chats to check access.")
                 dirtyInbox = true
@@ -233,7 +240,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
                 if (state.room?.id == event.roomId) {
                     pendingPicker = null
                     pendingExport = null
-                    state = state.copy(room = null, mediaDraft = null, imagePreview = null, joinedRoomId = null, typingUsers = emptySet(),
+                    state = state.copy(room = null, searchState = null, mediaDraft = null, imagePreview = null, reactionUncertain = emptySet(), joinedRoomId = null, typingUsers = emptySet(),
                         messages = emptyList(), olderCursor = null, unreadCount = null, replyTarget = null,
                         composer = "", notice = "Access to this conversation was revoked.")
                     dirtyRoom = null
@@ -243,8 +250,12 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
                 scheduleLiveRefresh()
             }
             is RealtimeEvent.RoomChanged -> {
-                if (state.room?.id == event.roomId) dirtyRoom = event.roomId
-                else dirtyInbox = true
+                if (state.room?.id == event.roomId) {
+                    dirtyRoom = event.roomId
+                    state.searchState?.let { search ->
+                        state = state.copy(searchState = search.invalidate())
+                    }
+                } else dirtyInbox = true
                 scheduleLiveRefresh()
             }
             is RealtimeEvent.Typing -> if (state.joinedRoomId == event.roomId && state.identity?.id != event.userId) {
@@ -256,7 +267,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
 
     private fun scheduleLiveRefresh() {
         if (!foreground || state.identity == null || state.busy || refreshJob?.isActive == true ||
-            state.queueOpen || state.devicesOpen || state.directoryMode != null) return
+            state.queueOpen || state.devicesOpen || state.savedOpen || state.directoryMode != null) return
         val room = state.room
         val shouldRefresh = needsQueueDrain || (if (room != null) dirtyRoom == room.id else dirtyInbox)
         if (!shouldRefresh) return
@@ -264,7 +275,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
             delay(180)
             refreshJob = null
             if (!foreground || state.busy || state.identity == null || state.queueOpen || state.devicesOpen ||
-                state.directoryMode != null) return@launch
+                state.savedOpen || state.directoryMode != null) return@launch
             val current = state.room
             val drain = needsQueueDrain
             needsQueueDrain = false
@@ -512,8 +523,138 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
         state = state.copy(directoryMode = null, directoryResults = null, directoryQuery = "",
             selectedPeople = emptyList(), groupName = "", groupDescription = "",
             chats = listOf(room) + state.chats.filterNot { it.id == room.id },
-            room = room, mediaDraft = null, imagePreview = null, messages = emptyList(), composer = "", replyTarget = null, olderCursor = null, unreadCount = null)
+            room = room, searchState = null, mediaDraft = null, imagePreview = null, reactionUncertain = emptySet(), messages = emptyList(), composer = "", replyTarget = null, olderCursor = null, unreadCount = null)
         loadRoom(api, room)
+    }
+
+    fun openConversationSearch() {
+        val account = state.identity?.id ?: return
+        val roomId = state.room?.id ?: return
+        if (state.busy || state.queueOpen || state.mediaDraft != null || state.imagePreview != null) return
+        state = state.copy(searchState = ConversationSearchState(account, roomId), notice = null)
+    }
+
+    fun closeConversationSearch() {
+        if (state.busy) return
+        state = state.copy(searchState = null, notice = null)
+    }
+
+    fun editConversationSearch(query: String) {
+        if (state.busy) return
+        state.searchState?.let { state = state.copy(searchState = it.edit(query)) }
+    }
+
+    fun submitConversationSearch() {
+        val search = state.searchState?.submit() ?: return
+        if (state.busy || !search.scoped(state.identity?.id, state.room?.id)) return
+        state = state.copy(searchState = search)
+        refreshConversationSearch()
+    }
+
+    fun refreshConversationSearch() {
+        val search = state.searchState ?: return
+        val query = search.submittedQuery ?: return
+        if (!foreground || !search.scoped(state.identity?.id, state.room?.id)) return
+        work { client ->
+            val page = try {
+                withContext(Dispatchers.IO) { client.searchMessages(search.accountId, query, search.roomId) }
+            } catch (failure: Exception) {
+                val current = state.searchState
+                if (current?.scoped(state.identity?.id, state.room?.id) == true && current.submittedQuery == query && current.revision == search.revision) {
+                    state = state.copy(searchState = current.invalidate())
+                }
+                throw failure
+            }
+            val current = state.searchState ?: return@work
+            if (current.scoped(state.identity?.id, state.room?.id) && current.accountId == search.accountId &&
+                current.roomId == search.roomId && current.submittedQuery == query && current.revision == search.revision) {
+                state = state.copy(searchState = current.replace(page))
+            }
+        }
+    }
+
+    fun loadOlderSearchResults() {
+        val current = state.searchState ?: return
+        val query = current.submittedQuery ?: return
+        val boundary = current.next ?: return
+        if (!current.scoped(state.identity?.id, state.room?.id)) return
+        work { client ->
+            val page = withContext(Dispatchers.IO) { client.searchMessages(current.accountId, query, current.roomId, boundary) }
+            if (state.searchState == current && current.scoped(state.identity?.id, state.room?.id)) {
+                state = state.copy(searchState = current.append(page, boundary))
+            }
+        }
+    }
+
+    fun openSaved() {
+        if (state.identity == null || state.room != null || state.busy || state.directoryMode != null ||
+            state.devicesOpen || state.queueOpen) return
+        state = state.copy(savedOpen = true, savedRows = null, savedCursor = null)
+        refreshSaved()
+    }
+
+    fun closeSaved() {
+        if (state.busy) return
+        state = state.copy(savedOpen = false, savedRows = null, savedCursor = null, notice = null)
+        refresh()
+    }
+
+    fun refreshSaved() {
+        val account = state.identity?.id ?: return
+        if (!state.savedOpen || !foreground) return
+        work { client -> loadSaved(client, account) }
+    }
+
+    private suspend fun loadSaved(client: VirexoApi, account: String) {
+        val page = try {
+            withContext(Dispatchers.IO) { client.savedPage(account) }
+        } catch (failure: Exception) {
+            if (state.identity?.id == account && state.savedOpen) state = state.copy(savedRows = null, savedCursor = null)
+            throw failure
+        }
+        if (state.identity?.id == account && state.savedOpen) {
+            // Replace the current window instead of retaining deleted or inaccessible bookmarks.
+            state = state.copy(savedRows = page.messages, savedCursor = page.next)
+        }
+    }
+
+    fun loadOlderSaved() {
+        val account = state.identity?.id ?: return
+        val cursor = state.savedCursor ?: return
+        if (!state.savedOpen) return
+        work { client ->
+            val page = withContext(Dispatchers.IO) { client.savedPage(account, cursor) }
+            if (state.identity?.id == account && state.savedOpen && state.savedCursor == cursor) {
+                val rows = state.savedRows.orEmpty()
+                if (page.messages.any { next -> rows.any { it.id == next.id } }) {
+                    loadSaved(client, account)
+                } else state = state.copy(savedRows = rows + page.messages, savedCursor = page.next)
+            }
+        }
+    }
+
+    fun removeBookmark(messageId: String) {
+        val account = state.identity?.id ?: return
+        if (!state.savedOpen || state.savedRows?.none { it.id == messageId } != false) return
+        work { client ->
+            withContext(Dispatchers.IO) { client.removeSavedMessage(account, messageId) }
+            loadSaved(client, account)
+        }
+    }
+
+    fun openSavedConversation(messageId: String) {
+        val account = state.identity?.id ?: return
+        val saved = state.savedRows?.firstOrNull { it.id == messageId } ?: return
+        if (!state.savedOpen) return
+        work { client ->
+            val room = withContext(Dispatchers.IO) { client.conversationDetails(account, saved.conversationId) }
+            if (state.savedOpen && state.identity?.id == account) {
+                state = state.copy(savedOpen = false, savedRows = null, savedCursor = null,
+                    room = room, messages = emptyList(), composer = "", replyTarget = null,
+                    olderCursor = null, unreadCount = null, reactionUncertain = emptySet())
+                loadRoom(client, room)
+            }
+        }
     }
 
     fun openDevices() {
@@ -566,7 +707,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
     }
 
     fun open(room: Chat) = work { api ->
-        state = state.copy(room = room, mediaDraft = null, imagePreview = null, messages = emptyList(), composer = "", replyTarget = null, olderCursor = null, unreadCount = null)
+        state = state.copy(room = room, searchState = null, mediaDraft = null, imagePreview = null, reactionUncertain = emptySet(), messages = emptyList(), composer = "", replyTarget = null, olderCursor = null, unreadCount = null)
         loadRoom(api, room)
     }
 
@@ -583,7 +724,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
         dirtyRoom = null
         lastDeliveredRoom = null
         lastDeliveredId = null
-        state = state.copy(joinedRoomId = null, typingUsers = emptySet(), room = null, mediaDraft = null, imagePreview = null, messages = emptyList(), composer = "", replyTarget = null, olderCursor = null, unreadCount = null, notice = null)
+        state = state.copy(joinedRoomId = null, typingUsers = emptySet(), room = null, searchState = null, mediaDraft = null, imagePreview = null, reactionUncertain = emptySet(), messages = emptyList(), composer = "", replyTarget = null, olderCursor = null, unreadCount = null, notice = null)
         refresh()
     }
 
@@ -813,7 +954,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (check: Exception) {
-                    state = state.copy(room = null, mediaDraft = null, imagePreview = null, messages = emptyList(),
+                    state = state.copy(room = null, searchState = null, mediaDraft = null, imagePreview = null, reactionUncertain = emptySet(), messages = emptyList(),
                         olderCursor = null, unreadCount = null, replyTarget = null, composer = "")
                     throw check
                 }
@@ -915,6 +1056,45 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
         }
     }
 
+    fun setMessagePin(messageId: String) {
+        val account = state.identity?.id ?: return
+        val room = state.room ?: return
+        val message = state.messages.firstOrNull { it.id == messageId } ?: return
+        if (!MessageActionPolicy.canSetPin(account, room, message)) return
+        mutateMessage(room, account) { client -> client.setPinned(account, messageId, !message.pinned) }
+    }
+
+    fun reactToMessage(messageId: String, emoji: String) {
+        val account = state.identity?.id ?: return
+        val room = state.room ?: return
+        if (emoji !in MessageActionPolicy.reactions || messageId in state.reactionUncertain ||
+            state.messages.none { it.id == messageId && !it.deleted }) return
+        work { client ->
+            if (state.identity?.id != account || state.room?.id != room.id ||
+                state.messages.none { it.id == messageId && !it.deleted }) return@work
+            // Toggle is deliberately not retried automatically. An uncertain reply may already have changed the server.
+            state = state.copy(reactionUncertain = state.reactionUncertain + messageId)
+            val result = withContext(Dispatchers.IO) { client.toggleReaction(account, messageId, emoji) }
+            if (state.identity?.id == account && state.room?.id == room.id) {
+                val messages = state.messages.map { if (it.id == messageId) result.message else it }
+                state = state.copy(messages = messages, reactionUncertain = state.reactionUncertain - messageId,
+                    imagePreview = state.imagePreview?.takeIf { it.target.matches(account, room.id, messages) })
+            }
+        }
+    }
+
+    fun saveMessage(messageId: String) {
+        val account = state.identity?.id ?: return
+        val roomId = state.room?.id ?: return
+        if (state.messages.none { it.id == messageId && !it.deleted }) return
+        work { client ->
+            withContext(Dispatchers.IO) { client.saveMessage(account, messageId) }
+            if (state.identity?.id == account && state.room?.id == roomId) {
+                state = state.copy(notice = "Message saved.")
+            }
+        }
+    }
+
     fun editMessage(messageId: String, text: String) {
         val accountId = state.identity?.id ?: return
         val room = state.room ?: return
@@ -942,7 +1122,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
                     loadRoom(api, room)
                 } catch (check: Exception) {
                     // Do not retain private room content when an access denial cannot be revalidated.
-                    state = state.copy(room = null, mediaDraft = null, imagePreview = null, messages = emptyList(), olderCursor = null,
+                    state = state.copy(room = null, searchState = null, mediaDraft = null, imagePreview = null, reactionUncertain = emptySet(), messages = emptyList(), olderCursor = null,
                         unreadCount = null, replyTarget = null, composer = "")
                     throw check
                 }
@@ -968,6 +1148,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
         val updatedTarget = target?.let { selected -> page.messages.firstOrNull { it.id == selected.id } }
         // Drop earlier cached pages (including old reply previews) on fresh authorization.
         state = state.copy(room = details, messages = page.messages, replyTarget = updatedTarget,
+            reactionUncertain = emptySet(),
             mediaDraft = state.mediaDraft?.takeIf { details.canPost && it.matches(accountId, room.id) },
             imagePreview = state.imagePreview?.takeIf { it.target.matches(accountId, room.id, page.messages) },
             olderCursor = page.next, unreadCount = page.unreadCount,
@@ -1017,7 +1198,8 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
                         else -> ChatUi(notice = "Sign-in did not succeed. Check your credentials.")
                     }
                     403, 404 -> state.copy(
-                        room = null, mediaDraft = null, imagePreview = null, messages = emptyList(), composer = "", replyTarget = null, olderCursor = null, unreadCount = null,
+                        savedRows = null, savedCursor = null,
+                        room = null, searchState = null, mediaDraft = null, imagePreview = null, reactionUncertain = emptySet(), messages = emptyList(), composer = "", replyTarget = null, olderCursor = null, unreadCount = null,
                         notice = "This action or conversation is not available. Refresh the inbox.",
                     )
                     429 -> state.copy(notice = "Too many attempts. Wait before trying again.")
@@ -1028,7 +1210,10 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
                 }
                 state = copy
             } catch (_: Exception) {
-                state = state.copy(notice = "Could not contact the server. Check your connection and retry.")
+                state = state.copy(notice = "Could not contact the server. Check your connection and retry.",
+                    searchState = state.searchState?.invalidate(),
+                    savedRows = if (state.savedOpen) null else state.savedRows,
+                    savedCursor = if (state.savedOpen) null else state.savedCursor)
             } finally {
                 state = state.copy(busy = false)
                 if (state.identity == null) { pendingPicker = null; pendingExport = null; stopRealtime() }

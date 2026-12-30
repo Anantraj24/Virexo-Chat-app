@@ -630,3 +630,7 @@ A signed-in user can create a private or public space. Private entries are absen
 ## Native message tools candidate
 - Integrated private media [Android CI 52678177309](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52678177309), APK SHA-256 a61cb0399be7c9e466139a134606c1d4f429deae6b1b66970da83ac4025f8204, lint, 16 actual app unit tests and instrumentation APK compilation, plus [regular CI 52678177396](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52678177396) passed.
 - Exact isolated reaction, pin, bookmark and search source patch 94ce155a279e54efa7ced240c18777d4dce8c63ff7a1c27ad2550fe2152e26c4 passes forward/reverse compatibility, 18 local integration tests and 17 SDK-free app policy tests. Native build pending; no physical-device or real provider claim.
+
+## Integrated Android message tools
+- Isolated [native CI 52679222687](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52679222687) passed APK 11,604,078 bytes SHA-256 b5ef29ecca97065ffab9e9ce42e30c10049d864aca1bb5c501d8019442849f80, lint, 20 actual app unit tests and compiled instrumentation APK. [Regular CI 52679222604](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52679222604) passed all steps. Exact reviewed source integrated; no published/delivered APK or Android device execution.
+- Integrated local regression: 18 actual Kotlin/Socket.IO tests passed, zero failures/errors/skips; two mailbox guards and lint passed.
