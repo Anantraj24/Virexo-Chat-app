@@ -211,7 +211,7 @@ index 0000000..49f911e
 +}
 diff --git a/apps/android/app/src/test/kotlin/com/virexo/app/ReportDraftTest.kt b/apps/android/app/src/test/kotlin/com/virexo/app/ReportDraftTest.kt
 new file mode 100644
-index 0000000..f927468
+index 0000000..61a3df8
 --- /dev/null
 +++ b/apps/android/app/src/test/kotlin/com/virexo/app/ReportDraftTest.kt
 @@ -0,0 +1,24 @@
@@ -219,9 +219,9 @@ index 0000000..f927468
 +
 +import com.virexo.transport.ChatMessage
 +import com.virexo.transport.ReportTarget
-+import kotlin.test.Test
-+import kotlin.test.assertFalse
-+import kotlin.test.assertTrue
++import org.junit.Test
++import org.junit.Assert.assertFalse
++import org.junit.Assert.assertTrue
 +
 +class ReportDraftTest {
 +    private val visible = ChatMessage("message", "other", "Synthetic", false)

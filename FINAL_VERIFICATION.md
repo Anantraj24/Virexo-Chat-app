@@ -763,3 +763,6 @@ Integrated native forwarding CI 52740734291 and 52740734247 passed (APK SHA-256 
 
 ## Native report candidate
 Exact nine source files applied and byte-compared in fresh disposable checkout; 26/26 real local transport tests passed with no failures/errors/skips, plus two mailbox guards and lint. Earlier two pure app draft scope fixtures passed. Actual Android compile, UI/device operation and integrated CI not yet verified.
+
+### Native report candidate correction
+Initial isolated Android 52743467329 assembled APK but failed unit-test annotation compilation because the app uses JUnit 4 rather than kotlin.test. Regular 52743467312 passed. Corrected only test imports; identical assertions pass with real disposable Kotlin transport (28/28 including the two JUnit fixtures), guards and lint. Corrected hosted Android build/lint/test/instrumentation still pending; initial attempt is not a successful Android verification.

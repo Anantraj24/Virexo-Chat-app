@@ -81,7 +81,7 @@ jobs:
           test ! -e apps/android/app/src/test/kotlin/com/virexo/app/ReportDraftTest.kt
           test ! -e apps/android/transport/src/main/kotlin/com/virexo/transport/ReportStatus.kt
           test ! -e apps/android/transport/src/test/kotlin/com/virexo/transport/ReportTransportTest.kt
-          printf '%s  %s\n' 256629375647d997ebde7d908e3dd8dba5e2b161d063104eb2a85bcf243a14f6 verification/android-native-report.patch | sha256sum -c -
+          printf '%s  %s\n' 779ce722b89dd2170afbae009bfc2a5a1b9367f89d2c2af9cbcc8bb8335ba510 verification/android-native-report.patch | sha256sum -c -
           git apply --check --unidiff-zero --whitespace=error-all verification/android-native-report.patch
           git apply --unidiff-zero --whitespace=error-all verification/android-native-report.patch
       - name: Assemble native debug app with bounded build memory
