@@ -58,3 +58,39 @@ export const createReport = async (req, res, next) => {
     next(error);
   }
 };
+
+// Only the reporter can see their submission's status. Do not expand private
+// target records or expose internal moderator notes, even after access changes.
+export const listOwnReports = async (req, res, next) => {
+  try {
+    const { before, limit: requested = '20' } = req.query;
+    const limit = typeof requested === 'string' && /^[0-9]{1,2}$/.test(requested) ? Number(requested) : 0;
+    if (limit < 1 || limit > 50 || (before !== undefined &&
+       (typeof before !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(before)))) {
+      throw new BadRequestError('Invalid report history page.', 'INVALID_REPORT_PAGE');
+    }
+    const reporterId = req.user.id;
+    const scope = { reporterId };
+    const boundary = before
+      ? await prisma.report.findFirst({ where: { ...scope, id: before }, select: { id: true, createdAt: true } })
+      : null;
+    if (before && !boundary) throw new NotFoundError('Report history page not found.', 'REPORT_PAGE_NOT_FOUND');
+    const rows = await prisma.report.findMany({
+      where: { ...scope, ...(boundary ? { OR: [
+        { createdAt: { lt: boundary.createdAt } },
+        { createdAt: boundary.createdAt, id: { lt: boundary.id } },
+      ] } : {}) },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: limit + 1,
+      select: { id: true, reportedUserId: true, reportedMessageId: true, reportedConversationId: true,
+        reason: true, status: true, createdAt: true, updatedAt: true },
+    });
+    const reports = rows.slice(0, limit).map(row => ({
+      id: row.id, type: row.reportedMessageId ? 'message' : row.reportedConversationId ? 'conversation' : row.reportedUserId ? 'user' : 'unknown',
+      reason: row.reason, status: row.status, createdAt: row.createdAt, updatedAt: row.updatedAt,
+    }));
+    res.set('Cache-Control', 'private, no-store');
+    res.status(200).json(createApiResponse(true, { reports, next: rows.length > limit ? reports.at(-1).id : null }));
+  } catch (error) {
+    next(error);
+  }
+};

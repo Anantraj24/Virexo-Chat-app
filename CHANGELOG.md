@@ -140,3 +140,5 @@
 - API: optional stable native forwarding key and expected source text, canonical copy and scoped conflict/authorization handling.
 
 - Native: explicitly scoped canonical text forwarding, destination selection, retry-safe copy, source conflict handling and forwarded label.
+
+- API/web: provide authenticated personal report-status history, bounded pagination and account-scoped privacy settings.

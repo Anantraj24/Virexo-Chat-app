@@ -757,3 +757,6 @@ Integrated voice Android/regular CI 52734963520 / 52734963760 passed (63,834,872
 
 ## Native text forwarding integration
 Isolated Android 52739131954 and regular 52739131932 passed. APK 63,851,256 bytes SHA-256 a51b8fb7dcdb5acf823685e0ef01b1a34d1dc0e16a9a98b2113b53973195e341; 38 guarded app unit checks, lint and instrumentation APK compilation. Fresh integrated local disposable API/Kotlin 25/25, no failures/errors/skips, two guards and lint. Actual Android GUI, restart behavior and physical cross-device interaction are not verified; integrated CI pending.
+
+## Personal report status API and web
+Integrated native forwarding CI 52740734291 and 52740734247 passed (APK SHA-256 ab8a8c0c4eed1655945609f93603752576beced867f43be56513c48d31de92ff, 63,851,256 bytes), 38 guarded app unit tests, lint and instrumentation compilation; device execution not performed. New personal report history: 15/15 actual disposable PostgreSQL tests, two UI tests, targeted lint and production build passed. Actual hosted Chromium status/outsider isolation and regular full CI pending; no production report data accessed.

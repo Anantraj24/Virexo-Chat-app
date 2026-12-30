@@ -205,3 +205,5 @@ Native profile/privacy isolated CI 52710953361 and regular CI 52710953369 passed
 Native call history isolated 52715222798 and regular 52715222934 passed; exact integrated local Kotlin 23/23 including scoped history, two guards and lint. Verify physical Android list, pagination, expiry/failure and account isolation on an authorized device, plus actual audio/video separately.
 
 Native text forwarding isolated Android 52739131954 and regular 52739131932 passed; fresh integrated local transport 25/25, no failures/errors/skips, two mailbox guards and lint. On an authorized Android device, verify destination selection, ambiguous retry, changed/deleted source, denied destination, and no duplicate copied text.
+
+Personal report history: use isolated fixtures with two accounts, submit a visible report and check reporter-only status in Privacy settings. Refresh and older pages must not reveal target contents or another account's cursor. Local PostgreSQL 15/15, UI 2/2, targeted lint and production build passed; integrated Chromium CI pending.

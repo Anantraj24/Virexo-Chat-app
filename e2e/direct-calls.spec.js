@@ -139,6 +139,14 @@ test('two Chromium profiles exchange synthetic video and audio, respect permissi
     await expect(reportDialog.getByRole('status')).toHaveText('Report submitted.');
     await reportDialog.getByRole('button', { name: 'Close' }).click();
     await expect(reportDialog).not.toBeVisible();
+    for (const [page, submitted] of [[first, true], [other, false]]) {
+      await page.goto('/settings');
+      await page.getByRole('button', { name: 'Privacy & Security' }).click();
+      const reports = page.getByRole('region', { name: 'My reports' });
+      await reports.getByRole('button', { name: 'View my reports' }).click();
+      if (submitted) await expect(reports.getByText('Pending', { exact: true })).toBeVisible();
+      else await expect(reports.getByText('No reports submitted yet.')).toBeVisible();
+    }
     expect(errors).toEqual([]);
   } finally { await Promise.all([caller, recipient, outsider].map((context) => context.close())); }
 });

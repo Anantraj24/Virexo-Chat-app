@@ -175,3 +175,5 @@ New message/group notification creation now applies active recipient and live me
 Native-compatible idempotent text forwarding API implemented and fresh local API tests passed; integrated hosted CI and native UI remain separate. Legacy web forwarding remains compatible.
 
 Native scoped text forwarding is integrated following isolated Android and regular CI success; fresh local transport 25/25. Supports explicit destination and stable retry for canonical plain text only. Physical device UI, multimedia forwarding, persisted uncertain retry across restart and integrated CI remain separate.
+
+Personal report status history implemented in authenticated API and web privacy settings, reporter-only and status-only. Fresh local real tests/build passed; integrated browser regression, native submission/status UI, individual block list and moderation workflow remain separate.
