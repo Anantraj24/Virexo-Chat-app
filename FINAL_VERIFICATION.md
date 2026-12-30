@@ -644,3 +644,7 @@ A signed-in user can create a private or public space. Private entries are absen
 
 ## Integrated native community and channel tools
 - [Isolated Android CI 52684667034](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52684667034): APK 11,767,918 bytes SHA-256 7ccfe989c2f278eacd2645d34285beaaffa1797c6bbaafe113029d105fed5b2f, lint, 28 app tests and instrumented APK compilation passed. [Regular CI 52684667033](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52684667033) passed; exact integrated source passed 18 local Kotlin tests, two mailbox guards and lint. No native physical-device operation or APK publication.
+
+## Native background text work candidate
+- Integrated [community Android CI 52687093858](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52687093858) and [regular CI 52687093865](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52687093865) passed; APK SHA-256 c7201dc00f4ac02c549c23f6b0cb6ce6251f4173f524a6e714cff363ad0f5c88. No device run.
+- Isolated patch 90b849e6b16475306b0a1c831d92a93986280c9291818d38701724c9395eafe1 passes 19 actual local integration/unit tests and exact patch compatibility. The WorkManager Android build and instrumentation compilation are pending, not evidence of a device reboot or background send.

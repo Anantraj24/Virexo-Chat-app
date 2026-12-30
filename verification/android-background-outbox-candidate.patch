@@ -1,0 +1,199 @@
+diff --git a/apps/android/app/build.gradle.kts b/apps/android/app/build.gradle.kts
+index 3a52274..262849a 100644
+--- a/apps/android/app/build.gradle.kts
++++ b/apps/android/app/build.gradle.kts
+@@ -41,0 +42 @@ dependencies {
++    implementation("androidx.work:work-runtime:2.10.1")
+diff --git a/apps/android/app/src/androidTest/kotlin/com/virexo/app/RoomTextOutboxTest.kt b/apps/android/app/src/androidTest/kotlin/com/virexo/app/RoomTextOutboxTest.kt
+index 3147d4b..8dc7c7b 100644
+--- a/apps/android/app/src/androidTest/kotlin/com/virexo/app/RoomTextOutboxTest.kt
++++ b/apps/android/app/src/androidTest/kotlin/com/virexo/app/RoomTextOutboxTest.kt
+@@ -81,0 +82,2 @@ class RoomTextOutboxTest {
++                    assertEquals(1, upgraded.pendingCount("alice"))
++                    assertEquals(0, upgraded.pendingCount("bob"))
+diff --git a/apps/android/app/src/main/kotlin/com/virexo/app/ChatViewModel.kt b/apps/android/app/src/main/kotlin/com/virexo/app/ChatViewModel.kt
+index b7ae52a..0a6b58d 100644
+--- a/apps/android/app/src/main/kotlin/com/virexo/app/ChatViewModel.kt
++++ b/apps/android/app/src/main/kotlin/com/virexo/app/ChatViewModel.kt
+@@ -35 +34,0 @@ import com.virexo.transport.PendingText
+-import com.virexo.transport.TextOutbox
+@@ -85 +84 @@ internal data class ChatUi(
+-private object AppSessionClient {
++internal object AppSessionClient {
+@@ -368,0 +368 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
++            OutboxWork.cancelAll(getApplication<Application>())
+@@ -427,0 +428 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
++        schedulePending(identity.id)
+@@ -1180 +1181,4 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
+-                if (accountId != null) withContext(Dispatchers.IO) { store.discardAccount(accountId) }
++                if (accountId != null) {
++                    OutboxWork.cancel(getApplication<Application>(), accountId)
++                    withContext(Dispatchers.IO) { store.discardAccount(accountId) }
++                }
+@@ -1192,0 +1197 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
++            OutboxWork.cancel(getApplication<Application>(), accountId)
+@@ -1263,2 +1268,4 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
+-            if (changed) syncQueue(api)
+-            else {
++            if (changed) {
++                schedulePending(accountId)
++                syncQueue(api)
++            } else {
+@@ -1480,0 +1488 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
++            schedulePending(account.id)
+@@ -1491,0 +1500 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
++        accountId?.let { OutboxWork.cancel(getApplication<Application>(), it) }
+@@ -1502,0 +1512,6 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
++    private suspend fun schedulePending(accountId: String) {
++        if (withContext(Dispatchers.IO) { store.pendingCount(accountId) } > 0 && state.identity?.id == accountId) {
++            OutboxWork.enqueue(getApplication<Application>(), accountId)
++        }
++    }
++
+@@ -1505 +1520 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
+-        val result = withContext(Dispatchers.IO) { TextOutbox(store, api::sendQueuedText).drain(accountId) }
++        val result = withContext(Dispatchers.IO) { store.drain(accountId, api::sendQueuedText) }
+diff --git a/apps/android/app/src/main/kotlin/com/virexo/app/OutboxWork.kt b/apps/android/app/src/main/kotlin/com/virexo/app/OutboxWork.kt
+new file mode 100644
+index 0000000..9e49eff
+--- /dev/null
++++ b/apps/android/app/src/main/kotlin/com/virexo/app/OutboxWork.kt
+@@ -0,0 +1,71 @@
++package com.virexo.app
++
++import android.app.Application
++import android.content.Context
++import androidx.work.BackoffPolicy
++import androidx.work.Constraints
++import androidx.work.CoroutineWorker
++import androidx.work.ExistingWorkPolicy
++import androidx.work.NetworkType
++import androidx.work.OneTimeWorkRequestBuilder
++import androidx.work.WorkManager
++import androidx.work.WorkerParameters
++import androidx.work.workDataOf
++import com.virexo.transport.ApiFailure
++import kotlinx.coroutines.CancellationException
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.withContext
++import java.util.concurrent.TimeUnit
++
++internal object OutboxWork {
++    private const val ACCOUNT = "account"
++    private const val TAG = "virexo-text-outbox"
++    private fun name(accountId: String) = "virexo-text-outbox-$accountId"
++
++    fun enqueue(context: Context, accountId: String) {
++        require(accountId.matches(Regex("[a-zA-Z0-9_-]{1,128}")))
++        val request = OneTimeWorkRequestBuilder<TextOutboxWorker>()
++            .setInputData(workDataOf(ACCOUNT to accountId))
++            .addTag(TAG)
++            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
++            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 10, TimeUnit.SECONDS)
++            .build()
++        WorkManager.getInstance(context).enqueueUniqueWork(name(accountId), ExistingWorkPolicy.APPEND_OR_REPLACE, request)
++    }
++
++    fun cancelAll(context: Context) {
++        WorkManager.getInstance(context).cancelAllWorkByTag(TAG)
++    }
++
++    fun cancel(context: Context, accountId: String) {
++        WorkManager.getInstance(context).cancelUniqueWork(name(accountId))
++    }
++}
++
++/** Shares the process's protected session and serialized Room queue with the foreground client. */
++class TextOutboxWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
++    override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
++        val accountId = inputData.getString("account")?.takeIf { it.matches(Regex("[a-zA-Z0-9_-]{1,128}")) }
++            ?: return@withContext Result.failure()
++        val application = applicationContext as? Application ?: return@withContext Result.failure()
++        val store = AppSessionClient.outbox(application)
++        val api = AppSessionClient.get(application) ?: return@withContext Result.success()
++        try {
++            if (store.pendingCount(accountId) == 0) return@withContext Result.success()
++            if (api.resumeSessionForAccount(accountId)?.id != accountId) return@withContext Result.success()
++            val result = store.drain(accountId) { pending ->
++                if (isStopped) throw CancellationException("Outbox work stopped")
++                api.sendQueuedText(pending)
++            }
++            if (result.signInRequired || store.pendingCount(accountId) == 0) Result.success()
++            else Result.retry()
++        } catch (cancelled: CancellationException) {
++            throw cancelled
++        } catch (failure: ApiFailure) {
++            if (failure.status in setOf(401, 403) || failure.code == "SESSION_STORAGE_FAILED") Result.success()
++            else if (failure.status in setOf(0, 408, 429) || failure.status >= 500) Result.retry() else Result.failure()
++        } catch (_: java.io.IOException) {
++            Result.retry()
++        }
++    }
++}
+diff --git a/apps/android/app/src/main/kotlin/com/virexo/app/RoomTextOutbox.kt b/apps/android/app/src/main/kotlin/com/virexo/app/RoomTextOutbox.kt
+index 5bc2c7a..deea293 100644
+--- a/apps/android/app/src/main/kotlin/com/virexo/app/RoomTextOutbox.kt
++++ b/apps/android/app/src/main/kotlin/com/virexo/app/RoomTextOutbox.kt
+@@ -16,0 +17,2 @@ import com.virexo.transport.PendingText
++import com.virexo.transport.DrainResult
++import com.virexo.transport.TextOutbox
+@@ -42,0 +45,3 @@ internal interface QueuedTextDao {
++    @Query("SELECT COUNT(*) FROM text_outbox WHERE accountId = :accountId AND reviewCode IS NULL")
++    fun pendingCount(accountId: String): Int
++
+@@ -90,0 +96 @@ internal class RoomTextOutbox(context: Context, databaseName: String = "virexo-o
++    @Synchronized
+@@ -97,0 +104 @@ internal class RoomTextOutbox(context: Context, databaseName: String = "virexo-o
++    @Synchronized
+@@ -100,0 +108,6 @@ internal class RoomTextOutbox(context: Context, databaseName: String = "virexo-o
++    fun pendingCount(accountId: String): Int = rows.pendingCount(accountId)
++
++    /** Serialize foreground and background drains, and never race local retry/discard with delivery. */
++    @Synchronized
++    fun drain(accountId: String, send: (PendingText) -> String): DrainResult =
++        TextOutbox(this, send).drain(accountId)
+@@ -104,0 +118 @@ internal class RoomTextOutbox(context: Context, databaseName: String = "virexo-o
++    @Synchronized
+@@ -107,0 +122 @@ internal class RoomTextOutbox(context: Context, databaseName: String = "virexo-o
++    @Synchronized
+diff --git a/apps/android/transport/src/main/kotlin/com/virexo/transport/VirexoApi.kt b/apps/android/transport/src/main/kotlin/com/virexo/transport/VirexoApi.kt
+index 98b0d78..dbc7623 100644
+--- a/apps/android/transport/src/main/kotlin/com/virexo/transport/VirexoApi.kt
++++ b/apps/android/transport/src/main/kotlin/com/virexo/transport/VirexoApi.kt
+@@ -212,0 +213,16 @@ class VirexoApi(
++    /** Background work must not restore or refresh credentials belonging to a different account. */
++    @Synchronized
++    fun resumeSessionForAccount(accountId: String): Identity? {
++        require(accountId.matches(Regex("[a-zA-Z0-9_-]{1,128}")))
++        val current = session
++        if (current != null) {
++            if (current.accountId != accountId) return null
++        } else {
++            val stored = try { vault?.read() } catch (_: Exception) {
++                throw ApiFailure(0, "SESSION_STORAGE_FAILED")
++            } ?: return null
++            if (stored.accountId != accountId || stored.origin != originKey) return null
++        }
++        return resumeSession()?.takeIf { it.id == accountId }
++    }
++
+diff --git a/apps/android/transport/src/test/kotlin/com/virexo/transport/SessionVaultTest.kt b/apps/android/transport/src/test/kotlin/com/virexo/transport/SessionVaultTest.kt
+index 82dcb98..015c19a 100644
+--- a/apps/android/transport/src/test/kotlin/com/virexo/transport/SessionVaultTest.kt
++++ b/apps/android/transport/src/test/kotlin/com/virexo/transport/SessionVaultTest.kt
+@@ -196,0 +197,15 @@ class SessionVaultTest {
++    @Test fun backgroundResumeRejectsMismatchedStoredAndActiveAccountWithoutNetwork() = Fixture().use { f ->
++        val active = f.login()
++        val stored = assertNotNull(f.vault.record)
++        assertNull(active.resumeSessionForAccount("different_account"))
++        assertNull(f.api().resumeSessionForAccount("different_account"))
++        assertEquals(0, f.meRequests)
++        assertEquals(0, f.refreshRequests)
++        assertEquals(stored, f.vault.record)
++        assertEquals("account_1", f.api().resumeSessionForAccount("account_1")?.id)
++        assertEquals(1, f.meRequests)
++        active.forgetSession()
++        assertNull(f.api().resumeSessionForAccount("account_1"))
++        assertEquals(1, f.meRequests)
++    }
++
