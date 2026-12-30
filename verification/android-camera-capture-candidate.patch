@@ -1,0 +1,210 @@
+diff --git a/apps/android/app/src/androidTest/kotlin/com/virexo/app/CameraCaptureStoreTest.kt b/apps/android/app/src/androidTest/kotlin/com/virexo/app/CameraCaptureStoreTest.kt
+new file mode 100644
+index 0000000..ea50385
+--- /dev/null
++++ b/apps/android/app/src/androidTest/kotlin/com/virexo/app/CameraCaptureStoreTest.kt
+@@ -0,0 +1,33 @@
++package com.virexo.app
++
++import androidx.test.ext.junit.runners.AndroidJUnit4
++import androidx.test.platform.app.InstrumentationRegistry
++import org.junit.Assert.*
++import org.junit.Test
++import org.junit.runner.RunWith
++import java.io.File
++
++@RunWith(AndroidJUnit4::class)
++class CameraCaptureStoreTest {
++    @Test fun createsOnlyScopedPrivateCaptureAndRemovesItWithoutLaunchingCamera() {
++        val context = InstrumentationRegistry.getInstrumentation().targetContext
++        val store = CameraCaptureStore(context)
++        val captured = store.create("fixture-account", "fixture-room")
++        try {
++            assertTrue(captured.matches("fixture-account", "fixture-room"))
++            assertFalse(captured.matches("another-account", "fixture-room"))
++            assertFalse(captured.matches("fixture-account", "another-room"))
++            assertEquals("content", captured.uri.scheme)
++            assertEquals("${context.packageName}.camera-files", captured.uri.authority)
++            assertEquals(File(context.cacheDir, "virexo-camera").canonicalFile, captured.file.canonicalFile.parentFile)
++            context.contentResolver.openOutputStream(captured.uri, "w")!!.use { it.write(byteArrayOf(1, 2, 3)) }
++            assertArrayEquals(byteArrayOf(1, 2, 3), context.contentResolver.openInputStream(captured.uri)!!.use { it.readBytes() })
++        } finally {
++            store.remove(captured)
++        }
++        assertFalse(captured.file.exists())
++        val stale = store.create("fixture-account", "fixture-room")
++        store.clearStale()
++        assertFalse(stale.file.exists())
++    }
++}
+diff --git a/apps/android/app/src/main/AndroidManifest.xml b/apps/android/app/src/main/AndroidManifest.xml
+index 236e0ab..db0f611 100644
+--- a/apps/android/app/src/main/AndroidManifest.xml
++++ b/apps/android/app/src/main/AndroidManifest.xml
+@@ -17,0 +18,7 @@
++        <provider
++            android:name="androidx.core.content.FileProvider"
++            android:authorities="${applicationId}.camera-files"
++            android:exported="false"
++            android:grantUriPermissions="true">
++            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/camera_paths" />
++        </provider>
+diff --git a/apps/android/app/src/main/kotlin/com/virexo/app/CameraCaptureStore.kt b/apps/android/app/src/main/kotlin/com/virexo/app/CameraCaptureStore.kt
+new file mode 100644
+index 0000000..f4b5bdf
+--- /dev/null
++++ b/apps/android/app/src/main/kotlin/com/virexo/app/CameraCaptureStore.kt
+@@ -0,0 +1,46 @@
++package com.virexo.app
++
++import android.content.Context
++import android.content.Intent
++import android.net.Uri
++import androidx.core.content.FileProvider
++import java.io.File
++
++internal data class CameraCapture(val accountId: String, val roomId: String, val file: File, val uri: Uri) {
++    fun matches(account: String?, room: String?) = accountId == account && roomId == room
++}
++
++internal class CameraCaptureStore(private val context: Context) {
++    private val directory = File(context.cacheDir, "virexo-camera")
++    private val authority = "${context.packageName}.camera-files"
++
++    fun create(accountId: String, roomId: String): CameraCapture {
++        check(directory.isDirectory || directory.mkdirs())
++        val file = File.createTempFile("capture-", ".jpg", directory)
++        return try {
++            CameraCapture(accountId, roomId, file, FileProvider.getUriForFile(context, authority, file))
++        } catch (failure: Exception) {
++            file.delete()
++            throw failure
++        }
++    }
++
++    fun remove(capture: CameraCapture) {
++        runCatching {
++            context.revokeUriPermission(capture.uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
++        }
++        capture.file.delete()
++    }
++
++    /** A newly created process has no trusted pending capture. Never recover a stale photo automatically. */
++    fun clearStale() {
++        directory.listFiles()?.filter { it.isFile && it.name.startsWith("capture-") && it.name.endsWith(".jpg") }
++            ?.forEach { file ->
++                runCatching {
++                    context.revokeUriPermission(FileProvider.getUriForFile(context, authority, file),
++                        Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
++                }
++                file.delete()
++            }
++    }
++}
+diff --git a/apps/android/app/src/main/kotlin/com/virexo/app/ChatViewModel.kt b/apps/android/app/src/main/kotlin/com/virexo/app/ChatViewModel.kt
+index 0cdcde6..cc15df4 100644
+--- a/apps/android/app/src/main/kotlin/com/virexo/app/ChatViewModel.kt
++++ b/apps/android/app/src/main/kotlin/com/virexo/app/ChatViewModel.kt
+@@ -131,0 +132,2 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
++    private val cameraStore = CameraCaptureStore(application).also { it.clearStale() }
++    private var pendingCamera: CameraCapture? = null
+@@ -282,0 +285 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
++                discardCameraCapture()
+@@ -298,0 +302 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
++                    discardCameraCapture()
+@@ -384,0 +389 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
++        discardCameraCapture()
+@@ -1579,0 +1585 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
++        discardCameraCapture()
+@@ -1786 +1792,36 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
+-    fun selectMedia(uri: Uri?) {
++    fun beginCameraCapture(expectedAccount: String, expectedRoom: String): Uri? {
++        if (state.identity?.id != expectedAccount || state.room?.id != expectedRoom || pendingCamera != null ||
++            !beginMediaPicker()) return null
++        return try {
++            cameraStore.create(expectedAccount, expectedRoom).also { pendingCamera = it }.uri
++        } catch (_: Exception) {
++            pendingPicker = null
++            state = state.copy(notice = "Could not prepare a private camera file.")
++            null
++        }
++    }
++
++    fun cameraPermissionDenied(expectedAccount: String, expectedRoom: String) {
++        if (state.identity?.id == expectedAccount && state.room?.id == expectedRoom)
++            state = state.copy(notice = "Camera permission denied. You can still attach an existing file.")
++    }
++
++    private fun discardCameraCapture() {
++        pendingCamera?.let(cameraStore::remove)
++        pendingCamera = null
++    }
++
++    fun finishCameraCapture(taken: Boolean) {
++        val capture = pendingCamera ?: return
++        pendingCamera = null
++        if (!taken || !capture.matches(state.identity?.id, state.room?.id)) {
++            pendingPicker = null
++            cameraStore.remove(capture)
++            return
++        }
++        selectMediaInternal(capture.uri) { cameraStore.remove(capture) }
++    }
++
++    fun selectMedia(uri: Uri?) = selectMediaInternal(uri)
++
++    private fun selectMediaInternal(uri: Uri?, cleanup: () -> Unit = {}) {
+@@ -1789 +1830 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
+-        if (uri == null || scope == null) return
++        if (uri == null || scope == null) { cleanup(); return }
+@@ -1791 +1832 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
+-        if (state.identity?.id != account || state.room?.id != roomId || state.room?.canPost != true) return
++        if (state.identity?.id != account || state.room?.id != roomId || state.room?.canPost != true) { cleanup(); return }
+@@ -1793,0 +1835 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
++            cleanup()
+@@ -1797,0 +1840 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
++            cleanup()
+@@ -1851,0 +1895 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
++                cleanup()
+@@ -1937,0 +1982 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
++        discardCameraCapture()
+@@ -2220 +2265 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
+-                if (state.identity == null) { pendingPicker = null; pendingExport = null; googleLinkPassword = null; calls.reset(); stopRealtime() }
++                if (state.identity == null) { discardCameraCapture(); pendingPicker = null; pendingExport = null; googleLinkPassword = null; calls.reset(); stopRealtime() }
+diff --git a/apps/android/app/src/main/kotlin/com/virexo/app/MainActivity.kt b/apps/android/app/src/main/kotlin/com/virexo/app/MainActivity.kt
+index 9bf3c06..ba1b191 100644
+--- a/apps/android/app/src/main/kotlin/com/virexo/app/MainActivity.kt
++++ b/apps/android/app/src/main/kotlin/com/virexo/app/MainActivity.kt
+@@ -23,0 +24,2 @@ import androidx.compose.ui.Modifier
++import androidx.compose.ui.platform.LocalContext
++import androidx.core.content.ContextCompat
+@@ -486,0 +489,13 @@ private fun ConversationPane(ui: ChatUi, model: ChatViewModel) {
++    val context = LocalContext.current
++    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { model.finishCameraCapture(it) }
++    fun requestCapture() {
++        model.beginCameraCapture(account.id, room.id)?.let { uri ->
++            try { camera.launch(uri) }
++            catch (_: android.content.ActivityNotFoundException) { model.finishCameraCapture(false) }
++            catch (_: SecurityException) { model.finishCameraCapture(false) }
++        }
++    }
++    val cameraPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
++        if (granted) requestCapture() else model.cameraPermissionDenied(account.id, room.id)
++    }
++
+@@ -644,0 +660,5 @@ private fun ConversationPane(ui: ChatUi, model: ChatViewModel) {
++                TextButton(onClick = {
++                    if (ContextCompat.checkSelfPermission(context, android.Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED)
++                        requestCapture()
++                    else cameraPermission.launch(android.Manifest.permission.CAMERA)
++                }, enabled = !ui.busy) { Text("Take photo") }
+diff --git a/apps/android/app/src/main/res/xml/camera_paths.xml b/apps/android/app/src/main/res/xml/camera_paths.xml
+new file mode 100644
+index 0000000..5903f1b
+--- /dev/null
++++ b/apps/android/app/src/main/res/xml/camera_paths.xml
+@@ -0,0 +1,4 @@
++<?xml version="1.0" encoding="utf-8"?>
++<paths xmlns:android="http://schemas.android.com/apk/res/android">
++    <cache-path name="camera_capture" path="virexo-camera/" />
++</paths>

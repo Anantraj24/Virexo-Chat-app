@@ -716,3 +716,7 @@ Integrated native history Android/regular CI 52717107659 / 52717107695 passed (6
 
 ## Integrated native upload progress and cancellation
 Isolated Android 52719910654 and regular 52719910766 passed; actual debug APK 63,785,178 bytes SHA-256 c0242380abc23da2a69c507377eb264112008ed75368f20938e7f2e423a63249, lint, 34 guarded app unit checks and instrumentation APK compiled. Fresh integrated exact source local transport 24/24, zero failures/errors/skips, two mailbox guards and lint. Native device upload/cancel and persistent media queue remain unverified.
+
+## Camera and web history candidate verification
+Native camera exact candidate passed forward/reverse/byte checks on the integrated upload source; actual camera and Android runtime are not tested. Web private history exact candidate passed four targeted jsdom tests, targeted lint and production build. Local Chromium launch failed before assertions because the executable was missing; the pinned browser download was blocked. The dedicated hosted job will exercise the existing synthetic-media Chromium flow and both participants' private history, outsider empty history. Neither candidate is runtime-integrated by this checkpoint.
+Fresh camera candidate: 24/24 real Kotlin transport tests (zero failures/errors/skips), two guards and lint. Integrated upload Android CI 52721179881 passed 63,785,178-byte APK assembly SHA-256 1bd2a7294d8055c3786f4ef9a9ce1ab165bb3a42b3dd98f4d1b95e64b0cc002f, lint, app unit guard checks and instrumentation compilation.

@@ -1,0 +1,68 @@
+name: Verify isolated web call history candidate
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'verification/web-call-history-ui.patch'
+      - '.github/workflows/web-call-history-candidate.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: web-call-history-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  web-history-candidate:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: virexo_test
+          POSTGRES_USER: virexo
+          POSTGRES_PASSWORD: virexo-ci-test-only
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U virexo -d virexo_test"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Apply reviewed web call history candidate in disposable checkout
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git hash-object apps/web/src/api/callApi.js)" = 0c5192c96a4ab72194484159de96de774a6980b7
+          test "$(git hash-object apps/web/src/layouts/AppLayout.jsx)" = 23c069ca64e4be5f63dfc054568d131c3e6ec97d
+          test "$(git hash-object e2e/direct-calls.spec.js)" = 3eef0fbc758c294e82ca4ad8d4d588a4e499e3ea
+          test "$(git hash-object package-lock.json)" = eb5a0ad22531d4e96defa698fef818e24dad2caa
+          test "$(git hash-object apps/api/prisma/schema.prisma)" = a552f23f0f98e5bbd5793b11b5607043c3a8e4f2
+          test ! -e apps/web/src/components/calls/CallHistoryDialog.jsx
+          test ! -e apps/web/src/__tests__/CallHistoryDialog.test.jsx
+          printf '%s  %s\n' 3e142cb8c47c415bf4c146e7bb285b1786c915315892a43107672f46917bb66e verification/web-call-history-ui.patch | sha256sum -c -
+          git apply --check --unidiff-zero --whitespace=error-all verification/web-call-history-ui.patch
+          git apply --unidiff-zero --whitespace=error-all verification/web-call-history-ui.patch
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx --no-install playwright install --with-deps chromium
+      - name: Run lint, tests, builds and disposable migrations
+        run: npm run verify:local
+        env:
+          DATABASE_URL: postgresql://virexo:virexo-ci-test-only@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/virexo_test
+      - name: Exercise actual local call history and outsider isolation
+        run: npm run verify:calls
+        env:
+          DATABASE_URL: postgresql://virexo:virexo-ci-test-only@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/virexo_test
