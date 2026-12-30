@@ -657,3 +657,5 @@ A signed-in user can create a private or public space. Private entries are absen
 
 ## Native Google backend
 - Exact server patch 1343f55313939a04f5437beca7e342b824754c08bdce5ee9e3a2409cb88460ae passed 22/22 targeted disposable PostgreSQL tests (4 files) on the fresh base with a local `--testTimeout=20000`. Two prior 21/22 reruns had independent 5-second runner timeouts in existing browser/linkage race tests, without an assertion failure. No test assertions or default CI budget modified; target lint passed. Provider verification was simulated in tests, not live Google sign-in.
+
+- Integrated WorkManager [regular CI 52690564477](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52690564477) passed all steps. The isolated Google backend fixture tests use synthetic identity verification; a live OAuth flow remains unverified.

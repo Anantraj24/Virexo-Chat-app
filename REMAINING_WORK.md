@@ -123,3 +123,5 @@ Native group and community directory/management, recipient-bound private invitat
 Native WorkManager network-constrained text-outbox scheduling and account-scoped restoration integrated after [isolated build, lint and app unit tests](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52688883728). Native device execution, process death recovery, background scheduling and draft synchronization remain unverified/open. Next: native Google authentication and FCM (provider configuration still required).
 
 Native Google challenge backend implemented and targeted tests passed. Browser and Android proof scopes are separate, the new flag defaults off, and link/login requires valid existing account linkage. Native Credential Manager UI compilation and genuine Google OAuth device verification remain open.
+
+Native Google Credential Manager candidate is staged separately until the actual Android build, lint and app unit checks succeed. Google provider remains disabled by default; no real Android credential chooser, account linking or login device verification yet.
