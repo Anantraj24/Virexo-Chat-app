@@ -2,15 +2,16 @@ import { apiClient } from './axiosClient.js';
 
 const NOTIFICATION_BASE = '/api/v1/notifications';
 
-export const getNotificationsRequest = ({ cursor, limit = 20 } = {}) => {
+export const getNotificationsRequest = ({ cursor, cursorId, limit = 20, signal } = {}) => {
   const query = new URLSearchParams();
   if (limit) query.append('limit', limit);
   if (cursor) query.append('cursor', cursor);
-  return apiClient.get(`${NOTIFICATION_BASE}?${query.toString()}`);
+  if (cursorId) query.append('cursorId', cursorId);
+  return apiClient.get(`${NOTIFICATION_BASE}?${query.toString()}`, { signal });
 };
 
-export const getUnreadNotificationCountRequest = () =>
-  apiClient.get(`${NOTIFICATION_BASE}/unread-count`);
+export const getUnreadNotificationCountRequest = ({ signal } = {}) =>
+  apiClient.get(`${NOTIFICATION_BASE}/unread-count`, { signal });
 
 export const markNotificationAsReadRequest = (id) =>
   apiClient.post(`${NOTIFICATION_BASE}/${id}/read`);

@@ -780,11 +780,26 @@ test('removing a group member closes the live conversation and revokes history',
     });
     expect(greeting.status()).toBe(201);
     await expect(page.getByText('Before membership ended', { exact: true })).toBeVisible();
+    const mention = await owner.request.post(`${api}/messages`, {
+      headers: a.headers, data: { conversationId: id, content: `Notice for @${b.user.username}`, idempotencyKey: randomUUID() },
+    });
+    expect(mention.status()).toBe(201);
+    await expect.poll(async () => {
+      const res = await peer.request.get(`${api}/notifications`, { headers: b.headers });
+      const { data } = await res.json();
+      return data.notifications.some(n => n.content.includes('mentioned you in "Removal test group"'));
+    }).toBe(true);
+    await page.getByRole('button', { name: 'Notifications', exact: true }).click();
+    await expect(page.getByText('mentioned you in "Removal test group"', { exact: false })).toBeVisible();
     const removed = await owner.request.delete(`${api}/conversations/${id}/members/${b.user.id}`, { headers: a.headers });
     expect(removed.status()).toBe(200);
     await expect(page).toHaveURL(`${baseURL}/`);
     await expect(page.getByText('Before membership ended', { exact: true })).toHaveCount(0);
     await expect(page.getByRole('link', { name: /Removal test group/ })).toHaveCount(0);
+    await expect(page.getByText('mentioned you in "Removal test group"', { exact: false })).toHaveCount(0);
+    const notifications = await peer.request.get(`${api}/notifications`, { headers: b.headers });
+    expect(notifications.status()).toBe(200);
+    expect((await notifications.json()).data.notifications.some(n => n.content.includes('Removal test group'))).toBe(false);
     const later = await owner.request.post(`${api}/messages`, {
       headers: a.headers, data: { conversationId: id, content: 'After membership ended', idempotencyKey: randomUUID() },
     });

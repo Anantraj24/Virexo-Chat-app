@@ -3,7 +3,7 @@ import { prisma,
   setupTestDB,
   teardownTestDB,
   cleanCollections,
-  createTestUser,
+  createTestUser, createConversation,
   app,
   request,
 } from './testSetup.js';
@@ -22,14 +22,16 @@ beforeEach(async () => {
 
 describe('Notification API Integration Tests', () => {
   async function seedNotifications(recipientId, actorId, count = 3) {
+    const room = await createConversation([{ userId: recipientId }, { userId: actorId }]);
     const notifications = [];
     for (let i = 0; i < count; i++) {
+      const message = await prisma.message.create({ data: { conversationId: room.id, senderId: actorId, content: "Synthetic notification message" } });
       const n = await prisma.notification.create({
         data: {
           recipientId: recipientId,
           actorId: actorId,
           type: 'message_reply',
-          entityId: recipientId, // dummy entity
+          entityId: message.id,
           entityModel: 'Message',
           content: `Notification ${i + 1}`,
           isRead: i === 0, // first one is read, rest are unread

@@ -144,3 +144,5 @@
 - API/web: provide authenticated personal report-status history, bounded pagination and account-scoped privacy settings.
 
 - Native: submit scoped reports from visible messages/senders/rooms, validate receipt and view own report statuses through profile privacy.
+
+- Security: enforce live notification visibility for historical message/group entries, bounded stable pages and private generic desktop previews.

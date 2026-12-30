@@ -769,3 +769,6 @@ Initial isolated Android 52743467329 assembled APK but failed unit-test annotati
 
 ### Native private reporting integration
 Corrected isolated Android 52746314602 and regular 52746314690 passed; APK 63,867,640 bytes SHA-256 87251f7b2f4547692a99b14c52e55d0a805f1408c97d3c21e54414bde395ced7, 40 guarded app tests, lint and compiled instrumentation APK. Fresh integrated local real transport 26/26, no failures/errors/skips, two guards and targeted lint. Actual Android UI/device execution, moderation and integrated hosted CI remain separate.
+
+## Historical notification visibility
+Fresh exact nine-file integration tested with disposable PostgreSQL: 35/35 real API tests, 10/10 targeted web state and UI tests, targeted lint including updated E2E, and production build passed. API list/count/read mutations checked for deleted targets, membership removal/rejoin, equal-timestamp page boundaries and invalid inputs. Web tested stale response and account switch, generic desktop preview, duplicate event and permission denial. Real hosted Chromium group-mention/reread revocation regression pending. No actual external notification delivery or production data access.

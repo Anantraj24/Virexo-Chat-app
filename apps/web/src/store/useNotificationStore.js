@@ -5,8 +5,23 @@ export const useNotificationStore = create((set) => ({
   unreadCount: 0,
   hasNextPage: false,
   nextCursor: null,
+  scopeAccount: null,
+  scopeRevision: 0,
 
   setNotifications: (notifications) => set({ notifications }),
+
+  // Any privacy-sensitive event invalidates the snapshot immediately. In-flight
+  // reads may populate only the same account and exact revision.
+  invalidateForAccount: (accountId) => set((state) => ({
+    scopeAccount: accountId, scopeRevision: state.scopeRevision + 1,
+    notifications: [], unreadCount: 0, hasNextPage: false, nextCursor: null,
+  })),
+  setScopedSnapshot: (accountId, revision, { notifications, unreadCount, pagination }) => set((state) =>
+    state.scopeAccount !== accountId || state.scopeRevision !== revision ? state : {
+      notifications, unreadCount, hasNextPage: pagination.hasNextPage, nextCursor: pagination.nextCursor,
+    }),
+  setScopedUnread: (accountId, revision, unreadCount) => set((state) =>
+    state.scopeAccount !== accountId || state.scopeRevision !== revision ? state : { unreadCount }),
   
   addNotification: (notification) => set((state) => {
     // Prevent duplicate adds if already present (e.g. from race conditions)
@@ -41,10 +56,11 @@ export const useNotificationStore = create((set) => ({
     unreadCount: 0
   })),
 
-  clearNotifications: () => set({
+  clearNotifications: () => set((state) => ({
+    scopeAccount: null, scopeRevision: state.scopeRevision + 1,
     notifications: [],
     unreadCount: 0,
     hasNextPage: false,
     nextCursor: null
-  })
+  }))
 }));

@@ -1,67 +1,80 @@
 import prisma from '../config/prisma.js';
+import { Prisma } from '@prisma/client';
+import { BadRequestError } from '../utils/errors.js';
 import { createApiResponse, SOCKET_EVENTS } from '@virexo/shared';
 import { getIO } from '../socket/socketServer.js';
 
+// Historical notices can contain private message or group context. Re-evaluate
+// access in the same statement as the read/write. A new membership does not
+// resurrect notifications from an earlier membership.
+const visibleFor = userId => Prisma.sql`
+  n."recipientId" = ${userId} AND (
+    (n."entityModel" = 'Message' AND EXISTS (
+      SELECT 1 FROM "Message" m JOIN "ConversationMember" cm
+        ON cm."conversationId" = m."conversationId"
+      WHERE m."id" = n."entityId" AND NOT m."isDeleted"
+        AND cm."userId" = ${userId} AND cm."joinedAt" <= n."createdAt"
+    )) OR
+    (n."entityModel" = 'Conversation' AND EXISTS (
+      SELECT 1 FROM "ConversationMember" cm
+      WHERE cm."conversationId" = n."entityId"
+        AND cm."userId" = ${userId} AND cm."joinedAt" <= n."createdAt"
+    ))
+  )
+`;
+
+const pageFilters = query => {
+  const { cursor, cursorId, limit = '20' } = query;
+  const size = typeof limit === 'string' && /^[0-9]{1,3}$/.test(limit) ? Number(limit) : 0;
+  const timestamp = typeof cursor === 'string' && cursor.length <= 40 ? new Date(cursor) : null;
+  if (size < 1 || size > 100 || (cursor !== undefined && (!timestamp || !Number.isFinite(+timestamp))) ||
+      (cursorId !== undefined && (cursor === undefined || typeof cursorId !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(cursorId)))) {
+    throw new BadRequestError('Invalid notification page.', 'INVALID_NOTIFICATION_PAGE');
+  }
+  const boundary = cursor === undefined ? Prisma.empty : cursorId === undefined
+    ? Prisma.sql`AND n."createdAt" < ${timestamp}`
+    : Prisma.sql`AND (n."createdAt" < ${timestamp} OR (n."createdAt" = ${timestamp} AND n."id" < ${cursorId}))`;
+  return { size, boundary };
+};
+
+async function countVisibleUnread(db, visibility) {
+  const [result] = await db.$queryRaw`
+    SELECT COUNT(*)::int AS count FROM "Notification" n WHERE ${visibility} AND NOT n."isRead"
+  `;
+  return result.count;
+}
+
 export const getNotifications = async (req, res, next) => {
+  res.setHeader('Cache-Control', 'private, no-store');
   try {
-    const { cursor, limit = 20 } = req.query;
-    const currentUserId = req.user.id || req.user.id;
-    
-    const where = { recipientId: currentUserId };
-
-    if (cursor) {
-      where.createdAt = { lt: new Date(cursor) };
-    }
-
-    const maxLimit = parseInt(limit, 10);
-
-    const notifications = await prisma.notification.findMany({
-      where,
-      orderBy: { createdAt: 'desc' },
-      take: maxLimit,
-      include: {
-        actor: {
-          select: { id: true, username: true, displayName: true, avatarUrl: true }
-        }
-      }
-    });
-
-    const nextCursor =
-      notifications.length > 0
-        ? notifications[notifications.length - 1].createdAt.toISOString()
-        : null;
-
-    const hasNextPage = notifications.length === maxLimit;
-
-    const unreadCount = await prisma.notification.count({
-      where: {
-        recipientId: currentUserId,
-        isRead: false,
-      }
-    });
-
-    res.status(200).json(
-      createApiResponse(true, {
-        notifications,
-        unreadCount,
-        pagination: { nextCursor, hasNextPage },
-      })
-    );
+    const { size, boundary } = pageFilters(req.query);
+    const visibility = visibleFor(req.user.id);
+    const { rows, unreadCount } = await prisma.$transaction(async tx => {
+      const rows = await tx.$queryRaw`
+        SELECT n.*, jsonb_build_object('id', a."id", 'username', a."username",
+          'displayName', a."displayName", 'avatarUrl', a."avatarUrl") AS actor
+        FROM "Notification" n JOIN "User" a ON a."id" = n."actorId"
+        WHERE ${visibility} ${boundary}
+        ORDER BY n."createdAt" DESC, n."id" DESC LIMIT ${size + 1}
+      `;
+      return { rows, unreadCount: await countVisibleUnread(tx, visibility) };
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
+    const notifications = rows.slice(0, size);
+    const last = notifications.at(-1);
+    res.status(200).json(createApiResponse(true, {
+      notifications, unreadCount,
+      pagination: { nextCursor: last?.createdAt.toISOString() ?? null,
+        nextCursorId: last?.id ?? null, hasNextPage: rows.length > size },
+    }));
   } catch (error) {
     next(error);
   }
 };
 
 export const getUnreadCount = async (req, res, next) => {
+  res.setHeader('Cache-Control', 'private, no-store');
   try {
-    const currentUserId = req.user.id || req.user.id;
-    const unreadCount = await prisma.notification.count({
-      where: {
-        recipientId: currentUserId,
-        isRead: false,
-      }
-    });
-
+    const unreadCount = await countVisibleUnread(prisma, visibleFor(req.user.id));
     res.status(200).json(createApiResponse(true, { unreadCount }));
   } catch (error) {
     next(error);
@@ -69,33 +82,20 @@ export const getUnreadCount = async (req, res, next) => {
 };
 
 export const markAsRead = async (req, res, next) => {
+  res.setHeader('Cache-Control', 'private, no-store');
   try {
-    const { id } = req.params;
-    const currentUserId = req.user.id || req.user.id;
-
-    // First check if it exists and belongs to the user
-    const existing = await prisma.notification.findUnique({
-      where: { id }
-    });
-
-    if (!existing || existing.recipientId !== currentUserId) {
-      return res.status(404).json(createApiResponse(false, null, 'Notification not found'));
-    }
-
-    const notification = await prisma.notification.update({
-      where: { id },
-      data: { isRead: true }
-    });
+    const currentUserId = req.user.id;
+    const [notification] = await prisma.$queryRaw`
+      UPDATE "Notification" n SET "isRead" = true, "updatedAt" = NOW()
+      WHERE n."id" = ${req.params.id} AND ${visibleFor(currentUserId)} RETURNING n.*
+    `;
+    if (!notification) return res.status(404).json(createApiResponse(false, null, 'Notification not found'));
 
     try {
-      const io = getIO();
-      io.to(`user:${currentUserId}`).emit(SOCKET_EVENTS.NOTIFICATION_READ, {
-        notificationId: notification.id,
-      });
+      getIO().to(`user:${currentUserId}`).emit(SOCKET_EVENTS.NOTIFICATION_READ, { notificationId: notification.id });
     } catch {
-      // Socket server may not be running in tests
+      // Socket server may not be running in tests.
     }
-
     res.status(200).json(createApiResponse(true, { notification }));
   } catch (error) {
     next(error);
@@ -103,23 +103,18 @@ export const markAsRead = async (req, res, next) => {
 };
 
 export const markAllAsRead = async (req, res, next) => {
+  res.setHeader('Cache-Control', 'private, no-store');
   try {
-    const currentUserId = req.user.id || req.user.id;
-    
-    await prisma.notification.updateMany({
-      where: { recipientId: currentUserId, isRead: false },
-      data: { isRead: true }
-    });
-
+    const currentUserId = req.user.id;
+    await prisma.$executeRaw`
+      UPDATE "Notification" n SET "isRead" = true, "updatedAt" = NOW()
+      WHERE ${visibleFor(currentUserId)} AND NOT n."isRead"
+    `;
     try {
-      const io = getIO();
-      io.to(`user:${currentUserId}`).emit(SOCKET_EVENTS.NOTIFICATION_READ, {
-        all: true,
-      });
+      getIO().to(`user:${currentUserId}`).emit(SOCKET_EVENTS.NOTIFICATION_READ, { all: true });
     } catch {
-      // Socket server may not be running in tests
+      // Socket server may not be running in tests.
     }
-
     res.status(200).json(createApiResponse(true, { message: 'All notifications marked as read' }));
   } catch (error) {
     next(error);
