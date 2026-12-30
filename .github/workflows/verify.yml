@@ -40,9 +40,21 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npx --no-install playwright install --with-deps chromium
+      - name: Create synthetic workspace screenshot directory
+        if: contains(github.event.head_commit.message, '[workspace-screenshots]')
+        run: mkdir -p "$RUNNER_TEMP/virexo-workspace-screenshots"
       - run: npm run verify:local
         env:
+          VIREXO_SCREENSHOTS: ${{ contains(github.event.head_commit.message, '[workspace-screenshots]') && format('{0}/virexo-workspace-screenshots', runner.temp) || '' }}
           DATABASE_URL: postgresql://virexo:virexo-ci-test-only@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/virexo_test
+      - name: Retain synthetic workspace screenshots
+        if: contains(github.event.head_commit.message, '[workspace-screenshots]')
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: virexo-synthetic-workspace-screenshots
+          path: ${{ runner.temp }}/virexo-workspace-screenshots/*.png
+          if-no-files-found: error
+          retention-days: 1
       - name: Exercise opt-in local calls in Chromium
         run: npm run verify:calls
         env:

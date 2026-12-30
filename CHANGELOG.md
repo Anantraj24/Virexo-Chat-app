@@ -182,3 +182,5 @@
 - Add a foreground native call audio output picker with Android-reported compatible devices, observed route state, stale/rejected request feedback, legacy default/speaker fallback and listener/route cleanup.
 
 - Add default-off generic incoming-call Web Push/FCM wakes with explicit account consent, bounded ring expiry and deduplication, authoritative eligibility revalidation, and same-origin browser notification handling. The additive migration is staging-only until approved.
+
+- Expand responsive regression coverage to seven viewport dimensions and both themes; add incoming-call preference persistence browser check, mobile Settings tab wrapping/touch targets and reproducible paced private-media benchmark. Refresh phase acceptance, security, deployment and operator handoff documentation.

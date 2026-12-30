@@ -23,6 +23,8 @@ test.beforeEach(async ({ page }) => {
       : path.endsWith('/auth/me') ? { user: self }
       : path.endsWith('/conversations') ? { conversations: [conversation] }
       : path.endsWith('/conversations/test-thread') ? { conversation }
+      : path.endsWith('/conversations/test-thread/notification-preference') ? { muted: false }
+      : path.endsWith('/users/test-contact/block') ? { blocked: false }
       : path.endsWith('/messages/conversation/test-thread') ? {
         messages: [{
           id: 'test-long', senderId: contact.id, sender: contact,
@@ -37,7 +39,7 @@ test.beforeEach(async ({ page }) => {
   await page.route('**/socket.io/**', (route) => route.abort());
 });
 
-for (const [width, height] of [[360, 800], [390, 844], [768, 1024], [1440, 900]]) {
+for (const [width, height] of [[360, 800], [390, 844], [412, 915], [768, 1024], [1366, 768], [1440, 900], [1920, 1080]]) {
   for (const theme of ['light', 'dark']) {
     test(`inbox, thread, details and Back at ${width}px in ${theme}`, async ({ page }) => {
       await page.setViewportSize({ width, height });
@@ -48,6 +50,9 @@ for (const [width, height] of [[360, 800], [390, 844], [768, 1024], [1440, 900]]
       const inbox = page.getByRole('navigation', { name: 'Conversations' });
       await expect(inbox.getByRole('link', { name: /Neel Singh/ })).toBeVisible();
       await expect(page.getByText(/Matthew Anderson/)).toHaveCount(0);
+      if (process.env.VIREXO_SCREENSHOTS) {
+        await page.screenshot({ path: `${process.env.VIREXO_SCREENSHOTS}/inbox-${width}-${theme}.png` });
+      }
       const notificationsLoaded = page.waitForResponse(response =>
         response.request().method() === 'GET' && new URL(response.url()).pathname.endsWith('/api/v1/notifications'));
       await page.getByRole('button', { name: 'Notifications' }).click();
@@ -60,15 +65,22 @@ for (const [width, height] of [[360, 800], [390, 844], [768, 1024], [1440, 900]]
       await expect(page.getByRole('textbox', { name: 'Message' })).toBeVisible();
       if (width < 768) await expect(inbox).not.toBeVisible();
       await expect(page.locator('.vx-bubble').getByText(/नमस्ते Maya/)).toBeVisible();
-      await page.getByRole('button', { name: 'Conversation details' }).click();
-      await expect(page.getByRole('dialog')).toContainText('Weekend cycling');
-      await expect(page.getByRole('dialog')).toContainText('No shared files');
-      await page.keyboard.press('Escape');
-      await expect(page.getByRole('dialog')).toHaveCount(0);
-      expect(await page.locator('html').evaluate((element) => element.scrollWidth)).toBeLessThanOrEqual(width);
+      expect(await page.locator('html').evaluate(element => element.scrollWidth)).toBeLessThanOrEqual(width);
       if (process.env.VIREXO_SCREENSHOTS) {
         await page.screenshot({ path: `${process.env.VIREXO_SCREENSHOTS}/thread-${width}-${theme}.png` });
       }
+      await page.getByRole('button', { name: 'Conversation details' }).click();
+      await expect(page.getByRole('dialog')).toContainText('Weekend cycling');
+      await expect(page.getByRole('dialog')).toContainText('No shared files');
+      await expect(page.getByRole('switch', { name: 'Mute message notifications' })).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Block direct contact' })).toBeVisible();
+      expect(await page.locator('html').evaluate(element => element.scrollWidth)).toBeLessThanOrEqual(width);
+      if (process.env.VIREXO_SCREENSHOTS) {
+        await page.screenshot({ path: `${process.env.VIREXO_SCREENSHOTS}/details-${width}-${theme}.png` });
+      }
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+      expect(await page.locator('html').evaluate((element) => element.scrollWidth)).toBeLessThanOrEqual(width);
       await page.goBack();
       await expect(inbox.getByRole('link', { name: /Neel Singh/ })).toBeVisible();
       expect(errors).toEqual([]);

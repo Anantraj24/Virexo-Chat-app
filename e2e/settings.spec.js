@@ -134,3 +134,57 @@ test('closes only a confirmed synthetic account without automatically replaying 
   const login = await page.request.post(`${api}/auth/login`, { data: { identifier: email, password } });
   expect(login.status()).toBe(401);
 });
+
+test('incoming-call push is explicitly saved and persists without changing group alerts', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const username = `call_push_${randomUUID().slice(0, 8)}`;
+  const seeded = await page.request.post('http://127.0.0.1:5000/api/v1/auth/signup', {
+    data: { username, email: `${username}@example.test`, password: 'SyntheticPassword123!' },
+  });
+  expect(seeded.status()).toBe(201);
+  const open = async () => {
+    await page.goto('/settings');
+    await page.getByRole('main').getByRole('button', { name: 'Notifications', exact: true }).click();
+  };
+  await open();
+  for (const name of ['Profile & Account', 'Appearance', 'Privacy & Security', 'Notifications']) {
+    const tab = page.getByRole('main').getByRole('button', { name, exact: true });
+    const box = await tab.boundingBox();
+    expect(box).not.toBeNull();
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(390.5);
+    expect(box.height).toBeGreaterThanOrEqual(44);
+  }
+  const calls = page.getByRole('checkbox', { name: /Incoming call push alerts/i });
+  const groups = page.getByRole('combobox', { name: 'Group and channel push alerts' });
+  await expect(calls).not.toBeChecked();
+  await expect(groups).toHaveValue('none');
+  const save = async (enabled, groupMode) => {
+    await calls.setChecked(enabled);
+    if (groupMode) await groups.selectOption(groupMode);
+    const saved = page.waitForResponse(response =>
+      response.url().endsWith('/api/v1/users/notifications') && response.request().method() === 'PATCH');
+    await page.getByRole('button', { name: 'Save Notification Preferences' }).click();
+    const response = await saved;
+    expect(response.status()).toBe(200);
+    const settings = (await response.json()).data.notificationSettings;
+    expect(settings.incomingCallPush).toBe(enabled);
+    expect(settings.groupPushMode).toBe('mentions');
+  };
+  await save(true, 'mentions');
+  await open();
+  await expect(calls).toBeChecked();
+  await expect(groups).toHaveValue('mentions');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  if (process.env.VIREXO_SETTINGS_SCREENSHOTS) {
+    await calls.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: `${process.env.VIREXO_SETTINGS_SCREENSHOTS}/incoming-call-settings-390.png` });
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  if (process.env.VIREXO_SETTINGS_SCREENSHOTS) await page.screenshot({ path: `${process.env.VIREXO_SETTINGS_SCREENSHOTS}/incoming-call-settings-1440.png` });
+  await save(false);
+  await open();
+  await expect(calls).not.toBeChecked();
+  await expect(groups).toHaveValue('mentions');
+});

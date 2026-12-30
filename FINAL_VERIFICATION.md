@@ -1,6 +1,8 @@
 # Verification ledger
 
-**PARTIAL.** The web workspace checkpoint is not the Virexo 2.0 release.
+**PARTIALLY COMPLETE — not production-qualified.** The latest verified feature baseline is [5d1b487b7dba016ea8f9088da69d2427c0b4f8d0](https://github.com/Anantraj24/Virexo-Chat-app/commit/5d1b487b7dba016ea8f9088da69d2427c0b4f8d0), with [web/API CI](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52814810019) and [native Android CI](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52814810020) green. See the [current release acceptance review](docs/RELEASE_READINESS.md), and the final entry below for exact test counts. The following historical entries document earlier checkpoints, not the current feature baseline.
+
+## Initial web workspace checkpoint
 
 - Original main: b0718d00850e33c9412ad7450c45e77bd5fa13d5.
 - Clean npm install (Node 24), Prisma Client generation, repository lint, web build and 68 web unit tests passed locally. The unmodified baseline had 62 web passes and one Button timeout under contention; the same Button assertions passed in the subsequent controlled run. The bundle-size warning remains.
@@ -862,3 +864,10 @@ Exact reviewed backend/web patch from the audio-route source fixture passed 36/3
 
 ## Native incoming call wake integration
 The exact guarded candidate on d32893a96b4666924b06c166dcf0b3ef3ca3eb49 passed [hosted Android CI](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52812106371): actual debug APK assembly (64,031,480 bytes, SHA-256 3cd264d0eec9260f99b27f40c56e41db299c344b2a17a6efcb3a4f0b51051e0d), lint, 53 guarded minimum app unit checks and instrumentation APK compilation. Fresh local SDK-free transport/policy suite passed 45 tests. [Regular CI](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52812106254) passed. Exact candidate source is now integrated, pending repeat CI. No real push provider, device instrumentation, background call media, or production verification.
+
+## Feature-source baseline and expanded final QA
+**Verified feature-source baseline:** [5d1b487b7dba016ea8f9088da69d2427c0b4f8d0](https://github.com/Anantraj24/Virexo-Chat-app/commit/5d1b487b7dba016ea8f9088da69d2427c0b4f8d0); [web/API 52814810019](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52814810019) and [Android 52814810020](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52814810020) completed successfully. The final documentation and expanded QA commit must independently pass its hosted checks before being reported as verified.
+
+Actual hosted baseline: 375 API tests passed, 1 skipped; 137 web tests passed, 46 reported Chromium cases; Android debug APK 64,031,480 bytes, SHA-256 `b59a750db6600b00ea466e563631c61d41451af4d31873efb71f6ef461c7a821`, 53 guarded app checks, lint and instrumentation APK compilation. Native device instrumentation was not executed; no public APK uploaded.
+
+The exact final incoming-call feature fixture plus reviewed QA patch passed 17/17 actual Chromium workspace/history/outbox tests (41.2s); 42 rendered workspace screenshots (7 dimensions, two themes, inbox/thread/details), synthetic read fixtures and deliberately disconnected socket. The fresh isolated real Chromium settings test passed 1/1 (11.7s) for default-off incoming-call opt-in/save/reload/disable while preserving group preference, including all four reachable mobile Settings tabs with 44px minimum height, 390px/1440px overflow checks and two actual settings screenshots. Changed-path lint passed. The final synthetic paced-media benchmark exited 0: 765 accepted writes, 8,670 expected exact deliveries, 30 protected synthetic images, 180 history pages, 105 rejoins and no observed missing/duplicate/unexpected deliveries or errors. 100-client p95 174.69 ms; see [full report](docs/PERFORMANCE_REPORT.md). No real provider, device instrumentation, production data or production deployment. Use [phase acceptance](docs/RELEASE_READINESS.md) to separate engineering gaps from external gates. Final QA/docs push must pass its own hosted verification before final sign-off.

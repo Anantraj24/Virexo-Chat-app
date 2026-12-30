@@ -269,10 +269,10 @@ export function SettingsPage() {
         onCancel={() => setQueueChoice(null)} onKeep={() => void finishSignOut(queueChoice)}
         onDiscard={() => void finishSignOut(queueChoice, true)} />}
       {/* Navigation Tabs */}
-      <div className="flex border-b border-zinc-800/80 space-x-2 overflow-x-auto pb-1 scrollbar-none">
+      <div className="grid grid-cols-2 gap-2 border-b border-zinc-800/80 pb-2 sm:flex sm:flex-wrap">
         <button
           onClick={() => setActiveTab('profile')}
-          className={`flex items-center space-x-2 px-3.5 py-2 text-xs font-semibold rounded-lg transition cursor-pointer shrink-0 ${
+          className={`flex min-h-11 min-w-0 items-center gap-2 px-3 py-2 text-left text-xs font-semibold rounded-lg transition cursor-pointer sm:px-3.5 ${
             activeTab === 'profile'
               ? 'bg-indigo-600/20 text-indigo-300 border border-indigo-500/30'
               : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-900'
@@ -284,7 +284,7 @@ export function SettingsPage() {
 
         <button
           onClick={() => setActiveTab('appearance')}
-          className={`flex items-center space-x-2 px-3.5 py-2 text-xs font-semibold rounded-lg transition cursor-pointer shrink-0 ${
+          className={`flex min-h-11 min-w-0 items-center gap-2 px-3 py-2 text-left text-xs font-semibold rounded-lg transition cursor-pointer sm:px-3.5 ${
             activeTab === 'appearance'
               ? 'bg-indigo-600/20 text-indigo-300 border border-indigo-500/30'
               : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-900'
@@ -296,7 +296,7 @@ export function SettingsPage() {
 
         <button
           onClick={() => setActiveTab('privacy')}
-          className={`flex items-center space-x-2 px-3.5 py-2 text-xs font-semibold rounded-lg transition cursor-pointer shrink-0 ${
+          className={`flex min-h-11 min-w-0 items-center gap-2 px-3 py-2 text-left text-xs font-semibold rounded-lg transition cursor-pointer sm:px-3.5 ${
             activeTab === 'privacy'
               ? 'bg-indigo-600/20 text-indigo-300 border border-indigo-500/30'
               : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-900'
@@ -308,7 +308,7 @@ export function SettingsPage() {
 
         <button
           onClick={() => setActiveTab('notifications')}
-          className={`flex items-center space-x-2 px-3.5 py-2 text-xs font-semibold rounded-lg transition cursor-pointer shrink-0 ${
+          className={`flex min-h-11 min-w-0 items-center gap-2 px-3 py-2 text-left text-xs font-semibold rounded-lg transition cursor-pointer sm:px-3.5 ${
             activeTab === 'notifications'
               ? 'bg-indigo-600/20 text-indigo-300 border border-indigo-500/30'
               : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-900'

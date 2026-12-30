@@ -1,5 +1,11 @@
 # Local testing
 
+**Verified feature-source baseline:** [5d1b487b7dba016ea8f9088da69d2427c0b4f8d0](https://github.com/Anantraj24/Virexo-Chat-app/commit/5d1b487b7dba016ea8f9088da69d2427c0b4f8d0); [web/API 52814810019](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52814810019) and [Android 52814810020](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52814810020) completed successfully. The final documentation and expanded QA commit must independently pass its hosted checks before being reported as verified.
+
+Actual hosted baseline: 375 API tests passed, 1 skipped; 137 web tests passed, 46 reported Chromium cases; Android debug APK 64,031,480 bytes, SHA-256 `b59a750db6600b00ea466e563631c61d41451af4d31873efb71f6ef461c7a821`, 53 guarded app checks, lint and instrumentation APK compilation. Native device instrumentation was not executed; no public APK uploaded.
+
+Expanded local Chromium rendering: 17/17 checks across seven requested viewport dimensions and two themes (42 fixture images); actual local incoming-call notification preference saved and reopened; mobile Settings tabs now fit without clipped labels (minimum 44px height). See [release review](docs/RELEASE_READINESS.md).
+
 Use Node.js 24 and npm. Run `npm ci` from the repository root. Create a disposable **local** PostgreSQL database named `virexo_test` and set `DATABASE_URL` to that database. Never point commands below at a hosted, shared, or production database; some API tests truncate tables.
 
 ```sh
@@ -18,7 +24,7 @@ For a single command, set DATABASE_URL to that disposable local database and run
 
 Use a separate local database for manual testing (not the disposable database that the test suite clears). Copy the root .env.example values into process environment or the app's local environment files as appropriate. Do not copy live provider keys. Use console email with synthetic recipients. Run `npm run dev` to launch web and API on ports 5173 and 5000.
 
-The workspace layout browser suite controls API responses in Playwright only; these fixtures are not shipped in the client and do not prove server, realtime or sync behavior. API or end-to-end results must be logged separately. The hosted native debug APK was built and lint passed for the integrated app and email-code/device candidate; the latter has three passing native input tests. Emulator/device runtime is unverified; no APK is published or approved beta declared. For local commands and exact verification scope see [Android setup](docs/ANDROID_SETUP.md).
+The workspace layout browser suite controls API responses in Playwright only; these fixtures are not shipped in the client and do not prove server, realtime or sync behavior. API or end-to-end results must be logged separately. The integrated native debug APK build, lint, 53 guarded app tests and instrumentation APK compilation passed on the recorded source baseline. Emulator/device runtime is unverified; no APK is published or approved beta declared. For local commands and exact verification scope see [Android setup](docs/ANDROID_SETUP.md).
 
 Historical cold-offline web shell baseline: `8419591b776ef87d7917ce6910c0618478b024eb`. See [development progress](DEVELOPMENT_PROGRESS.md) and [verification results](FINAL_VERIFICATION.md) for newer checkpoints.
 
