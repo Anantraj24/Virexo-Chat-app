@@ -710,3 +710,6 @@ Fresh local disposable PostgreSQL two-suite regression 11/11 passed (directCalls
 
 ## Browser notification preference
 Fresh local 10/10 targeted real disposable PostgreSQL webPushWake/pushWakeQueue tests and lint passed for explicit disabled preference, invalid/legacy preference and existing Android/direct notification isolation. Generic wake remains opt-in and provider transport stays synthetic in tests. A real browser/device/provider delivery test remains open.
+
+## Native upload progress and cancellation candidate
+Integrated native history Android/regular CI 52717107659 / 52717107695 passed (63,785,178-byte APK SHA-256 d48c6f0453fc4d4821f98b63f5e32aeff52e492ee250c54177503d7021f92a8f). Exact candidate patch passed fresh forward/reverse/cmp, 24 real Kotlin transport tests (zero failures/errors/skips), two mailbox guards and targeted lint. Loopback byte progress and cancellation plus authenticated private upload/read/send exercised; candidate Android SDK build and actual device interaction remain pending.

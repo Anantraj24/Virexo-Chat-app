@@ -1,0 +1,327 @@
+diff --git a/apps/android/app/src/main/kotlin/com/virexo/app/ChatViewModel.kt b/apps/android/app/src/main/kotlin/com/virexo/app/ChatViewModel.kt
+index f6a5fc3..0cdcde6 100644
+--- a/apps/android/app/src/main/kotlin/com/virexo/app/ChatViewModel.kt
++++ b/apps/android/app/src/main/kotlin/com/virexo/app/ChatViewModel.kt
+@@ -39,0 +40,2 @@ import com.virexo.transport.CallHistoryEntry
++import com.virexo.transport.MediaUploadControl
++import com.virexo.transport.UploadCancelled
+@@ -96,0 +99,3 @@ internal data class ChatUi(
++    val mediaUploading: Boolean = false,
++    val mediaUploadProgress: Int? = null,
++    val mediaUploadCancelling: Boolean = false,
+@@ -145,0 +151 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
++    private var activeUpload: MediaUploadControl? = null
+@@ -275,0 +282 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
++                activeUpload?.cancel()
+@@ -290,0 +298 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
++                    activeUpload?.cancel()
+@@ -375,0 +384 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
++        activeUpload?.cancel()
+@@ -1790,0 +1800,11 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
++        lateinit var control: MediaUploadControl
++        control = MediaUploadControl { progress ->
++            viewModelScope.launch {
++                if (activeUpload === control && !control.cancelled &&
++                    state.identity?.id == account && state.room?.id == roomId) {
++                    state = state.copy(mediaUploadProgress = progress)
++                }
++            }
++        }
++        activeUpload = control
++        state = state.copy(mediaUploading = true, mediaUploadProgress = null, mediaUploadCancelling = false)
+@@ -1792,12 +1812,14 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
+-            val draft = try {
+-                withContext(Dispatchers.IO) {
+-                    val resolver = getApplication<Application>().contentResolver
+-                    val mime = resolver.getType(uri) ?: throw IllegalArgumentException("Unsupported file type.")
+-                    var displayName: String? = null
+-                    var size: Long? = null
+-                    resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { cursor ->
+-                        if (cursor.moveToFirst()) {
+-                            val nameColumn = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+-                            if (nameColumn >= 0 && !cursor.isNull(nameColumn)) displayName = cursor.getString(nameColumn)
+-                            val sizeColumn = cursor.getColumnIndex(OpenableColumns.SIZE)
+-                            if (sizeColumn >= 0 && !cursor.isNull(sizeColumn)) size = cursor.getLong(sizeColumn).takeIf { it >= 0 }
++            try {
++                val draft = try {
++                    withContext(Dispatchers.IO) {
++                        val resolver = getApplication<Application>().contentResolver
++                        val mime = resolver.getType(uri) ?: throw IllegalArgumentException("Unsupported file type.")
++                        var displayName: String? = null
++                        var size: Long? = null
++                        resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { cursor ->
++                            if (cursor.moveToFirst()) {
++                                val nameColumn = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
++                                if (nameColumn >= 0 && !cursor.isNull(nameColumn)) displayName = cursor.getString(nameColumn)
++                                val sizeColumn = cursor.getColumnIndex(OpenableColumns.SIZE)
++                                if (sizeColumn >= 0 && !cursor.isNull(sizeColumn)) size = cursor.getLong(sizeColumn).takeIf { it >= 0 }
++                            }
+@@ -1804,0 +1827,4 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
++                        val filename = MediaSelection.filename(displayName, mime)
++                        val bytes = MediaSelection.read(resolver.openInputStream(uri)
++                            ?: throw IllegalArgumentException("Could not read the selected file."), size, control::checkActive)
++                        client.uploadPrivateDraft(account, roomId, filename, mime, bytes, control)
+@@ -1806,4 +1832,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
+-                    val filename = MediaSelection.filename(displayName, mime)
+-                    val bytes = MediaSelection.read(resolver.openInputStream(uri)
+-                        ?: throw IllegalArgumentException("Could not read the selected file."), size)
+-                    client.uploadPrivateDraft(account, roomId, filename, mime, bytes)
++                } catch (_: UploadCancelled) {
++                    if (state.identity?.id == account && state.room?.id == roomId)
++                        state = state.copy(notice = "Upload cancelled. No attachment was sent; any unconfirmed draft expires on the server.")
++                    return@work
++                } catch (failure: IllegalArgumentException) {
++                    state = state.copy(notice = failure.message ?: "Cannot attach this file.")
++                    return@work
+@@ -1811,11 +1840,15 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
+-            } catch (failure: IllegalArgumentException) {
+-                state = state.copy(notice = failure.message ?: "Cannot attach this file.")
+-                return@work
+-            }
+-            if (state.identity?.id == account && state.room?.id == roomId && state.room?.canPost == true) {
+-                state = state.copy(mediaDraft = MediaDraftState(draft), notice = "Attachment ready. Send when you are ready.")
+-            } else {
+-                // Do not expose a late upload in a different account/chat. Server cleanup also expires drafts.
+-                withContext(Dispatchers.IO) {
+-                    try { client.discardPrivateDraft(draft) } catch (cancelled: CancellationException) { throw cancelled }
+-                    catch (_: Exception) { }
++                if (!control.cancelled && state.identity?.id == account && state.room?.id == roomId && state.room?.canPost == true) {
++                    state = state.copy(mediaDraft = MediaDraftState(draft), notice = "Attachment ready. Send when you are ready.")
++                } else {
++                    // Do not expose a late upload in a different account/chat. Server cleanup also expires drafts.
++                    withContext(Dispatchers.IO) {
++                        try { client.discardPrivateDraft(draft) } catch (cancelled: CancellationException) { throw cancelled }
++                        catch (_: Exception) { }
++                    }
++                    if (control.cancelled && state.identity?.id == account && state.room?.id == roomId)
++                        state = state.copy(notice = "Upload cancelled. No attachment was sent.")
++                }
++            } finally {
++                if (activeUpload === control) {
++                    activeUpload = null
++                    state = state.copy(mediaUploading = false, mediaUploadProgress = null, mediaUploadCancelling = false)
+@@ -1826,0 +1860,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
++    fun cancelMediaUpload() {
++        val active = activeUpload ?: return
++        if (!state.mediaUploading || active.cancelled) return
++        state = state.copy(mediaUploadCancelling = true)
++        active.cancel()
++    }
++
+diff --git a/apps/android/app/src/main/kotlin/com/virexo/app/MainActivity.kt b/apps/android/app/src/main/kotlin/com/virexo/app/MainActivity.kt
+index 045b4e1..9bf3c06 100644
+--- a/apps/android/app/src/main/kotlin/com/virexo/app/MainActivity.kt
++++ b/apps/android/app/src/main/kotlin/com/virexo/app/MainActivity.kt
+@@ -134 +134,14 @@ private fun VirexoScreen(model: ChatViewModel = viewModel()) {
+-            if (ui.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
++            if (ui.mediaUploading) {
++                val percent = ui.mediaUploadProgress
++                if (percent == null) LinearProgressIndicator(Modifier.fillMaxWidth())
++                else LinearProgressIndicator(progress = { percent / 100f }, modifier = Modifier.fillMaxWidth())
++                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
++                    Text(when {
++                        ui.mediaUploadCancelling -> "Cancelling upload…"
++                        percent == null -> "Reading selected file…"
++                        percent == 100 -> "Waiting for server confirmation…"
++                        else -> "Uploading attachment: $percent%"
++                    }, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
++                    TextButton(onClick = model::cancelMediaUpload, enabled = !ui.mediaUploadCancelling) { Text("Cancel") }
++                }
++            } else if (ui.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+diff --git a/apps/android/app/src/main/kotlin/com/virexo/app/MediaSelection.kt b/apps/android/app/src/main/kotlin/com/virexo/app/MediaSelection.kt
+index 952235a..c502789 100644
+--- a/apps/android/app/src/main/kotlin/com/virexo/app/MediaSelection.kt
++++ b/apps/android/app/src/main/kotlin/com/virexo/app/MediaSelection.kt
+@@ -26 +26 @@ internal object MediaSelection {
+-    fun read(input: InputStream, declaredSize: Long?): ByteArray {
++    fun read(input: InputStream, declaredSize: Long?, checkActive: () -> Unit = {}): ByteArray {
+@@ -27,0 +28 @@ internal object MediaSelection {
++            checkActive()
+@@ -31,0 +33 @@ internal object MediaSelection {
++                checkActive()
+@@ -40,0 +43 @@ internal object MediaSelection {
++            checkActive()
+diff --git a/apps/android/transport/src/main/kotlin/com/virexo/transport/MediaUploadControl.kt b/apps/android/transport/src/main/kotlin/com/virexo/transport/MediaUploadControl.kt
+new file mode 100644
+index 0000000..992287a
+--- /dev/null
++++ b/apps/android/transport/src/main/kotlin/com/virexo/transport/MediaUploadControl.kt
+@@ -0,0 +1,44 @@
++package com.virexo.transport
++
++import okhttp3.Call
++import java.io.IOException
++import java.util.concurrent.atomic.AtomicBoolean
++import java.util.concurrent.atomic.AtomicInteger
++import java.util.concurrent.atomic.AtomicReference
++
++class UploadCancelled : IOException("Attachment upload cancelled")
++
++/** One user-initiated transfer. Cancellation is permanent; retry requires another explicit selection. */
++class MediaUploadControl(private val onProgress: (Int) -> Unit = {}) {
++    private val stopped = AtomicBoolean(false)
++    private val current = AtomicReference<Call?>(null)
++    private val last = AtomicInteger(-1)
++    val cancelled: Boolean get() = stopped.get()
++
++    fun cancel() {
++        stopped.set(true)
++        current.get()?.cancel()
++    }
++
++    fun checkActive() {
++        if (cancelled) throw UploadCancelled()
++    }
++
++    internal fun bind(call: Call) {
++        check(current.compareAndSet(null, call))
++        if (cancelled) call.cancel()
++    }
++
++    internal fun unbind(call: Call) { current.compareAndSet(call, null) }
++
++    internal fun begin() {
++        checkActive()
++        last.set(-1)
++        report(0, 1)
++    }
++
++    internal fun report(sent: Int, total: Int) {
++        val percent = (sent.toLong() * 100 / total).toInt().coerceIn(0, 100)
++        if (!cancelled && last.getAndSet(percent) != percent) onProgress(percent)
++    }
++}
+diff --git a/apps/android/transport/src/main/kotlin/com/virexo/transport/VirexoApi.kt b/apps/android/transport/src/main/kotlin/com/virexo/transport/VirexoApi.kt
+index e08e325..4d1587c 100644
+--- a/apps/android/transport/src/main/kotlin/com/virexo/transport/VirexoApi.kt
++++ b/apps/android/transport/src/main/kotlin/com/virexo/transport/VirexoApi.kt
+@@ -14,0 +15,2 @@ import okhttp3.OkHttpClient
++import okhttp3.MultipartBody
++import okhttp3.RequestBody
+@@ -1351 +1353 @@ class VirexoApi(
+-    fun uploadPrivateDraft(accountId: String, chatId: String, filename: String, mimeType: String, bytes: ByteArray): PrivateDraft {
++    fun uploadPrivateDraft(accountId: String, chatId: String, filename: String, mimeType: String, bytes: ByteArray, control: MediaUploadControl? = null): PrivateDraft {
+@@ -1356,0 +1359 @@ class VirexoApi(
++        control?.checkActive()
+@@ -1358 +1361,3 @@ class VirexoApi(
+-            request("POST", "/media/conversations/${pathId(chatId)}/drafts", auth = auth, multipart = upload)
++            val path = "/media/conversations/${pathId(chatId)}/drafts"
++            if (control == null) request("POST", path, auth = auth, multipart = upload)
++            else uploadWithControl(path, auth, upload, control)
+@@ -1368,0 +1374,54 @@ class VirexoApi(
++    private val uploadClient: OkHttpClient by lazy {
++        OkHttpClient.Builder().followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false)
++            .connectTimeout(8, TimeUnit.SECONDS).readTimeout(15, TimeUnit.SECONDS)
++            .writeTimeout(15, TimeUnit.SECONDS).callTimeout(60, TimeUnit.SECONDS).build()
++    }
++
++    private fun uploadWithControl(path: String, auth: Session, upload: Multipart, control: MediaUploadControl): Result {
++        control.begin()
++        val payload = object : RequestBody() {
++            override fun contentType() = upload.mime.toMediaType()
++            override fun contentLength() = upload.bytes.size.toLong()
++            override fun writeTo(sink: okio.BufferedSink) {
++                var sent = 0
++                while (sent < upload.bytes.size) {
++                    control.checkActive()
++                    val count = minOf(32 * 1024, upload.bytes.size - sent)
++                    sink.write(upload.bytes, sent, count)
++                    sink.emitCompleteSegments()
++                    sent += count
++                    control.report(sent, upload.bytes.size)
++                }
++                control.checkActive()
++            }
++        }
++        val multipart = MultipartBody.Builder().setType(MultipartBody.FORM)
++            .addFormDataPart("file", upload.filename, payload).build()
++        val request = Request.Builder().url("${originKey}/api/v1$path")
++            .header("Accept", "application/json").header("Authorization", "Bearer ${auth.accessToken}")
++            .header("X-Request-ID", UUID.randomUUID().toString()).post(multipart).build()
++        val call = uploadClient.newCall(request)
++        control.bind(call)
++        try {
++            call.execute().use { response ->
++                val bytes = ByteArrayOutputStream()
++                response.body?.byteStream()?.use { input ->
++                    val buffer = ByteArray(8192)
++                    while (true) {
++                        val n = input.read(buffer)
++                        if (n < 0) break
++                        if (bytes.size() + n > 2 * 1024 * 1024) throw ApiFailure(response.code, "RESPONSE_TOO_LARGE")
++                        bytes.write(buffer, 0, n)
++                    }
++                }
++                val parsed = runCatching { Json.parseToJsonElement(bytes.toString(Charsets.UTF_8.name())).jsonObject }.getOrNull()
++                if (!response.isSuccessful) throw ApiFailure(response.code,
++                    (parsed?.get("error") as? JsonObject)?.string("code") ?: "REQUEST_FAILED")
++                return Result(parsed?.get("data") as? JsonObject ?: throw ApiFailure(response.code, "INVALID_RESPONSE"), null, response.code)
++            }
++        } catch (failure: java.io.IOException) {
++            if (control.cancelled) throw UploadCancelled()
++            throw failure
++        } finally { control.unbind(call) }
++    }
++
+diff --git a/apps/android/transport/src/test/kotlin/com/virexo/transport/LocalBackendTest.kt b/apps/android/transport/src/test/kotlin/com/virexo/transport/LocalBackendTest.kt
+index 4f80988..94acf24 100644
+--- a/apps/android/transport/src/test/kotlin/com/virexo/transport/LocalBackendTest.kt
++++ b/apps/android/transport/src/test/kotlin/com/virexo/transport/LocalBackendTest.kt
+@@ -157 +157,5 @@ class LocalBackendTest {
+-        val draft = api.uploadPrivateDraft(identity.id, roomId, "fixture.png", "image/png", png)
++        val progress = mutableListOf<Int>()
++        val draft = api.uploadPrivateDraft(identity.id, roomId, "fixture.png", "image/png", png, MediaUploadControl(progress::add))
++        assertEquals(0, progress.first())
++        assertEquals(100, progress.last())
++        assertTrue(progress.zipWithNext().all { (a, b) -> a <= b })
+diff --git a/apps/android/transport/src/test/kotlin/com/virexo/transport/PrivateMediaTransportTest.kt b/apps/android/transport/src/test/kotlin/com/virexo/transport/PrivateMediaTransportTest.kt
+index c0615d5..8f26069 100644
+--- a/apps/android/transport/src/test/kotlin/com/virexo/transport/PrivateMediaTransportTest.kt
++++ b/apps/android/transport/src/test/kotlin/com/virexo/transport/PrivateMediaTransportTest.kt
+@@ -83,0 +84,46 @@ class PrivateMediaTransportTest {
++    @Test fun activeUploadCancellationDoesNotClaimServerSuccessAndPrecancelNeverSends() {
++        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
++        val reached = java.util.concurrent.CountDownLatch(1)
++        val release = java.util.concurrent.CountDownLatch(1)
++        val requests = java.util.concurrent.atomic.AtomicInteger()
++        server.createContext("/api/v1/auth/login") { req ->
++            req.requestBody.use { it.readBytes() }
++            val body = """{"data":{"user":{"id":"u1","username":"fixture"},"accessToken":"fixture"}}""".toByteArray()
++            req.sendResponseHeaders(200, body.size.toLong())
++            req.responseBody.use { it.write(body) }
++        }
++        server.createContext("/api/v1/media/conversations/room/drafts") { req ->
++            requests.incrementAndGet()
++            req.requestBody.use { it.readBytes() }
++            reached.countDown()
++            release.await(5, java.util.concurrent.TimeUnit.SECONDS)
++            val body = """{"data":{"draft":{"id":"draft","conversationId":"room","filename":"file.png","type":"image","size":100000,"expiresAt":"2030-01-01T00:00:00Z"}}}""".toByteArray()
++            runCatching { req.sendResponseHeaders(201, body.size.toLong()); req.responseBody.use { it.write(body) } }
++            req.close()
++        }
++        server.start()
++        val executor = java.util.concurrent.Executors.newSingleThreadExecutor()
++        try {
++            val api = VirexoApi("http://127.0.0.1:${server.address.port}", allowLocalHttp = true)
++            api.login("fixture", "synthetic")
++            val stopped = MediaUploadControl().apply { cancel() }
++            assertFailsWith<UploadCancelled> { api.uploadPrivateDraft("u1", "room", "file.png", "image/png", byteArrayOf(1), stopped) }
++            assertEquals(0, requests.get())
++            val progress = java.util.concurrent.CopyOnWriteArrayList<Int>()
++            val control = MediaUploadControl(progress::add)
++            val result = executor.submit<Throwable?> {
++                runCatching { api.uploadPrivateDraft("u1", "room", "file.png", "image/png", ByteArray(100000), control) }.exceptionOrNull()
++            }
++            assertTrue(reached.await(5, java.util.concurrent.TimeUnit.SECONDS))
++            control.cancel()
++            assertTrue(result.get(5, java.util.concurrent.TimeUnit.SECONDS) is UploadCancelled)
++            assertEquals(1, requests.get())
++            assertEquals(0, progress.first())
++            assertEquals(100, progress.last())
++            assertTrue(progress.zipWithNext().all { (a, b) -> a <= b })
++        } finally {
++            release.countDown()
++            executor.shutdownNow()
++            server.stop(0)
++        }
++    }
