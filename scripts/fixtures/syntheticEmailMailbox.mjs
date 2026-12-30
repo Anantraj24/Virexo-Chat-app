@@ -13,6 +13,7 @@ export function installSyntheticEmailMailbox({ nodeEnv, databaseUrl, addresses }
   }
   const directory = mkdtempSync(join(tmpdir(), 'virexo-otp-mailbox-'));
   const paths = new Map(addresses.map((email, index) => [email, join(directory, `code-${index}.txt`)]));
+  const resetPaths = new Map(addresses.map((email, index) => [email, join(directory, `reset-${index}.txt`)]));
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (input, options) => {
     const url = new URL(typeof input === 'string' ? input : input.url ?? input.href);
@@ -26,6 +27,17 @@ export function installSyntheticEmailMailbox({ nodeEnv, databaseUrl, addresses }
         if (!match) throw new Error('Synthetic mailbox denied malformed OTP message.');
         const path = paths.get(recipient);
         await writeFile(path + '.tmp', match[1], { mode: 0o600 });
+        await rename(path + '.tmp', path);
+      } else if (payload.subject === 'Reset your Virexo password') {
+        const line = payload.textContent.split('\n').find(value => value.startsWith('http://localhost:5173/reset-password?token='));
+        const link = line ? new URL(line) : null;
+        const token = link?.searchParams.get('token');
+        if (!link || link.origin !== 'http://localhost:5173' || link.pathname !== '/reset-password' ||
+          !/^[a-f0-9]{64}$/.test(token ?? '') || link.search !== `?token=${token}` || link.hash) {
+          throw new Error('Synthetic mailbox denied malformed reset message.');
+        }
+        const path = resetPaths.get(recipient);
+        await writeFile(path + '.tmp', token, { mode: 0o600 });
         await rename(path + '.tmp', path);
       } else if (payload.subject !== 'Verify your Virexo account') {
         throw new Error('Synthetic mailbox denied unexpected message.');
@@ -41,6 +53,10 @@ export function installSyntheticEmailMailbox({ nodeEnv, databaseUrl, addresses }
     pathFor(email) {
       if (!paths.has(email)) throw new Error('Synthetic mailbox denied recipient.');
       return paths.get(email);
+    },
+    resetPathFor(email) {
+      if (!resetPaths.has(email)) throw new Error('Synthetic mailbox denied recipient.');
+      return resetPaths.get(email);
     },
     close() {
       globalThis.fetch = originalFetch;

@@ -34,3 +34,23 @@ test('captures only synthetic addresses and restores fetch and removes the captu
   assert.equal(globalThis.fetch, original);
   await assert.rejects(access(path));
 });
+
+test('captures only a canonical synthetic reset token and removes it at cleanup', async () => {
+  const mailbox = installSyntheticEmailMailbox(local);
+  const path = mailbox.resetPathFor(address);
+  const token = 'a'.repeat(64);
+  const send = (recipient, link) => globalThis.fetch('https://api.brevo.com/v3/smtp/email', {
+    method: 'POST',
+    body: JSON.stringify({ to: [{ email: recipient }], subject: 'Reset your Virexo password', textContent: link }),
+  });
+  try {
+    await assert.rejects(send('unrelated@example.test', `http://localhost:5173/reset-password?token=${token}`));
+    await assert.rejects(send(address, `https://unrelated.example.test/reset-password?token=${token}`));
+    await assert.rejects(access(path));
+    assert.equal((await send(address, `http://localhost:5173/reset-password?token=${token}`)).status, 201);
+    assert.equal(await readFile(path, 'utf8'), token);
+  } finally {
+    mailbox.close();
+  }
+  await assert.rejects(access(path));
+});

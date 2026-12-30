@@ -70,6 +70,7 @@ jobs:
           test ! -e verification/android-voice-recording-candidate.patch
           test ! -e verification/android-text-forward-candidate.patch
           test ! -e verification/android-native-report.patch
+          test ! -e verification/android-native-account.patch
       - name: Assemble native debug app with bounded build memory
         shell: bash
         working-directory: apps/android

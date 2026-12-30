@@ -185,3 +185,5 @@ Native private report submission and personal status integrated after corrected 
 Historical in-app notification visibility is locally verified for recipient and live membership, deleted targets, safe paging, and stale browser state. Hosted Chromium review, group/mention/call provider wakes, per-chat mute and physical notification delivery remain separate.
 
 Native account signup and reset candidate passed fresh real transport tests on the actual integrated notification-history source. Await isolated SDK verification and subsequent integration; real provider email delivery and device interaction remain separate.
+
+Native signup and password recovery source integrated after isolated Android and corrected regular CI passed; fresh local 28/28 checks. Real delivery, device UI and integrated CI remain separate.

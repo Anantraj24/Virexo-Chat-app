@@ -32,10 +32,11 @@ const fixtureId = randomUUID().slice(0, 8);
 const ownerEmail = `native_owner_${fixtureId}@example.test`;
 const peerEmail = `native_peer_${fixtureId}@example.test`;
 const outsiderEmail = `native_outsider_${fixtureId}@example.test`;
+const signupEmail = `native_signup_${fixtureId}@example.test`;
 const mailbox = installSyntheticEmailMailbox({
   nodeEnv: process.env.NODE_ENV,
   databaseUrl: process.env.DATABASE_URL,
-  addresses: [ownerEmail, peerEmail, outsiderEmail],
+  addresses: [ownerEmail, peerEmail, outsiderEmail, signupEmail],
 });
 process.once('exit', () => mailbox.close());
 const [{ default: app }, { initSocketServer }, { default: prisma }, { verifyAccessToken }] = await Promise.all([
@@ -161,6 +162,8 @@ try {
       VIREXO_ANDROID_TEST_OUTSIDER_USER: outsider.user.username,
       VIREXO_ANDROID_TEST_MAILBOX: mailbox.pathFor(ownerEmail),
       VIREXO_ANDROID_TEST_PEER_MAILBOX: mailbox.pathFor(peerEmail),
+      VIREXO_ANDROID_TEST_SIGNUP_EMAIL: signupEmail,
+      VIREXO_ANDROID_TEST_RESET_MAILBOX: mailbox.resetPathFor(signupEmail),
     },
     stdio: 'inherit',
   });

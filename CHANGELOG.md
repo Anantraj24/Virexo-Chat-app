@@ -146,3 +146,5 @@
 - Native: submit scoped reports from visible messages/senders/rooms, validate receipt and view own report statuses through profile privacy.
 
 - Security: enforce live notification visibility for historical message/group entries, bounded stable pages and private generic desktop previews.
+
+- Native: account signup and password recovery with validated credentials, single-use reset, protected session installation and fresh sign-in after reset.

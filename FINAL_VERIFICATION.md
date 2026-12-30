@@ -778,3 +778,6 @@ Integrated native report Android 52749231321 and regular 52749231338 passed. APK
 
 ## Account candidate regular CI correction
 Isolated native Android 52752597327 passed (63,884,024-byte debug APK, SHA-256 7a30122b2765bfb0832ee205d68719413c447e6d4cbb0ca963289aaf1caaa05d, 40 guarded unit checks, lint and compiled test APK). Regular 52752597362 failed two 768px workspace mock-based cases. The fixture omitted the validated notification list fields; add the real response shape and explicitly await successful loading, with failure-state absence and original assertions intact. Targeted lint/workspace-config test discovery passed, fresh hosted browser CI required. No physical Android testing.
+
+## Native signup and recovery integration
+Corrected regular 52753894357 passed, including workspace browser checks. Isolated Android 52752597327 compiled the identical candidate, lint/tests/instrumentation APK passing (40 guarded app checks). Fresh integrated 28/28 real local API/Kotlin checks, three mailbox guard tests and targeted lint passed. Successful synthetic signup and reset invalidating two old sessions are not evidence of real provider delivery or physical device use. Integrated hosted CI pending.

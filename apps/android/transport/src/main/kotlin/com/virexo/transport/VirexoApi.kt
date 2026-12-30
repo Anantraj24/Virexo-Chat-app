@@ -135,6 +135,49 @@ class VirexoApi(
         return identity
     }
 
+    @Synchronized
+    fun signUp(username: String, email: String, password: String): Identity {
+        if (session != null) throw ApiFailure(401, "SESSION_CHANGED")
+        val name = requireNotNull(AccountAccessInput.username(username))
+        val address = requireNotNull(AccountAccessInput.email(email))
+        require(AccountAccessInput.validPassword(password))
+        pendingEmailCode = null
+        pendingGoogle = null
+        val result = request("POST", "/auth/signup", buildJsonObject {
+            put("username", name)
+            put("email", address)
+            put("password", password)
+        })
+        val row = result.data["user"] as? JsonObject ?: throw ApiFailure(0, "INVALID_RESPONSE")
+        val identity = Identity(row.requiredCommunityId("id"), row.required("username"), row.string("displayName").orEmpty())
+        if (identity.username != name || row.required("email") != address || result.refreshCookie == null)
+            throw ApiFailure(0, "SIGN_UP_UNCONFIRMED")
+        installNewSession(Session(identity.id, result.data.required("accessToken"), result.refreshCookie, UUID.randomUUID()))
+        return identity
+    }
+
+    @Synchronized
+    fun requestPasswordReset(email: String) {
+        if (session != null) throw ApiFailure(401, "SESSION_CHANGED")
+        val address = requireNotNull(AccountAccessInput.email(email))
+        val data = request("POST", "/auth/forgot-password", buildJsonObject { put("email", address) }).data
+        if (data.required("message").isBlank()) throw ApiFailure(0, "INVALID_RESPONSE")
+    }
+
+    @Synchronized
+    fun resetPassword(tokenOrLink: String, newPassword: String) {
+        if (session != null) throw ApiFailure(401, "SESSION_CHANGED")
+        val token = requireNotNull(AccountAccessInput.resetToken(tokenOrLink))
+        require(AccountAccessInput.validPassword(newPassword))
+        val data = request("POST", "/auth/reset-password", buildJsonObject {
+            put("token", token)
+            put("password", newPassword)
+        }).data
+        if (data.required("message").isBlank()) throw ApiFailure(0, "INVALID_RESPONSE")
+        pendingEmailCode = null
+        pendingGoogle = null
+    }
+
     /** The native proof is a one-use secret held only in this process, separate from web cookies. */
     @Synchronized
     fun beginGoogleAndroid(accountId: String? = null): GoogleAndroidChallenge {

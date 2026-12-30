@@ -12,6 +12,7 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.virexo.transport.ApiFailure
+import com.virexo.transport.AccountAccessInput
 import com.virexo.transport.Chat
 import com.virexo.transport.ChatMessage
 import com.virexo.transport.Identity
@@ -72,6 +73,7 @@ internal data class ChatUi(
     val composer: String = "",
     val syncedDraft: SyncedDraft? = null,
     val draftSyncNotice: String? = null,
+    val accountAccessMode: AccountAccessMode? = null,
     val emailCodeMode: Boolean = false,
     val codeEmail: String? = null,
     val resendDeadline: Long = 0L,
@@ -738,8 +740,63 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
         }
     }
 
+    fun openAccountAccess(mode: AccountAccessMode) {
+        if (state.identity != null || state.busy || state.restoreLocked || state.emailCodeMode ||
+            state.googleAttempt != null || state.accountAccessMode != null) return
+        state = state.copy(accountAccessMode = mode, notice = null)
+    }
+
+    fun closeAccountAccess() {
+        if (!state.busy) state = state.copy(accountAccessMode = null, notice = null)
+    }
+
+    fun signUp(username: String, email: String, password: String) {
+        if (state.identity != null || state.accountAccessMode != AccountAccessMode.SIGN_UP ||
+            state.restoreLocked || state.busy || !AccountAccessInput.validPassword(password)) return
+        val name = AccountAccessInput.username(username) ?: return
+        val address = AccountAccessInput.email(email) ?: return
+        work { client ->
+            try {
+                val identity = withContext(Dispatchers.IO) { client.signUp(name, address, password) }
+                signedIn(client, identity)
+                if (state.identity?.id == identity.id) state = state.copy(
+                    notice = "Account created. Check your email for verification before using email-code sign-in.")
+            } catch (failure: ApiFailure) {
+                when (failure.code) {
+                    "EMAIL_TAKEN" -> state = state.copy(notice = "This email already has an account. Sign in or recover it.")
+                    "USERNAME_TAKEN" -> state = state.copy(notice = "That username is already taken.")
+                    else -> throw failure
+                }
+            }
+        }
+    }
+
+    fun requestPasswordReset(email: String) {
+        if (state.identity != null || state.accountAccessMode != AccountAccessMode.RECOVER || state.busy || state.restoreLocked) return
+        val address = AccountAccessInput.email(email) ?: return
+        work { client ->
+            withContext(Dispatchers.IO) { client.requestPasswordReset(address) }
+            state = state.copy(notice = "If the account is eligible, check your email for a reset link.")
+        }
+    }
+
+    fun resetPassword(link: String, password: String) {
+        if (state.identity != null || state.accountAccessMode != AccountAccessMode.RECOVER ||
+            state.busy || state.restoreLocked || !AccountAccessInput.validPassword(password)) return
+        val token = AccountAccessInput.resetToken(link) ?: return
+        work { client ->
+            try {
+                withContext(Dispatchers.IO) { client.resetPassword(token, password) }
+                state = state.copy(accountAccessMode = null, notice = "Password reset. Sign in with your new password.")
+            } catch (failure: ApiFailure) {
+                if (failure.code == "INVALID_RESET_TOKEN") state = state.copy(notice = "Reset link invalid or expired. Request another link.")
+                else throw failure
+            }
+        }
+    }
+
     fun login(identifier: String, password: String) {
-        if (state.identity != null || state.emailCodeMode || state.restoreLocked || state.googleAttempt != null) return
+        if (state.identity != null || state.emailCodeMode || state.restoreLocked || state.googleAttempt != null || state.accountAccessMode != null) return
         work { api ->
             val identity = withContext(Dispatchers.IO) { api.login(identifier, password) }
             signedIn(api, identity)
@@ -747,7 +804,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
     }
 
     fun openEmailCode() {
-        if (state.identity != null || state.emailCodeMode || state.restoreLocked || state.googleAttempt != null) return
+        if (state.identity != null || state.emailCodeMode || state.restoreLocked || state.googleAttempt != null || state.accountAccessMode != null) return
         work { api ->
             val available = withContext(Dispatchers.IO) { api.authMethods().emailCode }
             state = if (available) state.copy(emailCodeMode = true)

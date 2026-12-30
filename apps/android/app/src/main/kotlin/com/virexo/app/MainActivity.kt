@@ -76,10 +76,10 @@ private fun VirexoScreen(model: ChatViewModel = viewModel()) {
     }
     if (playback != null && playbackAllowed) PrivatePlaybackDialog(playback, model::closePlayback)
     GoogleCredentialFlow(ui, model)
-    LaunchedEffect(ui.identity, ui.restoreLocked, ui.busy, ui.googleCapabilitiesChecked) {
-        if (ui.identity == null && !ui.restoreLocked && !ui.busy && !ui.googleCapabilitiesChecked) model.refreshGoogleAvailability()
+    LaunchedEffect(ui.identity, ui.restoreLocked, ui.busy, ui.googleCapabilitiesChecked, ui.accountAccessMode) {
+        if (ui.identity == null && !ui.restoreLocked && !ui.busy && !ui.googleCapabilitiesChecked && ui.accountAccessMode == null) model.refreshGoogleAvailability()
     }
-    BackHandler(enabled = !ui.busy && (ui.room != null || ui.callHistoryOpen || ui.profileOpen || ui.cacheSettingsOpen || ui.pushSettingsOpen || ui.googleSettingsOpen || ui.devicesOpen || ui.emailCodeMode || ui.queueOpen || ui.savedOpen || ui.communityState != null || ui.directoryMode != null)) {
+    BackHandler(enabled = !ui.busy && (ui.room != null || ui.callHistoryOpen || ui.profileOpen || ui.cacheSettingsOpen || ui.pushSettingsOpen || ui.googleSettingsOpen || ui.devicesOpen || ui.emailCodeMode || ui.accountAccessMode != null || ui.queueOpen || ui.savedOpen || ui.communityState != null || ui.directoryMode != null)) {
         when {
             ui.callHistoryOpen -> model.closeCallHistory()
             ui.profileOpen -> model.closeProfileSettings()
@@ -96,6 +96,7 @@ private fun VirexoScreen(model: ChatViewModel = viewModel()) {
             ui.queueOpen -> model.closeQueue()
             ui.devicesOpen -> model.closeDevices()
             ui.emailCodeMode -> model.cancelEmailCode()
+            ui.accountAccessMode != null -> model.closeAccountAccess()
             else -> model.backToInbox()
         }
     }
@@ -172,9 +173,11 @@ private fun VirexoScreen(model: ChatViewModel = viewModel()) {
             ui.notice?.let { Text(it, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(vertical = 10.dp)) }
             when {
                 ui.restoreLocked -> LockedSignInScreen(ui.busy, model::restoreSavedSession, model::forgetSavedSession)
+                ui.identity == null && ui.accountAccessMode != null -> NativeAccountAccess(ui.accountAccessMode, ui.busy, model)
                 ui.identity == null -> if (ui.emailCodeMode) {
                     EmailCodeScreen(ui, model::requestCode, model::verifyCode, model::cancelEmailCode)
-                } else LoginScreen(ui.busy || ui.googleAttempt != null, model::login, model::openEmailCode, ui.googleAvailable, model::startGoogleLogin)
+                } else LoginScreen(ui.busy || ui.googleAttempt != null, model::login, model::openEmailCode, ui.googleAvailable, model::startGoogleLogin,
+                    { model.openAccountAccess(AccountAccessMode.SIGN_UP) }, { model.openAccountAccess(AccountAccessMode.RECOVER) })
                 ui.callHistoryOpen -> NativeCallHistoryScreen(ui, model)
                 ui.profileOpen -> OwnProfileScreen(ui, model)
                 ui.cacheSettingsOpen -> OfflineHistorySettings(ui, model)
@@ -813,7 +816,7 @@ private fun ConversationPane(ui: ChatUi, model: ChatViewModel) {
 
 @Composable
 private fun LoginScreen(busy: Boolean, login: (String, String) -> Unit, openEmailCode: () -> Unit,
-    googleAvailable: Boolean, openGoogle: () -> Unit) {
+    googleAvailable: Boolean, openGoogle: () -> Unit, openSignUp: () -> Unit, openRecovery: () -> Unit) {
     var identifier by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -827,6 +830,8 @@ private fun LoginScreen(busy: Boolean, login: (String, String) -> Unit, openEmai
             Text("Sign in")
         }
         TextButton(onClick = openEmailCode, enabled = !busy) { Text("Use an email code instead") }
+        TextButton(onClick = openSignUp, enabled = !busy) { Text("Create account") }
+        TextButton(onClick = openRecovery, enabled = !busy) { Text("Forgot password?") }
         if (googleAvailable) OutlinedButton(onClick = openGoogle, enabled = !busy) { Text("Sign in with Google") }
     }
 }
