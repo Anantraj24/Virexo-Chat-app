@@ -9,6 +9,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.test.assertFalse
 import kotlin.test.assertFailsWith
 
 class LocalBackendTest {
@@ -194,6 +195,9 @@ class LocalBackendTest {
         assertEquals(setOf(identity.id, peerAccount.id), group.members.map { it.user.id }.toSet())
         assertEquals("owner", group.members.single { it.user.id == identity.id }.role)
         assertEquals(group.id, peerTransport.groupDetails(peerAccount.id, group.id).id)
+        assertTrue(api.conversationDetails(identity.id, group.id).isGroup)
+        assertTrue(peerTransport.conversations().single { it.id == group.id }.isGroup)
+        assertFalse(api.conversationDetails(identity.id, roomId).isGroup)
         assertEquals(403, assertFailsWith<ApiFailure> { outsider.groupDetails(outsiderIdentity.id, group.id) }.status)
         assertEquals(403, assertFailsWith<ApiFailure> {
             peerTransport.addGroupMembers(peerAccount.id, group.id, listOf(outsiderIdentity.id))
@@ -276,6 +280,58 @@ class LocalBackendTest {
         }.code)
         val announcement = api.sendText(channel.id, "Synthetic owner announcement", "owner-announcement-key")
         assertEquals(announcement, peerTransport.recentMessages(channel.id).single().id)
+        assertTrue(api.conversationDetails(identity.id, channel.id).isCommunityChannel)
+        assertFalse(api.conversationDetails(identity.id, roomId).isCommunityChannel)
+        assertEquals(announcement, peerTransport.channelThread(peerAccount.id, channel.id, announcement).root.id)
+        assertEquals(404, assertFailsWith<ApiFailure> {
+            outsider.channelThread(outsiderIdentity.id, channel.id, announcement)
+        }.status)
+        assertEquals(404, assertFailsWith<ApiFailure> {
+            api.channelThread(identity.id, roomId, announcement)
+        }.status)
+        val threadReply = api.sendReply(identity.id, channel.id, announcement, "Synthetic thread reply", "channel-thread-key")
+        assertEquals(threadReply, api.sendReply(identity.id, channel.id, announcement, "Synthetic thread reply", "channel-thread-key"))
+        val viewedThread = peerTransport.channelThread(peerAccount.id, channel.id, announcement)
+        assertEquals(listOf(threadReply), viewedThread.replies.map { it.id })
+        assertEquals("Synthetic thread reply", viewedThread.replies.single().content)
+        api.deleteForEveryone(identity.id, threadReply)
+        assertTrue(peerTransport.channelThread(peerAccount.id, channel.id, announcement).replies.single().deleted)
+        val extraReplies = (1..25).map { index ->
+            api.sendReply(identity.id, channel.id, announcement, "Synthetic extra reply $index", "channel-thread-extra-key-$index")
+        }
+        val firstThreadPage = peerTransport.channelThread(peerAccount.id, channel.id, announcement)
+        assertEquals(25, firstThreadPage.replies.size)
+        val nextThreadPage = peerTransport.channelThread(peerAccount.id, channel.id, announcement, assertNotNull(firstThreadPage.next))
+        assertNull(nextThreadPage.next)
+        assertEquals(26, (firstThreadPage.replies + nextThreadPage.replies).map { it.id }.distinct().size)
+        assertEquals((extraReplies + threadReply).toSet(), (firstThreadPage.replies + nextThreadPage.replies).map { it.id }.toSet())
+        val poll = api.createChannelPoll(identity.id, channel.id, "Synthetic channel poll", listOf("Yes", "No"))
+        assertEquals(listOf("Yes", "No"), poll.options.map { it.text })
+        assertEquals(403, assertFailsWith<ApiFailure> {
+            peerTransport.createChannelPoll(peerAccount.id, channel.id, "Forbidden", listOf("A", "B"))
+        }.status)
+        assertEquals(404, assertFailsWith<ApiFailure> { outsider.channelPolls(outsiderIdentity.id, channel.id) }.status)
+        val yes = poll.options.first().id
+        val no = poll.options.last().id
+        assertEquals(yes, peerTransport.voteChannelPoll(peerAccount.id, channel.id, poll.id, yes).selectedOptionId)
+        assertEquals(no, peerTransport.voteChannelPoll(peerAccount.id, channel.id, poll.id, no).selectedOptionId)
+        assertEquals(listOf(0, 1), api.channelPolls(identity.id, channel.id).polls.single().options.map { it.votes })
+        assertEquals(403, assertFailsWith<ApiFailure> {
+            peerTransport.closeChannelPoll(peerAccount.id, channel.id, poll.id)
+        }.status)
+        assertNotNull(api.closeChannelPoll(identity.id, channel.id, poll.id).closedAt)
+        assertEquals(409, assertFailsWith<ApiFailure> {
+            peerTransport.voteChannelPoll(peerAccount.id, channel.id, poll.id, yes)
+        }.status)
+        val extraPolls = (1..20).map { index ->
+            api.createChannelPoll(identity.id, channel.id, "Synthetic extra poll $index", listOf("A", "B")).id
+        }
+        val firstPollPage = peerTransport.channelPolls(peerAccount.id, channel.id)
+        assertEquals(20, firstPollPage.polls.size)
+        val secondPollPage = peerTransport.channelPolls(peerAccount.id, channel.id, assertNotNull(firstPollPage.nextCursor))
+        assertNull(secondPollPage.nextCursor)
+        assertEquals(21, (firstPollPage.polls + secondPollPage.polls).map { it.id }.distinct().size)
+        assertEquals((extraPolls + poll.id).toSet(), (firstPollPage.polls + secondPollPage.polls).map { it.id }.toSet())
         assertEquals(404, assertFailsWith<ApiFailure> { peerTransport.communityMembers(peerAccount.id, publicSpace.id) }.status)
         assertTrue(api.communityMembers(identity.id, publicSpace.id).members.any { it.userId == peerAccount.id })
         assertEquals(404, assertFailsWith<ApiFailure> {
@@ -285,6 +341,8 @@ class LocalBackendTest {
         assertEquals(listOf(peerAccount.id), api.communityMembers(identity.id, publicSpace.id, banned = true).members.map { it.userId })
         assertEquals(404, assertFailsWith<ApiFailure> { peerTransport.joinPublicCommunity(peerAccount.id, publicSpace.id) }.status)
         assertEquals(403, assertFailsWith<ApiFailure> { peerTransport.recentMessages(channel.id) }.status)
+        assertEquals(404, assertFailsWith<ApiFailure> { peerTransport.channelThread(peerAccount.id, channel.id, announcement) }.status)
+        assertEquals(404, assertFailsWith<ApiFailure> { peerTransport.channelPolls(peerAccount.id, channel.id) }.status)
         assertTrue(peerTransport.recentMessages(roomId).isNotEmpty())
         api.unbanCommunityMember(identity.id, publicSpace.id, peerAccount.id)
         assertEquals(404, assertFailsWith<ApiFailure> { peerTransport.communityChannels(peerAccount.id, publicSpace.id) }.status)

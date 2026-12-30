@@ -60,8 +60,12 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun VirexoScreen(model: ChatViewModel = viewModel()) {
     val ui = model.state
-    BackHandler(enabled = !ui.busy && (ui.room != null || ui.devicesOpen || ui.emailCodeMode || ui.queueOpen || ui.savedOpen || ui.directoryMode != null)) {
+    BackHandler(enabled = !ui.busy && (ui.room != null || ui.devicesOpen || ui.emailCodeMode || ui.queueOpen || ui.savedOpen || ui.communityState != null || ui.directoryMode != null)) {
         when {
+            ui.communityState != null -> model.closeCommunities()
+            ui.threadState != null -> model.closeThread()
+            ui.pollState != null -> model.closePolls()
+            ui.groupState != null -> model.closeGroupManagement()
             ui.searchState != null -> model.closeConversationSearch()
             ui.savedOpen -> model.closeSaved()
             ui.directoryMode != null -> model.closeDirectory()
@@ -77,6 +81,10 @@ private fun VirexoScreen(model: ChatViewModel = viewModel()) {
                 title = { Text(when {
                     ui.directoryMode == NewConversationMode.DIRECT -> "New chat"
                     ui.directoryMode == NewConversationMode.GROUP -> "New group"
+                    ui.communityState != null -> ui.communityState.selected?.name ?: "Communities"
+                    ui.threadState != null -> "Thread"
+                    ui.pollState != null -> "Channel polls"
+                    ui.groupState != null -> "Group details"
                     ui.searchState != null -> "Search messages"
                     ui.savedOpen -> "Saved messages"
                     ui.queueOpen -> "Pending messages"
@@ -84,7 +92,11 @@ private fun VirexoScreen(model: ChatViewModel = viewModel()) {
                     else -> ui.room?.name ?: "Virexo"
                 }) },
                 navigationIcon = {
-                    if (ui.searchState != null) TextButton(onClick = model::closeConversationSearch, enabled = !ui.busy) { Text("Back") }
+                    if (ui.communityState != null) TextButton(onClick = model::closeCommunities, enabled = !ui.busy) { Text("Back") }
+                    else if (ui.threadState != null) TextButton(onClick = model::closeThread, enabled = !ui.busy) { Text("Back") }
+                    else if (ui.pollState != null) TextButton(onClick = model::closePolls, enabled = !ui.busy) { Text("Back") }
+                    else if (ui.groupState != null) TextButton(onClick = model::closeGroupManagement, enabled = !ui.busy) { Text("Back") }
+                    else if (ui.searchState != null) TextButton(onClick = model::closeConversationSearch, enabled = !ui.busy) { Text("Back") }
                     else if (ui.savedOpen) TextButton(onClick = model::closeSaved, enabled = !ui.busy) { Text("Chats") }
                     else if (ui.directoryMode != null) TextButton(onClick = model::closeDirectory, enabled = !ui.busy) { Text("Chats") }
                     else if (ui.queueOpen) TextButton(onClick = model::closeQueue, enabled = !ui.busy) { Text("Back") }
@@ -92,7 +104,7 @@ private fun VirexoScreen(model: ChatViewModel = viewModel()) {
                     else if (ui.room != null) TextButton(onClick = model::backToInbox, enabled = !ui.busy) { Text("Chats") }
                 },
                 actions = {
-                    if (ui.identity != null && ui.room == null && !ui.devicesOpen && !ui.queueOpen && !ui.savedOpen && ui.directoryMode == null) {
+                    if (ui.identity != null && ui.room == null && !ui.devicesOpen && !ui.queueOpen && !ui.savedOpen && ui.communityState == null && ui.directoryMode == null) {
                         TextButton(onClick = model::logout, enabled = !ui.busy) { Text("Sign out") }
                     }
                 },
@@ -115,6 +127,10 @@ private fun VirexoScreen(model: ChatViewModel = viewModel()) {
                 ui.identity == null -> if (ui.emailCodeMode) {
                     EmailCodeScreen(ui, model::requestCode, model::verifyCode, model::cancelEmailCode)
                 } else LoginScreen(ui.busy, model::login, model::openEmailCode)
+                ui.communityState != null -> CommunityDirectoryScreen(ui, model)
+                ui.threadState != null -> ChannelThreadScreen(ui, model)
+                ui.pollState != null -> ChannelPollScreen(ui, model)
+                ui.groupState != null -> GroupManagementScreen(ui, model)
                 ui.searchState != null -> ConversationSearchScreen(ui, model)
                 ui.savedOpen -> SavedMessagesScreen(ui, model)
                 ui.directoryMode != null -> PeopleDirectoryScreen(ui, model)
@@ -135,7 +151,10 @@ private fun VirexoScreen(model: ChatViewModel = viewModel()) {
                         OutlinedButton(onClick = { model.openDirectory(NewConversationMode.GROUP) },
                             enabled = !ui.busy && !ui.groupCreateUncertain, modifier = Modifier.weight(1f)) { Text("New group") }
                     }
-                    TextButton(onClick = model::openSaved, enabled = !ui.busy) { Text("Saved messages") }
+                    Row {
+                        TextButton(onClick = model::openSaved, enabled = !ui.busy) { Text("Saved messages") }
+                        TextButton(onClick = model::openCommunities, enabled = !ui.busy) { Text("Communities") }
+                    }
                     if (ui.chats.isEmpty() && !ui.busy) Text("No conversations yet.")
                     LazyColumn {
                         items(ui.chats, key = { it.id }) { chat ->
@@ -150,6 +169,124 @@ private fun VirexoScreen(model: ChatViewModel = viewModel()) {
                 else -> key(ui.room.id) { ConversationPane(ui, model) }
             }
         }
+    }
+}
+
+@Composable
+private fun CommunityDirectoryScreen(ui: ChatUi, model: ChatViewModel) {
+    val directory = ui.communityState ?: return
+    val community = directory.selected
+    if (directory.management != null) {
+        CommunityManagementScreen(ui, model)
+        return
+    }
+    var creating by remember(directory.accountId, community?.id) { mutableStateOf(false) }
+    var accepting by remember(directory.accountId) { mutableStateOf(false) }
+    var confirmJoin by remember(directory.accountId, community?.id) { mutableStateOf(false) }
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        TextButton(onClick = model::refreshCommunities, enabled = !ui.busy) { Text("Refresh") }
+        if (directory.creationUncertain) Text("Creation was not confirmed. Refresh and review before creating again.",
+            style = MaterialTheme.typography.bodySmall)
+        if (community == null) {
+            Row {
+                Button(onClick = { creating = true }, enabled = !ui.busy && !directory.creationUncertain) { Text("New community") }
+                TextButton(onClick = { accepting = true }, enabled = !ui.busy) { Text("Use invite") }
+            }
+            val communities = directory.communities
+            if (communities == null && !ui.busy) Text("Community list unavailable. Refresh to try again.")
+            else if (communities?.isEmpty() == true) Text("No communities available.")
+            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(communities.orEmpty(), key = { it.id }) { item ->
+                    Card(Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(12.dp)) {
+                            Text(item.name, style = MaterialTheme.typography.titleMedium)
+                            Text(item.visibility.replaceFirstChar { it.uppercase() } + (item.viewerRole?.let { " · $it" } ?: ""))
+                            if (item.description.isNotBlank()) Text(item.description)
+                            TextButton(onClick = { model.selectCommunity(item.id) }, enabled = !ui.busy) { Text("View community") }
+                        }
+                    }
+                }
+                if (directory.next != null) item(key = "community-more") {
+                    TextButton(onClick = model::moreCommunities, enabled = !ui.busy) { Text("More communities") }
+                }
+            }
+        } else {
+            Text(community.name, style = MaterialTheme.typography.headlineSmall)
+            if (community.description.isNotBlank()) Text(community.description)
+            if (directory.canJoin(community)) {
+                Button(onClick = { confirmJoin = true }, enabled = !ui.busy) { Text("Join community") }
+            } else if (community.viewerRole in setOf("owner", "member")) {
+                if (directory.canCreateChannel()) TextButton(onClick = { creating = true }, enabled = !ui.busy) { Text("New channel") }
+                if (community.viewerRole == "owner") {
+                    Row {
+                        TextButton(onClick = { model.openCommunityManagement(CommunityManagementPage.MEMBERS) }, enabled = !ui.busy) { Text("Members") }
+                        TextButton(onClick = { model.openCommunityManagement(CommunityManagementPage.BANNED) }, enabled = !ui.busy) { Text("Banned") }
+                        if (community.visibility == "private") TextButton(onClick = { model.openCommunityManagement(CommunityManagementPage.INVITES) }, enabled = !ui.busy) { Text("Invites") }
+                    }
+                }
+                if (directory.channels == null && !ui.busy) Text("Channels unavailable. Refresh to verify access.")
+                else if (directory.channels?.isEmpty() == true) Text("No channels yet.")
+                LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(directory.channels.orEmpty(), key = { it.id }) { channel ->
+                        Card(Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(12.dp)) {
+                                Text(channel.name, style = MaterialTheme.typography.titleMedium)
+                                Text(if (channel.announcementOnly) "Announcements" else "Discussion", style = MaterialTheme.typography.labelMedium)
+                                if (channel.description.isNotBlank()) Text(channel.description)
+                                TextButton(onClick = { model.openCommunityChannel(channel.id) }, enabled = !ui.busy) {
+                                    Text(if (channel.joined) "Open channel" else "Join and open")
+                                }
+                            }
+                        }
+                    }
+                }
+            } else Text("This community requires an invitation.")
+        }
+    }
+    if (creating) {
+        var name by remember { mutableStateOf("") }
+        var description by remember { mutableStateOf("") }
+        var option by remember { mutableStateOf(false) }
+        AlertDialog(
+            onDismissRequest = { creating = false },
+            title = { Text(if (community == null) "Create community" else "Create channel") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(name, { name = it.take(100) }, label = { Text("Name") })
+                    OutlinedTextField(description, { description = it.take(500) }, label = { Text("Description (optional)") })
+                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        Checkbox(checked = option, onCheckedChange = { option = it })
+                        Text(if (community == null) "Public (anyone can discover and join)" else "Announcement-only")
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    creating = false
+                    if (community == null) model.createCommunity(name, description, option)
+                    else model.createCommunityChannel(name, description, option)
+                }, enabled = !ui.busy && CommunityDirectoryState.validName(name, description)) { Text("Create") }
+            },
+            dismissButton = { TextButton(onClick = { creating = false }) { Text("Cancel") } },
+        )
+    }
+    if (accepting) {
+        var code by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { accepting = false },
+            title = { Text("Join using an invite") },
+            text = { OutlinedTextField(code, { code = it.take(80) }, label = { Text("Invitation code") },
+                singleLine = true, visualTransformation = PasswordVisualTransformation()) },
+            confirmButton = { TextButton(onClick = { accepting = false; model.acceptCommunityInvite(code) },
+                enabled = !ui.busy && CommunityDirectoryState.validInvite(code.trim())) { Text("Join") } },
+            dismissButton = { TextButton(onClick = { accepting = false }) { Text("Cancel") } },
+        )
+    }
+    if (confirmJoin && community != null) {
+        AlertDialog(onDismissRequest = { confirmJoin = false }, title = { Text("Join ${community.name}?") },
+            text = { Text("Joining adds you to the community membership.") },
+            confirmButton = { TextButton(onClick = { confirmJoin = false; model.joinPublicCommunity() }, enabled = !ui.busy) { Text("Join") } },
+            dismissButton = { TextButton(onClick = { confirmJoin = false }) { Text("Cancel") } })
     }
 }
 
@@ -312,9 +449,15 @@ private fun ConversationPane(ui: ChatUi, model: ChatViewModel) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             TextButton(onClick = model::refresh, enabled = !ui.busy) { Text("Refresh") }
             TextButton(onClick = model::openConversationSearch, enabled = !ui.busy && ui.mediaDraft == null) { Text("Search") }
+            if (room.isGroup) {
+                TextButton(onClick = model::openGroupManagement, enabled = !ui.busy && ui.mediaDraft == null) { Text("Details") }
+            }
             if ((ui.unreadCount ?: 0) > 0) {
                 TextButton(onClick = model::markRoomRead, enabled = !ui.busy) { Text("Mark read (${ui.unreadCount})") }
             }
+        }
+        if (room.isCommunityChannel) {
+            TextButton(onClick = model::openPolls, enabled = !ui.busy && ui.mediaDraft == null) { Text("Channel polls") }
         }
         LazyColumn(state = list, modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             if (ui.olderCursor != null) {
@@ -379,6 +522,9 @@ private fun ConversationPane(ui: ChatUi, model: ChatViewModel) {
                                 Box {
                                     TextButton(onClick = { menuOpen = true }, enabled = !ui.busy) { Text("Actions") }
                                     DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                                        if (room.isCommunityChannel) DropdownMenuItem(text = { Text("View thread") }, onClick = {
+                                            menuOpen = false; model.openThread(message.id)
+                                        })
                                         if (replyAllowed) DropdownMenuItem(text = { Text("Reply") }, onClick = {
                                             menuOpen = false; model.chooseReply(message.id)
                                         })

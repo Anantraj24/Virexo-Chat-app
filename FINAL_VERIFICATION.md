@@ -641,3 +641,6 @@ A signed-in user can create a private or public space. Private entries are absen
 ## Native community tools candidate
 - Account-rate correction [regular CI 52682954582](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52682954582) passed on main fcbb8ec. Shared-NAT staging capacity remains unverified.
 - Exact isolated native community patch 74bbd16619539a583ffda1d94df3b439b2ce77aa219f092ee40695eb5f5fcf77 passes 18 local real disposable Kotlin/Socket.IO tests including 26 replies and 21 polls, 25 SDK-free app policy tests, forward/reverse source compatibility, workflow YAML/bash syntax and diff review. Android candidate build/policy execution pending. No provider or physical device evidence.
+
+## Integrated native community and channel tools
+- [Isolated Android CI 52684667034](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52684667034): APK 11,767,918 bytes SHA-256 7ccfe989c2f278eacd2645d34285beaaffa1797c6bbaafe113029d105fed5b2f, lint, 28 app tests and instrumented APK compilation passed. [Regular CI 52684667033](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52684667033) passed; exact integrated source passed 18 local Kotlin tests, two mailbox guards and lint. No native physical-device operation or APK publication.

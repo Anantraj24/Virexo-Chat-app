@@ -55,6 +55,7 @@ jobs:
           test ! -e verification/android-realtime-candidate.patch
           test ! -e verification/android-media-complete-candidate.patch
           test ! -e verification/android-message-tools-candidate.patch
+          test ! -e verification/android-community-tools-candidate.patch
       - name: Assemble native debug app with bounded build memory
         shell: bash
         working-directory: apps/android
@@ -123,7 +124,7 @@ jobs:
           print("Native people selection unit tests passed")
           PYTEST
 
-      - name: Confirm actual media and message-tools app tests
+      - name: Confirm actual media message-tools and community app tests
         shell: bash
         working-directory: apps/android
         run: |
@@ -131,9 +132,9 @@ jobs:
           python3 - <<'PYTEST'
           from pathlib import Path
           import xml.etree.ElementTree as ET
-          for name in ("MediaSelectionTest", "MediaDraftStateTest", "AttachmentTargetTest", "ImagePreviewPolicyTest", "MessageActionPolicyTest", "ConversationSearchPolicyTest"):
+          for name in ("MediaSelectionTest", "MediaDraftStateTest", "AttachmentTargetTest", "ImagePreviewPolicyTest", "MessageActionPolicyTest", "ConversationSearchPolicyTest", "CommunityDirectoryStateTest", "CommunityManagementStateTest", "GroupManagementStateTest", "ChannelToolsStateTest"):
               report = ET.parse(Path(f"app/build/test-results/testDebugUnitTest/TEST-com.virexo.app.{name}.xml")).getroot()
               assert int(report.attrib["tests"]) >= 2
               assert all(int(report.attrib.get(k, "0")) == 0 for k in ("failures", "errors", "skipped"))
-          print("Twelve native media and message-tools policy tests passed")
+          print("Twenty native incremental app policy tests passed")
           PYTEST

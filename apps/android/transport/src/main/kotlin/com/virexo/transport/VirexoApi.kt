@@ -16,7 +16,7 @@ data class LoginSession(val id: String, val rotatedAt: Instant, val expiresAt: I
 data class AuthMethods(val emailCode: Boolean, val google: Boolean)
 class EmailCodeRequest internal constructor(val email: String)
 data class Chat(val id: String, val name: String, val announcementOnly: Boolean, val canPost: Boolean = !announcementOnly,
-    val canPin: Boolean = false, val canManagePins: Boolean = false)
+    val canPin: Boolean = false, val canManagePins: Boolean = false, val isGroup: Boolean = false, val isCommunityChannel: Boolean = false)
 data class CommunitySummary(val id: String, val name: String, val description: String, val visibility: String, val viewerRole: String?)
 data class CommunityPage(val communities: List<CommunitySummary>, val nextCursor: String?)
 data class ChannelSummary(val id: String, val name: String, val description: String, val announcementOnly: Boolean, val joined: Boolean)
@@ -29,6 +29,13 @@ data class GroupSnapshot(
     val id: String, val name: String, val description: String, val communityId: String?,
     val announcementOnly: Boolean, val members: List<GroupMember>,
 )
+data class ThreadEntry(val id: String, val sender: Identity, val content: String, val deleted: Boolean,
+    val edited: Boolean, val createdAt: Instant, val attachmentCount: Int)
+data class ThreadPage(val root: ThreadEntry, val replies: List<ThreadEntry>, val next: HistoryCursor?)
+data class PollOption(val id: String, val text: String, val votes: Int)
+data class ChannelPoll(val id: String, val question: String, val ownerId: String?, val createdAt: Instant,
+    val closedAt: Instant?, val selectedOptionId: String?, val options: List<PollOption>)
+data class PollPage(val polls: List<ChannelPoll>, val nextCursor: String?)
 data class DirectChatResult(val chat: Chat, val existing: Boolean)
 data class ChatMessage(
     val id: String, val senderId: String, val content: String, val deleted: Boolean,
@@ -401,7 +408,8 @@ class VirexoApi(
         } else string("name")?.takeIf(String::isNotBlank) ?: "Group conversation"
         val manager = role in setOf("owner", "admin")
         return Chat(id, label, announcement, !announcement || type != "group" || manager,
-            canPin = type == "direct" || manager, canManagePins = manager)
+            canPin = type == "direct" || manager, canManagePins = manager, isGroup = type == "group",
+            isCommunityChannel = type == "group" && string("communityId") != null)
     }
 
     /** Reopen an existing pair or request a new direct chat; the server decides recipient privacy. */
@@ -666,6 +674,114 @@ class VirexoApi(
     private fun JsonObject.communityInviteSummary(): CommunityInviteSummary {
         val recipient = this["recipient"] as? JsonObject ?: throw ApiFailure(0, "INVALID_RESPONSE")
         return CommunityInviteSummary(requiredCommunityId("id"), recipient.required("username"), requiredInstant("expiresAt"))
+    }
+
+    /** Channel-only direct replies, oldest first. Never trusts the cached chat membership. */
+    fun channelThread(accountId: String, channelId: String, rootId: String, after: HistoryCursor? = null): ThreadPage {
+        val path = buildString {
+            append("/messages/conversation/${communityId(channelId)}/threads/${communityId(rootId)}")
+            if (after != null) {
+                require(validCommunityId(after.messageId) &&
+                    after.timestamp.matches(Regex("[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}[.][0-9]{3}Z")))
+                Instant.parse(after.timestamp)
+                append("?after=${URLEncoder.encode(after.timestamp, "UTF-8")}&afterId=${after.messageId}")
+            }
+        }
+        val data = authenticated("GET", path, expectedAccountId = accountId)
+        val root = (data["root"] as? JsonObject)?.threadEntry() ?: throw ApiFailure(0, "INVALID_RESPONSE")
+        val replies = data.array("replies").map { (it as? JsonObject)?.threadEntry() ?: throw ApiFailure(0, "INVALID_RESPONSE") }
+        if (root.id != rootId || replies.any { it.id == rootId } || replies.size > 25 ||
+            replies.distinctBy { it.id }.size != replies.size) throw ApiFailure(0, "INVALID_RESPONSE")
+        val sorted = replies.sortedWith(compareBy<ThreadEntry>({ it.createdAt }, { it.id }))
+        if (sorted != replies || after != null && replies.any {
+            it.createdAt < Instant.parse(after.timestamp) ||
+                it.createdAt == Instant.parse(after.timestamp) && it.id <= after.messageId
+        }) throw ApiFailure(0, "INVALID_RESPONSE")
+        val nextValue = data["next"] ?: throw ApiFailure(0, "INVALID_RESPONSE")
+        val next = if (nextValue == JsonNull) null else {
+            val boundary = nextValue as? JsonObject ?: throw ApiFailure(0, "INVALID_RESPONSE")
+            val cursor = HistoryCursor(boundary.required("after"), boundary.requiredCommunityId("afterId"))
+            if (cursor == after || replies.size != 25 || replies.last().id != cursor.messageId ||
+                replies.last().createdAt != boundary.requiredInstant("after")) throw ApiFailure(0, "INVALID_RESPONSE")
+            cursor
+        }
+        return ThreadPage(root, replies, next)
+    }
+
+    private fun JsonObject.threadEntry(): ThreadEntry {
+        val sender = this["sender"] as? JsonObject ?: throw ApiFailure(0, "INVALID_RESPONSE")
+        val deleted = requiredBoolean("isDeleted")
+        val content = required("content")
+        val attachments = requiredNonnegativeInt("attachmentCount")
+        if (deleted && (content.isNotEmpty() || attachments != 0)) throw ApiFailure(0, "INVALID_RESPONSE")
+        return ThreadEntry(requiredCommunityId("id"), Identity(sender.requiredCommunityId("id"), sender.required("username"),
+            sender.string("displayName").orEmpty()), content, deleted, requiredBoolean("isEdited"), requiredInstant("createdAt"), attachments)
+    }
+
+    fun channelPolls(accountId: String, channelId: String, cursor: String? = null): PollPage {
+        val path = "/conversations/${communityId(channelId)}/polls" +
+            (cursor?.let { "?cursor=${communityId(it)}" } ?: "")
+        val data = authenticated("GET", path, expectedAccountId = accountId)
+        val polls = data.array("polls").map { (it as? JsonObject)?.channelPoll() ?: throw ApiFailure(0, "INVALID_RESPONSE") }
+        if (polls.zipWithNext().any { (a,b) -> a.id <= b.id } || cursor != null && polls.any { it.id >= cursor })
+            throw ApiFailure(0, "INVALID_RESPONSE")
+        return PollPage(polls, checkedCommunityCursor(data, cursor, polls.map { it.id }, 20))
+    }
+
+    fun createChannelPoll(accountId: String, channelId: String, question: String, options: List<String>): ChannelPoll {
+        val title = question.trim()
+        val choices = options.map(String::trim)
+        require(title.length in 1..180 && choices.size in 2..8 && choices.all { it.length in 1..80 } &&
+            choices.map { it.lowercase(Locale.ROOT) }.distinct().size == choices.size)
+        val data = authenticated("POST", "/conversations/${communityId(channelId)}/polls", buildJsonObject {
+            put("question", title)
+            put("options", buildJsonArray { choices.forEach { add(it) } })
+        }, accountId)
+        return data.pollResult().also {
+            if (it.ownerId != accountId || it.question != title || it.options.map { option -> option.text } != choices ||
+                it.closedAt != null || it.selectedOptionId != null) throw ApiFailure(0, "INVALID_RESPONSE")
+        }
+    }
+
+    fun voteChannelPoll(accountId: String, channelId: String, pollId: String, optionId: String): ChannelPoll =
+        authenticated("PUT", "/conversations/${communityId(channelId)}/polls/${communityId(pollId)}/vote",
+            buildJsonObject { put("optionId", communityId(optionId)) }, accountId).pollResult(pollId).also {
+            if (it.selectedOptionId != optionId) throw ApiFailure(0, "INVALID_RESPONSE")
+        }
+
+    fun closeChannelPoll(accountId: String, channelId: String, pollId: String): ChannelPoll =
+        authenticated("POST", "/conversations/${communityId(channelId)}/polls/${communityId(pollId)}/close",
+            buildJsonObject {}, accountId).pollResult(pollId).also {
+            if (it.closedAt == null) throw ApiFailure(0, "INVALID_RESPONSE")
+        }
+
+    private fun JsonObject.pollResult(pollId: String? = null): ChannelPoll =
+        ((this["poll"] as? JsonObject)?.channelPoll() ?: throw ApiFailure(0, "INVALID_RESPONSE")).also {
+            if (pollId != null && pollId != it.id) throw ApiFailure(0, "INVALID_RESPONSE")
+        }
+
+    private fun JsonObject.requiredNonnegativeInt(key: String): Int =
+        (this[key] as? JsonPrimitive)?.takeUnless { it.isString }?.intOrNull?.takeIf { it >= 0 }
+            ?: throw ApiFailure(0, "INVALID_RESPONSE")
+
+    private fun JsonObject.channelPoll(): ChannelPoll {
+        val question = required("question")
+        val ownerId = nullableCommunityText("ownerId")
+        val selectedId = nullableCommunityText("selectedOptionId")
+        val createdAt = requiredInstant("createdAt")
+        val closedAt = nullableCommunityText("closedAt")?.let {
+            try { Instant.parse(it) } catch (_: DateTimeParseException) { throw ApiFailure(0, "INVALID_RESPONSE") }
+        }
+        val options = array("options").map {
+            val row = it as? JsonObject ?: throw ApiFailure(0, "INVALID_RESPONSE")
+            PollOption(row.requiredCommunityId("id"), row.required("text"), row.requiredNonnegativeInt("votes"))
+        }
+        if (question.length !in 1..180 || ownerId != null && !validCommunityId(ownerId) ||
+            closedAt != null && closedAt < createdAt || options.size !in 2..8 ||
+            options.any { it.text.length !in 1..80 } || options.distinctBy { it.id }.size != options.size ||
+            options.map { it.text.lowercase(Locale.ROOT) }.distinct().size != options.size ||
+            selectedId != null && options.none { it.id == selectedId && it.votes > 0 }) throw ApiFailure(0, "INVALID_RESPONSE")
+        return ChannelPoll(requiredCommunityId("id"), question, ownerId, createdAt, closedAt, selectedId, options)
     }
 
     fun recentMessages(chatId: String): List<ChatMessage> = messagePage(chatId).messages

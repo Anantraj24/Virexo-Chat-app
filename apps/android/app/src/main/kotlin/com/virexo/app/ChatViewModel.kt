@@ -18,6 +18,7 @@ import com.virexo.transport.Identity
 import com.virexo.transport.HistoryCursor
 import com.virexo.transport.SavedMessage
 import com.virexo.transport.SavedCursor
+import com.virexo.transport.CommunitySummary
 import com.virexo.transport.EmailCodeRequest
 import com.virexo.transport.LoginSession
 import com.virexo.transport.VirexoApi
@@ -75,6 +76,10 @@ internal data class ChatUi(
     val savedRows: List<SavedMessage>? = null,
     val savedCursor: SavedCursor? = null,
     val searchState: ConversationSearchState? = null,
+    val groupState: GroupManagementState? = null,
+    val threadState: ThreadWindow? = null,
+    val pollState: PollWindow? = null,
+    val communityState: CommunityDirectoryState? = null,
 )
 /** One process, one transport and protected vault. Activity recreation must not race refreshes. */
 private object AppSessionClient {
@@ -126,7 +131,12 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
     fun setForeground(visible: Boolean) {
         foreground = visible
         if (visible) beginRealtime()
-        else stopRealtime()
+        else {
+            currentManagement()?.let { setManagement(it, it.clear()) }
+            currentGroup()?.let { setGroup(it, it.clear()) }
+            state = state.copy(threadState = state.threadState?.clear(), pollState = state.pollState?.clear())
+            stopRealtime()
+        }
     }
 
     private fun stopRealtime() {
@@ -230,7 +240,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
             is RealtimeEvent.RoomRejected -> if (state.room?.id == event.roomId) {
                 pendingPicker = null
                 pendingExport = null
-                state = state.copy(joinedRoomId = null, typingUsers = emptySet(), room = null, searchState = null, mediaDraft = null, imagePreview = null, reactionUncertain = emptySet(),
+                state = state.copy(joinedRoomId = null, typingUsers = emptySet(), room = null, groupState = null, threadState = null, pollState = null, searchState = null, mediaDraft = null, imagePreview = null, reactionUncertain = emptySet(),
                     messages = emptyList(), olderCursor = null, unreadCount = null, replyTarget = null,
                     composer = "", notice = "Could not rejoin this conversation. Refresh chats to check access.")
                 dirtyInbox = true
@@ -240,7 +250,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
                 if (state.room?.id == event.roomId) {
                     pendingPicker = null
                     pendingExport = null
-                    state = state.copy(room = null, searchState = null, mediaDraft = null, imagePreview = null, reactionUncertain = emptySet(), joinedRoomId = null, typingUsers = emptySet(),
+                    state = state.copy(room = null, groupState = null, threadState = null, pollState = null, searchState = null, mediaDraft = null, imagePreview = null, reactionUncertain = emptySet(), joinedRoomId = null, typingUsers = emptySet(),
                         messages = emptyList(), olderCursor = null, unreadCount = null, replyTarget = null,
                         composer = "", notice = "Access to this conversation was revoked.")
                     dirtyRoom = null
@@ -252,6 +262,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
             is RealtimeEvent.RoomChanged -> {
                 if (state.room?.id == event.roomId) {
                     dirtyRoom = event.roomId
+                    state.groupState?.let { state = state.copy(groupState = it.clear()) }
                     state.searchState?.let { search ->
                         state = state.copy(searchState = search.invalidate())
                     }
@@ -267,7 +278,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
 
     private fun scheduleLiveRefresh() {
         if (!foreground || state.identity == null || state.busy || refreshJob?.isActive == true ||
-            state.queueOpen || state.devicesOpen || state.savedOpen || state.directoryMode != null) return
+            state.queueOpen || state.devicesOpen || state.savedOpen || state.communityState != null || state.directoryMode != null) return
         val room = state.room
         val shouldRefresh = needsQueueDrain || (if (room != null) dirtyRoom == room.id else dirtyInbox)
         if (!shouldRefresh) return
@@ -275,7 +286,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
             delay(180)
             refreshJob = null
             if (!foreground || state.busy || state.identity == null || state.queueOpen || state.devicesOpen ||
-                state.savedOpen || state.directoryMode != null) return@launch
+                state.savedOpen || state.communityState != null || state.directoryMode != null) return@launch
             val current = state.room
             val drain = needsQueueDrain
             needsQueueDrain = false
@@ -515,7 +526,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
                     notice = "Group creation outcome is unknown. Return to chats and refresh before creating it again.")
                 return@work
             }
-            openCreatedRoom(api, Chat(created.id, created.name, created.announcementOnly))
+            openCreatedRoom(api, Chat(created.id, created.name, created.announcementOnly, isGroup = true))
         }
     }
 
@@ -523,8 +534,264 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
         state = state.copy(directoryMode = null, directoryResults = null, directoryQuery = "",
             selectedPeople = emptyList(), groupName = "", groupDescription = "",
             chats = listOf(room) + state.chats.filterNot { it.id == room.id },
-            room = room, searchState = null, mediaDraft = null, imagePreview = null, reactionUncertain = emptySet(), messages = emptyList(), composer = "", replyTarget = null, olderCursor = null, unreadCount = null)
+            room = room, groupState = null, threadState = null, pollState = null, searchState = null, mediaDraft = null, imagePreview = null, reactionUncertain = emptySet(), messages = emptyList(), composer = "", replyTarget = null, olderCursor = null, unreadCount = null)
         loadRoom(api, room)
+    }
+
+    private fun currentThread() = state.threadState?.takeIf {
+        state.room?.isCommunityChannel == true && it.scoped(state.identity?.id, state.room?.id)
+    }
+
+    private fun currentPolls() = state.pollState?.takeIf {
+        state.room?.isCommunityChannel == true && it.scoped(state.identity?.id, state.room?.id)
+    }
+
+    fun openThread(rootId: String) {
+        val room = state.room ?: return
+        val account = state.identity?.id ?: return
+        if (state.busy || !room.isCommunityChannel || state.mediaDraft != null || state.imagePreview != null ||
+            state.messages.none { it.id == rootId && !it.deleted }) return
+        stopTyping()
+        state = state.copy(threadState = ThreadWindow(account, room.id, rootId))
+        refreshThread()
+    }
+
+    fun closeThread() {
+        if (state.busy) return
+        state = state.copy(threadState = null)
+        refresh()
+    }
+
+    fun replyInThread() {
+        val current = currentThread() ?: return
+        if (state.busy || state.room?.canPost != true || current.root?.deleted != false) return
+        val message = state.messages.firstOrNull { it.id == current.rootId && !it.deleted } ?: run {
+            state = state.copy(notice = "The parent is no longer loaded in chat. Reopen it before replying.")
+            return
+        }
+        state = state.copy(threadState = null, replyTarget = message, notice = null)
+    }
+
+    fun refreshThread(visibleOnly: Boolean = false) {
+        val current = currentThread() ?: return
+        if (state.busy || visibleOnly && !foreground) return
+        work { client ->
+            val next = withContext(Dispatchers.IO) {
+                var window = current.replace(client.channelThread(current.accountId, current.roomId, current.rootId))
+                while (window.pages < current.pages.coerceAtLeast(1) && window.next != null) {
+                    val boundary = requireNotNull(window.next)
+                    window = window.append(client.channelThread(current.accountId, current.roomId, current.rootId, boundary), boundary)
+                }
+                window
+            }
+            if (foreground && currentThread() == current) state = state.copy(threadState = next)
+        }
+    }
+
+    fun moreThread() {
+        val current = currentThread() ?: return
+        val boundary = current.next ?: return
+        if (state.busy || current.pages >= MAX_CHANNEL_TOOL_PAGES) return
+        work { client ->
+            val next = withContext(Dispatchers.IO) { client.channelThread(current.accountId, current.roomId, current.rootId, boundary) }
+            if (foreground && currentThread() == current) state = state.copy(threadState = current.append(next, boundary))
+        }
+    }
+
+    fun openPolls() {
+        val room = state.room ?: return
+        val account = state.identity?.id ?: return
+        if (state.busy || !room.isCommunityChannel || state.mediaDraft != null || state.imagePreview != null) return
+        stopTyping()
+        state = state.copy(pollState = PollWindow(account, room.id))
+        refreshPolls()
+    }
+
+    fun closePolls() {
+        if (!state.busy) {
+            state = state.copy(pollState = null)
+            refresh()
+        }
+    }
+
+    private suspend fun readPollWindow(client: VirexoApi, current: PollWindow): PollWindow = withContext(Dispatchers.IO) {
+        var result = current.replace(client.channelPolls(current.accountId, current.roomId))
+        while (result.pages < current.pages.coerceAtLeast(1) && result.next != null) {
+            val boundary = requireNotNull(result.next)
+            result = result.append(client.channelPolls(current.accountId, current.roomId, boundary), boundary)
+        }
+        result
+    }
+
+    fun refreshPolls(visibleOnly: Boolean = false) {
+        val current = currentPolls() ?: return
+        if (state.busy || visibleOnly && (!foreground || current.creationUncertain)) return
+        work { client ->
+            val next = readPollWindow(client, current).copy(creationUncertain = false)
+            if (foreground && currentPolls() == current) state = state.copy(pollState = next)
+        }
+    }
+
+    fun morePolls() {
+        val current = currentPolls() ?: return
+        val boundary = current.next ?: return
+        if (state.busy || current.pages >= MAX_CHANNEL_TOOL_PAGES || current.creationUncertain) return
+        work { client ->
+            val next = withContext(Dispatchers.IO) { client.channelPolls(current.accountId, current.roomId, boundary) }
+            if (foreground && currentPolls() == current) state = state.copy(pollState = current.append(next, boundary))
+        }
+    }
+
+    fun createPoll(question: String, options: List<String>) {
+        val current = currentPolls() ?: return
+        if (state.busy || state.room?.canPost != true || current.creationUncertain || current.polls == null ||
+            !PollWindow.valid(question, options)) return
+        work { client ->
+            val pending = current.copy(creationUncertain = true)
+            state = state.copy(pollState = pending)
+            withContext(Dispatchers.IO) { client.createChannelPoll(current.accountId, current.roomId, question, options) }
+            val next = readPollWindow(client, pending).copy(creationUncertain = false)
+            if (foreground && currentPolls() == pending) state = state.copy(pollState = next)
+        }
+    }
+
+    fun votePoll(pollId: String, optionId: String) {
+        val current = currentPolls() ?: return
+        if (state.busy || current.creationUncertain || !current.canVote(pollId, optionId)) return
+        work { client ->
+            withContext(Dispatchers.IO) { client.voteChannelPoll(current.accountId, current.roomId, pollId, optionId) }
+            val next = readPollWindow(client, current)
+            if (foreground && currentPolls() == current) state = state.copy(pollState = next)
+        }
+    }
+
+    fun closePoll(pollId: String) {
+        val current = currentPolls() ?: return
+        if (state.busy || current.creationUncertain || !current.canClose(pollId, state.room?.canManagePins == true)) return
+        work { client ->
+            withContext(Dispatchers.IO) { client.closeChannelPoll(current.accountId, current.roomId, pollId) }
+            val next = readPollWindow(client, current)
+            if (foreground && currentPolls() == current) state = state.copy(pollState = next)
+        }
+    }
+
+    fun openGroupManagement() {
+        val account = state.identity?.id ?: return
+        val room = state.room ?: return
+        if (state.busy || !room.isGroup || state.mediaDraft != null || state.imagePreview != null) return
+        stopTyping()
+        state = state.copy(groupState = GroupManagementState(account, room.id))
+        refreshGroupManagement()
+    }
+
+    private fun currentGroup(): GroupManagementState? = state.groupState?.takeIf {
+        it.scoped(state.identity?.id, state.room?.id)
+    }
+
+    private fun setGroup(previous: GroupManagementState, next: GroupManagementState) {
+        if (currentGroup() == previous) state = state.copy(groupState = next)
+    }
+
+    fun closeGroupManagement() {
+        if (state.busy) return
+        state = state.copy(groupState = null)
+        refresh()
+    }
+
+    fun refreshGroupManagement() {
+        val current = currentGroup() ?: return
+        if (state.busy) return
+        work { client -> loadGroupManagement(client, current) }
+    }
+
+    private suspend fun loadGroupManagement(client: VirexoApi, current: GroupManagementState) {
+        val cleared = current.clear()
+        setGroup(current, cleared)
+        val snapshot = withContext(Dispatchers.IO) { client.groupDetails(current.accountId, current.roomId) }
+        setGroup(cleared, cleared.load(snapshot))
+    }
+
+    fun refreshVisibleGroupManagement() {
+        if (foreground && currentGroup()?.query.isNullOrBlank()) refreshGroupManagement()
+    }
+
+    fun editGroupMemberQuery(query: String) {
+        val current = currentGroup()?.takeIf { it.canAdd() } ?: return
+        if (state.busy) return
+        setGroup(current, current.copy(query = query.take(100), candidates = null))
+    }
+
+    fun findGroupMembers() {
+        val current = currentGroup()?.takeIf { it.canAdd() } ?: return
+        val query = current.query.trim().takeIf { it.isNotBlank() } ?: return
+        if (state.busy) return
+        work { client ->
+            val candidates = withContext(Dispatchers.IO) { client.searchUsers(current.accountId, query) }
+            setGroup(current, current.copy(candidates = candidates.filterNot { candidate ->
+                candidate.id == current.accountId || current.group?.members?.any { it.user.id == candidate.id } == true
+            }))
+        }
+    }
+
+    fun addGroupMember(userId: String) {
+        val current = currentGroup()?.takeIf { it.addCandidate(userId) } ?: return
+        if (state.busy) return
+        work { client ->
+            val cleared = current.clear()
+            setGroup(current, cleared)
+            val result = withContext(Dispatchers.IO) { client.addGroupMembers(current.accountId, current.roomId, listOf(userId)) }
+            setGroup(cleared, cleared.load(result))
+        }
+    }
+
+    fun changeGroupRole(userId: String, role: String) {
+        val current = currentGroup()?.takeIf { it.canAssign(userId, role) } ?: return
+        if (state.busy) return
+        work { client ->
+            val cleared = current.clear()
+            setGroup(current, cleared)
+            val result = withContext(Dispatchers.IO) { client.assignGroupRole(current.accountId, current.roomId, userId, role) }
+            setGroup(cleared, cleared.load(result))
+        }
+    }
+
+    fun transferGroup(userId: String) {
+        val current = currentGroup()?.takeIf { it.canTransfer(userId) } ?: return
+        if (state.busy) return
+        work { client ->
+            val cleared = current.clear()
+            setGroup(current, cleared)
+            val result = withContext(Dispatchers.IO) { client.transferGroupOwnership(current.accountId, current.roomId, userId) }
+            setGroup(cleared, cleared.load(result))
+        }
+    }
+
+    fun removeGroupMember(userId: String) {
+        val current = currentGroup()?.takeIf { it.canRemove(userId) } ?: return
+        if (state.busy) return
+        work { client ->
+            val cleared = current.clear()
+            setGroup(current, cleared)
+            withContext(Dispatchers.IO) { client.removeGroupMember(current.accountId, current.roomId, userId) }
+            loadGroupManagement(client, cleared)
+        }
+    }
+
+    fun leaveCurrentGroup() {
+        val current = currentGroup()?.takeIf { it.canLeave() } ?: return
+        if (state.busy) return
+        work { client ->
+            val cleared = current.clear()
+            setGroup(current, cleared)
+            withContext(Dispatchers.IO) { client.leaveGroup(current.accountId, current.roomId) }
+            if (currentGroup() == cleared) {
+                connection?.leave(current.roomId)
+                state = state.copy(room = null, groupState = null, threadState = null, pollState = null, searchState = null, messages = emptyList(),
+                    composer = "", replyTarget = null, olderCursor = null, unreadCount = null, joinedRoomId = null,
+                    typingUsers = emptySet(), reactionUncertain = emptySet(), imagePreview = null, mediaDraft = null)
+                loadInbox(client)
+            }
+        }
     }
 
     fun openConversationSearch() {
@@ -583,6 +850,235 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
             if (state.searchState == current && current.scoped(state.identity?.id, state.room?.id)) {
                 state = state.copy(searchState = current.append(page, boundary))
             }
+        }
+    }
+
+    fun openCommunities() {
+        val account = state.identity?.id ?: return
+        if (state.busy || state.room != null || state.savedOpen || state.queueOpen || state.devicesOpen || state.directoryMode != null) return
+        state = state.copy(communityState = CommunityDirectoryState(account))
+        refreshCommunities()
+    }
+
+    fun closeCommunities() {
+        if (state.busy) return
+        if (state.communityState?.management != null) {
+            state = state.copy(communityState = state.communityState?.copy(management = null))
+            refreshCommunities()
+        } else if (state.communityState?.selected != null) {
+            state = state.copy(communityState = state.communityState?.copy(selected = null, channels = null))
+            refreshCommunities()
+        } else {
+            state = state.copy(communityState = null, notice = null)
+            refresh()
+        }
+    }
+
+    fun refreshCommunities() {
+        val current = state.communityState ?: return
+        if (current.accountId != state.identity?.id) return
+        work { client ->
+            val selected = current.selected
+            if (selected == null) {
+                val page = withContext(Dispatchers.IO) { client.communities(current.accountId) }
+                if (state.communityState == current && state.identity?.id == current.accountId) {
+                    state = state.copy(communityState = current.replace(page))
+                }
+            } else if (current.management != null) loadCommunityManagement(client, current.management)
+            else loadCommunityDetails(client, current.accountId, selected.id)
+        }
+    }
+
+    fun moreCommunities() {
+        val current = state.communityState ?: return
+        val cursor = current.next ?: return
+        if (current.selected != null || current.accountId != state.identity?.id) return
+        work { client ->
+            val page = withContext(Dispatchers.IO) { client.communities(current.accountId, cursor) }
+            if (state.communityState == current && state.identity?.id == current.accountId) {
+                state = state.copy(communityState = current.append(page, cursor))
+            }
+        }
+    }
+
+    fun selectCommunity(id: String) {
+        val current = state.communityState ?: return
+        if (current.accountId != state.identity?.id || current.communities?.none { it.id == id } != false) return
+        work { client -> loadCommunityDetails(client, current.accountId, id) }
+    }
+
+    private suspend fun loadCommunityDetails(client: VirexoApi, account: String, id: String) {
+        val (details, channels) = withContext(Dispatchers.IO) {
+            val details = client.communityDetails(account, id)
+            details to if (details.viewerRole in setOf("owner", "member")) client.communityChannels(account, id) else emptyList()
+        }
+        val current = state.communityState ?: return
+        if (current.accountId == account && state.identity?.id == account) {
+            state = state.copy(communityState = current.copy(selected = details, channels = channels, creationUncertain = false, management = null))
+        }
+    }
+
+    fun createCommunity(name: String, description: String, isPublic: Boolean) {
+        val current = state.communityState ?: return
+        if (state.busy || current.accountId != state.identity?.id || current.creationUncertain ||
+            current.selected != null || !CommunityDirectoryState.validName(name, description)) return
+        work { client ->
+            state = state.copy(communityState = current.copy(creationUncertain = true))
+            val created = withContext(Dispatchers.IO) {
+                client.createCommunity(current.accountId, name.trim(), description.trim(), if (isPublic) "public" else "private")
+            }
+            if (state.communityState?.accountId == current.accountId && state.identity?.id == current.accountId) {
+                loadCommunityDetails(client, current.accountId, created.id)
+            }
+        }
+    }
+
+    fun joinPublicCommunity() {
+        val current = state.communityState ?: return
+        val selected = current.selected ?: return
+        if (state.busy || current.accountId != state.identity?.id || !current.canJoin(selected)) return
+        work { client ->
+            withContext(Dispatchers.IO) { client.joinPublicCommunity(current.accountId, selected.id) }
+            loadCommunityDetails(client, current.accountId, selected.id)
+        }
+    }
+
+    fun acceptCommunityInvite(rawCode: String) {
+        val current = state.communityState ?: return
+        val code = rawCode.trim()
+        if (state.busy || current.accountId != state.identity?.id || !CommunityDirectoryState.validInvite(code)) return
+        work { client ->
+            val accepted = withContext(Dispatchers.IO) { client.acceptCommunityInvite(current.accountId, code) }
+            loadCommunityDetails(client, current.accountId, accepted.id)
+        }
+    }
+
+    fun createCommunityChannel(name: String, description: String, announcement: Boolean) {
+        val current = state.communityState ?: return
+        val selected = current.selected ?: return
+        if (state.busy || current.accountId != state.identity?.id || !current.canCreateChannel() ||
+            !CommunityDirectoryState.validName(name, description)) return
+        work { client ->
+            state = state.copy(communityState = current.copy(creationUncertain = true))
+            withContext(Dispatchers.IO) {
+                client.createCommunityChannel(current.accountId, selected.id, name.trim(), description.trim(), announcement)
+            }
+            loadCommunityDetails(client, current.accountId, selected.id)
+        }
+    }
+
+    fun openCommunityChannel(channelId: String) {
+        val current = state.communityState ?: return
+        val selected = current.selected ?: return
+        val channel = current.channels?.firstOrNull { it.id == channelId } ?: return
+        if (state.busy || current.accountId != state.identity?.id || selected.viewerRole !in setOf("owner", "member")) return
+        work { client ->
+            val room = withContext(Dispatchers.IO) {
+                if (!channel.joined) client.joinCommunityChannel(current.accountId, selected.id, channel.id)
+                client.conversationDetails(current.accountId, channel.id)
+            }
+            if (state.communityState == current && state.identity?.id == current.accountId) {
+                state = state.copy(communityState = null)
+                openCreatedRoom(client, room)
+            }
+        }
+    }
+
+    fun openCommunityManagement(page: CommunityManagementPage) {
+        val current = state.communityState ?: return
+        val selected = current.selected ?: return
+        val management = CommunityManagementState(current.accountId, selected.id, page)
+        if (state.busy || !management.authorized(state.identity?.id, selected)) return
+        state = state.copy(communityState = current.copy(management = management))
+        refreshCommunities()
+    }
+
+    private fun currentManagement(): CommunityManagementState? {
+        val directory = state.communityState ?: return null
+        return directory.management?.takeIf { it.authorized(state.identity?.id, directory.selected) }
+    }
+
+    private fun setManagement(previous: CommunityManagementState, next: CommunityManagementState) {
+        val directory = state.communityState ?: return
+        if (currentManagement() == previous) state = state.copy(communityState = directory.copy(management = next))
+    }
+
+    private suspend fun loadCommunityManagement(client: VirexoApi, previous: CommunityManagementState) {
+        val cleared = previous.clear()
+        setManagement(previous, cleared)
+        val next = withContext(Dispatchers.IO) {
+            val details = client.communityDetails(previous.accountId, previous.communityId)
+            if (!previous.authorized(previous.accountId, details)) throw ApiFailure(403, "COMMUNITY_ACCESS_REVOKED")
+            when (previous.page) {
+                CommunityManagementPage.INVITES -> cleared.copy(invites = client.communityInvites(previous.accountId, previous.communityId))
+                else -> cleared.replace(client.communityMembers(previous.accountId, previous.communityId,
+                    banned = previous.page == CommunityManagementPage.BANNED))
+            }
+        }
+        setManagement(cleared, next)
+    }
+
+    fun refreshVisibleCommunityManagement() {
+        if (foreground && !state.busy && currentManagement()?.issued == null && currentManagement() != null) refreshCommunities()
+    }
+
+    fun moreCommunityMembers() {
+        val current = currentManagement() ?: return
+        val cursor = current.next ?: return
+        if (state.busy) return
+        work { client ->
+            val page = withContext(Dispatchers.IO) { client.communityMembers(current.accountId, current.communityId,
+                banned = current.page == CommunityManagementPage.BANNED, cursor = cursor) }
+            setManagement(current, current.append(page, cursor))
+        }
+    }
+
+    fun moderateCommunityMember(userId: String) {
+        val current = currentManagement() ?: return
+        val target = current.target(userId) ?: return
+        if (state.busy) return
+        work { client ->
+            val cleared = current.clear()
+            setManagement(current, cleared)
+            withContext(Dispatchers.IO) {
+                if (target.role == "banned") client.unbanCommunityMember(current.accountId, current.communityId, userId)
+                else client.banCommunityMember(current.accountId, current.communityId, userId)
+            }
+            loadCommunityManagement(client, cleared)
+        }
+    }
+
+    fun issueCommunityInvite(username: String) {
+        val current = currentManagement() ?: return
+        val recipient = username.trim()
+        if (state.busy || current.page != CommunityManagementPage.INVITES || current.invites == null ||
+            current.issued != null || !recipient.matches(Regex("[a-zA-Z0-9_]{3,30}"))) return
+        work { client ->
+            val cleared = current.clear()
+            setManagement(current, cleared)
+            val (invite, summaries) = withContext(Dispatchers.IO) {
+                val invite = client.issueCommunityInvite(current.accountId, current.communityId, recipient)
+                invite to client.communityInvites(current.accountId, current.communityId)
+            }
+            if (summaries.none { it.id == invite.summary.id }) throw ApiFailure(0, "INVALID_RESPONSE")
+            setManagement(cleared, cleared.copy(invites = summaries, issued = invite.takeIf { foreground }))
+        }
+    }
+
+    fun dismissIssuedInvite() {
+        val current = currentManagement() ?: return
+        setManagement(current, current.copy(issued = null))
+    }
+
+    fun revokeCommunityInvite(inviteId: String) {
+        val current = currentManagement() ?: return
+        if (state.busy || current.page != CommunityManagementPage.INVITES ||
+            current.invites?.none { it.id == inviteId } != false || current.issued != null) return
+        work { client ->
+            val cleared = current.clear()
+            setManagement(current, cleared)
+            withContext(Dispatchers.IO) { client.revokeCommunityInvite(current.accountId, current.communityId, inviteId) }
+            loadCommunityManagement(client, cleared)
         }
     }
 
@@ -707,7 +1203,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
     }
 
     fun open(room: Chat) = work { api ->
-        state = state.copy(room = room, searchState = null, mediaDraft = null, imagePreview = null, reactionUncertain = emptySet(), messages = emptyList(), composer = "", replyTarget = null, olderCursor = null, unreadCount = null)
+        state = state.copy(room = room, groupState = null, threadState = null, pollState = null, searchState = null, mediaDraft = null, imagePreview = null, reactionUncertain = emptySet(), messages = emptyList(), composer = "", replyTarget = null, olderCursor = null, unreadCount = null)
         loadRoom(api, room)
     }
 
@@ -724,7 +1220,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
         dirtyRoom = null
         lastDeliveredRoom = null
         lastDeliveredId = null
-        state = state.copy(joinedRoomId = null, typingUsers = emptySet(), room = null, searchState = null, mediaDraft = null, imagePreview = null, reactionUncertain = emptySet(), messages = emptyList(), composer = "", replyTarget = null, olderCursor = null, unreadCount = null, notice = null)
+        state = state.copy(joinedRoomId = null, typingUsers = emptySet(), room = null, groupState = null, threadState = null, pollState = null, searchState = null, mediaDraft = null, imagePreview = null, reactionUncertain = emptySet(), messages = emptyList(), composer = "", replyTarget = null, olderCursor = null, unreadCount = null, notice = null)
         refresh()
     }
 
@@ -954,7 +1450,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (check: Exception) {
-                    state = state.copy(room = null, searchState = null, mediaDraft = null, imagePreview = null, reactionUncertain = emptySet(), messages = emptyList(),
+                    state = state.copy(room = null, groupState = null, threadState = null, pollState = null, searchState = null, mediaDraft = null, imagePreview = null, reactionUncertain = emptySet(), messages = emptyList(),
                         olderCursor = null, unreadCount = null, replyTarget = null, composer = "")
                     throw check
                 }
@@ -1122,7 +1618,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
                     loadRoom(api, room)
                 } catch (check: Exception) {
                     // Do not retain private room content when an access denial cannot be revalidated.
-                    state = state.copy(room = null, searchState = null, mediaDraft = null, imagePreview = null, reactionUncertain = emptySet(), messages = emptyList(), olderCursor = null,
+                    state = state.copy(room = null, groupState = null, threadState = null, pollState = null, searchState = null, mediaDraft = null, imagePreview = null, reactionUncertain = emptySet(), messages = emptyList(), olderCursor = null,
                         unreadCount = null, replyTarget = null, composer = "")
                     throw check
                 }
@@ -1198,8 +1694,8 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
                         else -> ChatUi(notice = "Sign-in did not succeed. Check your credentials.")
                     }
                     403, 404 -> state.copy(
-                        savedRows = null, savedCursor = null,
-                        room = null, searchState = null, mediaDraft = null, imagePreview = null, reactionUncertain = emptySet(), messages = emptyList(), composer = "", replyTarget = null, olderCursor = null, unreadCount = null,
+                        communityState = null, savedRows = null, savedCursor = null,
+                        room = null, groupState = null, threadState = null, pollState = null, searchState = null, mediaDraft = null, imagePreview = null, reactionUncertain = emptySet(), messages = emptyList(), composer = "", replyTarget = null, olderCursor = null, unreadCount = null,
                         notice = "This action or conversation is not available. Refresh the inbox.",
                     )
                     429 -> state.copy(notice = "Too many attempts. Wait before trying again.")
@@ -1208,10 +1704,13 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
                     else -> state.copy(notice = "The server rejected the request. Try again.")
                     }
                 }
-                state = copy
+                state = copy.copy(groupState = copy.groupState?.clear(), threadState = copy.threadState?.clear(),
+                    pollState = copy.pollState?.clear(), communityState = copy.communityState?.let { it.copy(management = it.management?.clear()) })
             } catch (_: Exception) {
                 state = state.copy(notice = "Could not contact the server. Check your connection and retry.",
-                    searchState = state.searchState?.invalidate(),
+                    searchState = state.searchState?.invalidate(), groupState = state.groupState?.clear(),
+                    threadState = state.threadState?.clear(), pollState = state.pollState?.clear(),
+                    communityState = state.communityState?.let { it.copy(channels = null, management = it.management?.clear()) },
                     savedRows = if (state.savedOpen) null else state.savedRows,
                     savedCursor = if (state.savedOpen) null else state.savedCursor)
             } finally {
