@@ -6,6 +6,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -28,12 +29,24 @@ import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 
 class MainActivity : ComponentActivity() {
+    private val chatModel: ChatViewModel by viewModels()
+
+    override fun onStart() {
+        super.onStart()
+        chatModel.setForeground(true)
+    }
+
+    override fun onStop() {
+        chatModel.setForeground(false)
+        super.onStop()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
             val color = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()
-            MaterialTheme(colorScheme = color) { VirexoScreen() }
+            MaterialTheme(colorScheme = color) { VirexoScreen(chatModel) }
         }
     }
 }
@@ -77,6 +90,14 @@ private fun VirexoScreen(model: ChatViewModel = viewModel()) {
     ) { padding ->
         Column(Modifier.padding(padding).imePadding().padding(horizontal = 16.dp).fillMaxSize()) {
             if (ui.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (ui.identity != null) Text(
+                when (ui.realtimeStatus) {
+                    RealtimeStatus.OFFLINE -> "Offline"
+                    RealtimeStatus.CONNECTING -> "Connecting"
+                    RealtimeStatus.RECONNECTING -> "Reconnecting"
+                    RealtimeStatus.CONNECTED -> if (ui.room != null && ui.joinedRoomId != ui.room.id) "Connecting chat" else "Connected"
+                }, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(top = 4.dp),
+            )
             ui.notice?.let { Text(it, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(vertical = 10.dp)) }
             when {
                 ui.restoreLocked -> LockedSignInScreen(ui.busy, model::restoreSavedSession, model::forgetSavedSession)
@@ -264,6 +285,10 @@ private fun ConversationPane(ui: ChatUi, model: ChatViewModel) {
             }
         }
         if (!ui.busy && ui.messages.isEmpty()) Text("No messages loaded.")
+        if (ui.typingUsers.isNotEmpty()) Text(
+            if (ui.typingUsers.size == 1) "Someone is typing…" else "${ui.typingUsers.size} people are typing…",
+            style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = 4.dp),
+        )
         if (ui.queuedCount > 0) {
             TextButton(onClick = model::openQueue, enabled = !ui.busy) {
                 Text("${ui.queuedCount} pending or needs review")

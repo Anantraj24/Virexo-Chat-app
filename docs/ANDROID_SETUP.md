@@ -33,3 +33,5 @@ A staged history and message controls candidate has verified local transport and
 Native conversation history/mark-read/edit/delete source integrated after [isolated Android build, lint, app unit tests and instrumentation compilation](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52666619899) passed. Repeat integrated CI and actual device execution remain pending; no APK uploaded or published.
 
 Native people directory and real direct/group creation controls integrated after [isolated Android build and tests](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52670205155) passed. Repeat CI and actual Android interaction remain pending.
+
+Native foreground Socket.IO connection and reconnect source integrated after [isolated Android build and tests](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52672752983) passed. Real local JVM socket tests cover three clients; physical Android lifecycle and network behavior still need device verification.

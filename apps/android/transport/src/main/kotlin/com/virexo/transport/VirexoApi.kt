@@ -84,6 +84,7 @@ class VirexoApi(
         if (origin.port == -1) if (origin.scheme == "https") 443 else 80 else origin.port,
         null, null, null).toASCIIString()
     @Volatile private var session: Session? = null
+    private var activeRealtime: RealtimeConnection? = null
     private var pendingEmailCode: EmailCodeRequest? = null
     private val mediaLimit = 10 * 1024 * 1024
     private val supportedMimeTypes = mapOf(
@@ -200,6 +201,23 @@ class VirexoApi(
         }
     }
 
+    /** Create a new socket only for the exact currently authorized account, after API validation. */
+    @Synchronized
+    fun connectRealtime(accountId: String, observer: (RealtimeEvent) -> Unit): RealtimeConnection {
+        val previous = session ?: throw ApiFailure(401, "SIGN_IN_REQUIRED")
+        if (previous.accountId != accountId) throw ApiFailure(401, "SESSION_CHANGED")
+        val verified = resumeSession() ?: throw ApiFailure(401, "SIGN_IN_REQUIRED")
+        val current = session ?: throw ApiFailure(401, "SIGN_IN_REQUIRED")
+        if (verified.id != accountId || current.generation != previous.generation) throw ApiFailure(401, "SESSION_CHANGED")
+        activeRealtime?.close()
+        return RealtimeConnection(URI(originKey), current.accessToken,
+            isCurrent = { session?.generation == current.generation && session?.accountId == accountId },
+            observer = observer).also {
+                activeRealtime = it
+                it.start()
+            }
+    }
+
     /** Explicit local forgetting for locked/offline startup. It does not revoke a remote session. */
     @Synchronized
     fun forgetSession() {
@@ -239,6 +257,8 @@ class VirexoApi(
     }
 
     private fun installNewSession(candidate: Session) {
+        activeRealtime?.close()
+        activeRealtime = null
         if (vault != null) {
             // A successful new sign-in must supersede any previously stored account.
             clearLocalSession()
@@ -250,6 +270,8 @@ class VirexoApi(
     private fun clearLocalSession() {
         session = null
         pendingEmailCode = null
+        activeRealtime?.close()
+        activeRealtime = null
         try { vault?.clear() } catch (_: Exception) {
             throw ApiFailure(0, "SESSION_STORAGE_FAILED")
         }
@@ -261,6 +283,8 @@ class VirexoApi(
         try { requireNotNull(vault).clear() } catch (_: Exception) {
             session = null
             pendingEmailCode = null
+            activeRealtime?.close()
+            activeRealtime = null
             throw ApiFailure(0, "SESSION_STORAGE_FAILED")
         }
         val result = try {
@@ -1074,8 +1098,7 @@ class VirexoApi(
             request("POST", "/auth/refresh", auth = previous, sendCookie = true)
         } catch (issue: ApiFailure) {
             if (issue.status == 401 || issue.status == 403) {
-                session = null
-                pendingEmailCode = null
+                clearLocalSession()
             }
             throw issue
         }

@@ -105,3 +105,5 @@
 - Native: build-verified conversation history pagination, real message metadata, read and edit/delete controls with account and membership revalidation.
 
 - Native: build-verified user search, direct conversation creation/reuse and confirmed group creation with selected members.
+
+- Native: build-verified foreground Socket.IO, typing, delivery receipts, reconnect, missed-history revalidation and removal of revoked room/session state.

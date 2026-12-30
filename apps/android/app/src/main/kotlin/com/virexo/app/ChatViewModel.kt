@@ -15,12 +15,19 @@ import com.virexo.transport.HistoryCursor
 import com.virexo.transport.EmailCodeRequest
 import com.virexo.transport.LoginSession
 import com.virexo.transport.VirexoApi
+import com.virexo.transport.RealtimeConnection
+import com.virexo.transport.RealtimeEvent
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.concurrent.atomic.AtomicReference
 import com.virexo.transport.PendingText
 import com.virexo.transport.TextOutbox
+
+internal enum class RealtimeStatus { OFFLINE, CONNECTING, CONNECTED, RECONNECTING }
 
 internal data class ChatUi(
     val identity: Identity? = null,
@@ -50,6 +57,9 @@ internal data class ChatUi(
     val groupName: String = "",
     val groupDescription: String = "",
     val groupCreateUncertain: Boolean = false,
+    val realtimeStatus: RealtimeStatus = RealtimeStatus.OFFLINE,
+    val joinedRoomId: String? = null,
+    val typingUsers: Set<String> = emptySet(),
 )
 /** One process, one transport and protected vault. Activity recreation must not race refreshes. */
 private object AppSessionClient {
@@ -71,6 +81,21 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
     private val store = AppSessionClient.outbox(application)
     private var emailAttempt: EmailCodeRequest? = null
     private val api = AppSessionClient.get(application)
+    private var foreground = false
+    private var connection: RealtimeConnection? = null
+    private var socketEpoch = 0L
+    private var connectingJob: Job? = null
+    private var reconnectJob: Job? = null
+    private var refreshJob: Job? = null
+    private var typingJob: Job? = null
+    private var typingRoom: String? = null
+    private var lastTypingAt = 0L
+    private var reconnectDelay = 1_000L
+    private var dirtyRoom: String? = null
+    private var dirtyInbox = false
+    private var needsQueueDrain = false
+    private var lastDeliveredRoom: String? = null
+    private var lastDeliveredId: String? = null
     var state by mutableStateOf(ChatUi(
         notice = if (api == null) "This build has no API origin." else null,
         restoreLocked = api != null,
@@ -79,6 +104,202 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
 
     init {
         if (api != null) restoreSavedSession()
+    }
+
+    fun setForeground(visible: Boolean) {
+        foreground = visible
+        if (visible) beginRealtime()
+        else stopRealtime()
+    }
+
+    private fun stopRealtime() {
+        stopTyping()
+        socketEpoch++
+        connectingJob?.cancel()
+        connectingJob = null
+        reconnectJob?.cancel()
+        reconnectJob = null
+        refreshJob?.cancel()
+        refreshJob = null
+        connection?.close()
+        connection = null
+        dirtyRoom = null
+        dirtyInbox = false
+        needsQueueDrain = false
+        lastDeliveredRoom = null
+        lastDeliveredId = null
+        state = state.copy(realtimeStatus = RealtimeStatus.OFFLINE, joinedRoomId = null, typingUsers = emptySet())
+    }
+
+    private fun beginRealtime() {
+        val signedIn = state.identity ?: return
+        val client = api ?: return
+        if (!foreground || connection != null || connectingJob?.isActive == true || reconnectJob?.isActive == true) return
+        val epoch = ++socketEpoch
+        state = state.copy(realtimeStatus = RealtimeStatus.CONNECTING, joinedRoomId = null, typingUsers = emptySet())
+        connectingJob = viewModelScope.launch {
+            val created = AtomicReference<RealtimeConnection?>(null)
+            try {
+                val opened = withContext(Dispatchers.IO) {
+                    client.connectRealtime(signedIn.id) { event ->
+                        viewModelScope.launch {
+                            if (foreground && socketEpoch == epoch && state.identity?.id == signedIn.id) {
+                                handleRealtime(event)
+                            }
+                        }
+                    }.also { created.set(it) }
+                }
+                if (!foreground || socketEpoch != epoch || state.identity?.id != signedIn.id) {
+                    opened.close()
+                    return@launch
+                }
+                connection = opened
+                if (opened.isConnected()) handleRealtime(RealtimeEvent.Connected)
+            } catch (cancelled: CancellationException) {
+                created.get()?.close()
+                throw cancelled
+            } catch (failure: ApiFailure) {
+                if (socketEpoch != epoch || state.identity?.id != signedIn.id) return@launch
+                if (failure.code == "SESSION_STORAGE_FAILED" || failure.status in setOf(401, 403)) {
+                    stopRealtime()
+                    state = if (failure.code == "SESSION_STORAGE_FAILED")
+                        ChatUi(restoreLocked = true, notice = "Protected sign-in storage is unavailable. Try again or forget the saved sign-in.")
+                    else ChatUi(notice = "Your session ended. Sign in again.")
+                } else scheduleReconnect()
+            } catch (_: Exception) {
+                if (socketEpoch == epoch && state.identity?.id == signedIn.id) scheduleReconnect()
+            } finally {
+                if (socketEpoch == epoch) connectingJob = null
+            }
+        }
+    }
+
+    private fun scheduleReconnect() {
+        if (!foreground || state.identity == null) return
+        stopTyping()
+        socketEpoch++
+        connectingJob = null
+        connection?.close()
+        connection = null
+        lastDeliveredRoom = null
+        lastDeliveredId = null
+        state = state.copy(realtimeStatus = RealtimeStatus.RECONNECTING, joinedRoomId = null, typingUsers = emptySet())
+        reconnectJob?.cancel()
+        val wait = reconnectDelay
+        reconnectDelay = (reconnectDelay * 2).coerceAtMost(30_000L)
+        reconnectJob = viewModelScope.launch {
+            delay(wait)
+            reconnectJob = null
+            beginRealtime()
+        }
+    }
+
+    private fun handleRealtime(event: RealtimeEvent) {
+        when (event) {
+            RealtimeEvent.Connected -> {
+                reconnectDelay = 1_000L
+                state = state.copy(realtimeStatus = RealtimeStatus.CONNECTED)
+                dirtyInbox = true
+                needsQueueDrain = true
+                state.room?.id?.let { connection?.join(it) }
+                scheduleLiveRefresh()
+            }
+            RealtimeEvent.Disconnected, RealtimeEvent.ConnectionFailed -> scheduleReconnect()
+            is RealtimeEvent.RoomJoined -> if (state.room?.id == event.roomId) {
+                state = state.copy(joinedRoomId = event.roomId, typingUsers = emptySet())
+                dirtyRoom = event.roomId
+                scheduleLiveRefresh()
+            }
+            is RealtimeEvent.RoomRejected -> if (state.room?.id == event.roomId) {
+                state = state.copy(joinedRoomId = null, typingUsers = emptySet(), room = null,
+                    messages = emptyList(), olderCursor = null, unreadCount = null, replyTarget = null,
+                    composer = "", notice = "Could not rejoin this conversation. Refresh chats to check access.")
+                dirtyInbox = true
+                scheduleLiveRefresh()
+            }
+            is RealtimeEvent.AccessRevoked -> {
+                if (state.room?.id == event.roomId) {
+                    state = state.copy(room = null, joinedRoomId = null, typingUsers = emptySet(),
+                        messages = emptyList(), olderCursor = null, unreadCount = null, replyTarget = null,
+                        composer = "", notice = "Access to this conversation was revoked.")
+                    dirtyRoom = null
+                    stopTyping()
+                }
+                dirtyInbox = true
+                scheduleLiveRefresh()
+            }
+            is RealtimeEvent.RoomChanged -> {
+                if (state.room?.id == event.roomId) dirtyRoom = event.roomId
+                else dirtyInbox = true
+                scheduleLiveRefresh()
+            }
+            is RealtimeEvent.Typing -> if (state.joinedRoomId == event.roomId && state.identity?.id != event.userId) {
+                state = state.copy(typingUsers = if (event.active) state.typingUsers + event.userId
+                    else state.typingUsers - event.userId)
+            }
+        }
+    }
+
+    private fun scheduleLiveRefresh() {
+        if (!foreground || state.identity == null || state.busy || refreshJob?.isActive == true ||
+            state.queueOpen || state.devicesOpen || state.directoryMode != null) return
+        val room = state.room
+        val shouldRefresh = needsQueueDrain || (if (room != null) dirtyRoom == room.id else dirtyInbox)
+        if (!shouldRefresh) return
+        refreshJob = viewModelScope.launch {
+            delay(180)
+            refreshJob = null
+            if (!foreground || state.busy || state.identity == null || state.queueOpen || state.devicesOpen ||
+                state.directoryMode != null) return@launch
+            val current = state.room
+            val drain = needsQueueDrain
+            needsQueueDrain = false
+            if (current != null && (dirtyRoom == current.id || drain)) {
+                dirtyRoom = null
+                work { client ->
+                    if (drain) syncQueue(client)
+                    if (state.room?.id == current.id) loadRoom(client, current, scrollToLatest = false)
+                }
+            } else if (current == null && (dirtyInbox || drain)) {
+                dirtyInbox = false
+                work { client ->
+                    if (drain) syncQueue(client)
+                    loadInbox(client)
+                }
+            }
+        }
+    }
+
+    private fun emitTyping(text: String) {
+        val room = state.room ?: return
+        if (!foreground || !room.canPost || state.joinedRoomId != room.id) return
+        if (text.isBlank()) { stopTyping(); return }
+        val now = SystemClock.elapsedRealtime()
+        if (typingRoom != room.id || now - lastTypingAt >= 1_800L) {
+            connection?.typing(room.id, true)
+            typingRoom = room.id
+            lastTypingAt = now
+        }
+        typingJob?.cancel()
+        typingJob = viewModelScope.launch {
+            delay(1_500)
+            typingJob = null
+            stopTyping()
+        }
+    }
+
+    private fun stopTyping() {
+        typingJob?.cancel()
+        typingJob = null
+        typingRoom?.let { connection?.typing(it, false) }
+        typingRoom = null
+        lastTypingAt = 0L
+    }
+
+    override fun onCleared() {
+        foreground = false
+        stopRealtime()
+        super.onCleared()
     }
 
     fun restoreSavedSession() {
@@ -168,6 +389,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
 
     private suspend fun signedIn(api: VirexoApi, identity: Identity) {
         state = ChatUi(identity = identity, busy = true)
+        beginRealtime()
         syncQueue(api)
         loadInbox(api)
     }
@@ -336,12 +558,20 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
 
     fun backToInbox() {
         if (state.busy) return
-        state = state.copy(room = null, messages = emptyList(), composer = "", replyTarget = null, olderCursor = null, unreadCount = null, notice = null)
+        stopTyping()
+        state.room?.id?.let { connection?.leave(it) }
+        dirtyRoom = null
+        lastDeliveredRoom = null
+        lastDeliveredId = null
+        state = state.copy(joinedRoomId = null, typingUsers = emptySet(), room = null, messages = emptyList(), composer = "", replyTarget = null, olderCursor = null, unreadCount = null, notice = null)
         refresh()
     }
 
     fun editComposer(text: String) {
-        if (!state.busy) state = state.copy(composer = text.take(2000))
+        if (!state.busy) {
+            state = state.copy(composer = text.take(2000))
+            emitTyping(state.composer)
+        }
     }
 
     fun chooseReply(messageId: String) {
@@ -403,6 +633,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
             withContext(Dispatchers.IO) {
                 store.enqueue(PendingText.create(account.id, room.id, text, System.currentTimeMillis(), replyToId = target?.id))
             }
+            stopTyping()
             state = state.copy(composer = "", replyTarget = null)
             syncQueue(api)
             loadRoom(api, room)
@@ -441,8 +672,9 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
     }
 
     private suspend fun loadInbox(api: VirexoApi) {
+        val accountId = state.identity?.id ?: return
         val chats = withContext(Dispatchers.IO) { api.conversations() }
-        state = state.copy(chats = chats, groupCreateUncertain = false)
+        if (state.identity?.id == accountId) state = state.copy(chats = chats, groupCreateUncertain = false)
     }
 
     fun loadOlder() {
@@ -514,19 +746,31 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
         }
     }
 
-    private suspend fun loadRoom(api: VirexoApi, room: Chat) {
+    private suspend fun loadRoom(api: VirexoApi, room: Chat, scrollToLatest: Boolean = true) {
         val accountId = state.identity?.id ?: return
         val (details, page) = withContext(Dispatchers.IO) {
             api.conversationDetails(accountId, room.id) to api.messagePage(room.id, expectedAccountId = accountId)
         }
+        if (state.identity?.id != accountId || state.room?.id != room.id) return
         val target = state.replyTarget
         val updatedTarget = target?.let { selected -> page.messages.firstOrNull { it.id == selected.id } }
         // Drop earlier cached pages (including old reply previews) on fresh authorization.
         state = state.copy(room = details, messages = page.messages, replyTarget = updatedTarget,
-            olderCursor = page.next, unreadCount = page.unreadCount, latestRevision = state.latestRevision + 1,
+            olderCursor = page.next, unreadCount = page.unreadCount,
+            latestRevision = state.latestRevision + if (scrollToLatest) 1 else 0,
             notice = if (target != null && updatedTarget == null)
                 "Reply target is no longer loaded. Your text is retained; select the target again."
             else state.notice)
+        if (foreground) {
+            if (state.joinedRoomId != room.id) connection?.join(room.id)
+            else page.messages.lastOrNull { it.senderId != accountId && !it.deleted }?.let {
+                if (lastDeliveredRoom != room.id || lastDeliveredId != it.id) {
+                    connection?.delivered(room.id, it.id)
+                    lastDeliveredRoom = room.id
+                    lastDeliveredId = it.id
+                }
+            }
+        }
     }
 
     private fun work(action: suspend (VirexoApi) -> Unit) {
@@ -573,6 +817,11 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
                 state = state.copy(notice = "Could not contact the server. Check your connection and retry.")
             } finally {
                 state = state.copy(busy = false)
+                if (state.identity == null) stopRealtime()
+                else if (foreground) {
+                    beginRealtime()
+                    scheduleLiveRefresh()
+                }
             }
         }
     }
