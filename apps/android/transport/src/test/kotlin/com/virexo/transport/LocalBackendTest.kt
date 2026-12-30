@@ -61,6 +61,10 @@ class LocalBackendTest {
 
         val peerTransport = VirexoApi(local, allowLocalHttp = true)
         val peerAccount = peerTransport.login(requireNotNull(System.getenv("VIREXO_ANDROID_TEST_PEER_USER")), password)
+        val existingDirect = api.openDirect(identity.id, peerAccount.id)
+        assertTrue(existingDirect.existing)
+        assertEquals(roomId, existingDirect.chat.id)
+        assertEquals(roomId, peerTransport.openDirect(peerAccount.id, identity.id).chat.id)
         assertEquals("SESSION_CHANGED", assertFailsWith<ApiFailure> {
             peerTransport.editText(identity.id, reply, "wrong account")
         }.code)
@@ -102,6 +106,12 @@ class LocalBackendTest {
 
         val outsider = VirexoApi(local, allowLocalHttp = true)
         val outsiderIdentity = outsider.login(requireNotNull(System.getenv("VIREXO_ANDROID_TEST_OUTSIDER_USER")), password)
+        assertEquals("DIRECT_MESSAGE_RESTRICTED", assertFailsWith<ApiFailure> { api.openDirect(identity.id, outsiderIdentity.id) }.code)
+        assertEquals("SESSION_CHANGED", assertFailsWith<ApiFailure> { outsider.openDirect(identity.id, peerAccount.id) }.code)
+        val createdDirect = outsider.openDirect(outsiderIdentity.id, peerAccount.id)
+        assertEquals(false, createdDirect.existing)
+        assertTrue(createdDirect.chat.id != roomId)
+        assertEquals(createdDirect.chat.id, outsider.openDirect(outsiderIdentity.id, peerAccount.id).chat.id)
         assertEquals(403, assertFailsWith<ApiFailure> { outsider.toggleReaction(outsiderIdentity.id, first, thumbsUp) }.status)
         assertEquals(403, assertFailsWith<ApiFailure> { outsider.setPinned(outsiderIdentity.id, first, true) }.status)
         assertEquals(404, assertFailsWith<ApiFailure> { outsider.saveMessage(outsiderIdentity.id, first) }.status)

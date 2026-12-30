@@ -111,10 +111,12 @@ export function NewDMModal({ isOpen, onClose, onConversationCreated }) {
             </div>
           ) : results.length > 0 ? (
             results.map((user) => (
-              <div
+              <button
+                type="button"
                 key={user.id}
+                aria-pressed={selectedUser?.id === user.id}
                 onClick={() => setSelectedUser(user)}
-                className={`p-2.5 rounded-xl border flex items-center space-x-3 cursor-pointer transition ${
+                className={`w-full text-left p-2.5 rounded-xl border flex items-center space-x-3 cursor-pointer transition ${
                   selectedUser?.id === user.id
                     ? 'bg-indigo-600/20 border-indigo-500 text-white'
                     : 'bg-zinc-950/60 border-zinc-800 text-zinc-300 hover:bg-zinc-900 hover:text-white'
@@ -125,7 +127,7 @@ export function NewDMModal({ isOpen, onClose, onConversationCreated }) {
                   <div className="text-xs font-semibold truncate">{user.displayName || user.username}</div>
                   <div className="text-[10px] text-zinc-500 truncate">@{user.username}</div>
                 </div>
-              </div>
+              </button>
             ))
           ) : query.trim() ? (
             <div className="py-6 text-center text-xs text-zinc-500">No users found matching &quot;{query}&quot;</div>

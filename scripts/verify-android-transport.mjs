@@ -66,6 +66,7 @@ try {
   };
   const [owner, peer, outsider] = await Promise.all([create('owner'), create('peer'), create('outsider')]);
   await prisma.user.update({ where: { id: owner.user.id }, data: { isEmailVerified: true } });
+  await prisma.user.update({ where: { id: outsider.user.id }, data: { privacySettings: { allowDirectMessages: 'none' } } });
   const { conversation } = await post('/conversations/direct', { recipientId: peer.user.id }, owner.accessToken);
   const { conversation: searchGroup } = await post('/conversations/group', {
     name: `Synthetic search group ${fixtureId}`, memberIds: [peer.user.id],

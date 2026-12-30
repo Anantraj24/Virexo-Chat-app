@@ -11,12 +11,13 @@ Virexo is an incremental full-stack messaging platform built with React, Express
 ## Implementation
 
 - Responsive web conversations, text messaging, stable history pagination, delivery/read status, replies, editing and deletion. Idempotent sends retain their original keys on retry.
+- New direct-chat setup enforces recipient privacy and deduplicates concurrent pair creation. Existing authorized chats remain accessible.
 - Session-scoped access and refresh tokens, password login and account/device session controls. Google login/linking and email OTP are opt-in and tested with isolated provider doubles. Password-confirmed Google disconnection is locally verified and available even if the provider is disabled. Password recovery has isolated mailbox and mobile web coverage; live mail requires a configured sender.
 - Account-scoped browser offline outbox, missed-message recovery, optional drafts, private cached history and saved messages. Cache and offline privacy limitations are documented in [architecture](docs/ARCHITECTURE.md).
 - Private media routes with membership checks, expiry and cleanup, verified with disposable local storage. The optional Cloudinary provider still needs actual staging.
 - Groups and opt-in communities with private invitations, announcements, moderation, threads and polls. Local two-instance Redis verification covers delivery, scoped presence/last-seen and channel access revocation.
 - Opt-in one-to-one browser WebRTC calls verified with local synthetic media and relay. Browser and Android push registration/wake infrastructure exists, but real provider delivery and native calling have not been verified.
-- Android Kotlin/JVM transport for password and email-code authentication, account-scoped text sends and replies, history/read status, edit/delete, reactions, pins, private bookmarks, scoped search, device sessions and installation registration. It is not a native app build or WebView. There is no verified Android APK.
+- Android Kotlin/JVM transport for password and email-code authentication, account-scoped text sends and replies, direct-chat creation, history/read status, edit/delete, reactions, pins, private bookmarks, scoped search, device sessions and installation registration. It is not a native app build or WebView. There is no verified Android APK.
 
 ## Repository layout
 
@@ -71,7 +72,7 @@ npm run verify:android-transport
 npm run verify:browser-push
 ```
 
-The Kotlin reaction/bookmark baseline `8ba05a2` passed [GitHub Actions run 52636555855](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52636555855) for web/API and SDK-free Kotlin checks. The Redis case was separately verified locally. See [FINAL_VERIFICATION.md](FINAL_VERIFICATION.md) for evidence and limits, [performance report](docs/PERFORMANCE_REPORT.md) for 20/50/100-client loopback results, and [the Android transport guide](apps/android/README.md) for SDK-free checks. These are not production or physical-device guarantees.
+The scoped search baseline `d8283a8` passed [GitHub Actions run 52639287896](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52639287896) for web/API and SDK-free Kotlin checks. The Redis case was separately verified locally. See [FINAL_VERIFICATION.md](FINAL_VERIFICATION.md) for evidence and limits, [performance report](docs/PERFORMANCE_REPORT.md) for 20/50/100-client loopback results, and [the Android transport guide](apps/android/README.md) for SDK-free checks. These are not production or physical-device guarantees.
 
 ## Deployment and release
 

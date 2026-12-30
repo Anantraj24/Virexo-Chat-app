@@ -78,22 +78,20 @@ export async function updatePrivacy(req, res, next) {
     const { showOnlineStatus, showLastSeen, allowDirectMessages, readReceipts } = req.body;
     const userId = req.user.id || req.user.id;
     
-    const user = await prisma.user.findUnique({ where: { id: userId } });
+    const updatedUser = await prisma.$transaction(async tx => {
+      // Merge partial preferences under the same row lock used for new direct chats.
+      const [user] = await tx.$queryRaw`
+        SELECT "id", "privacySettings" FROM "User" WHERE "id" = ${userId} FOR NO KEY UPDATE
+      `;
+      if (!user) throw new NotFoundError('User profile not found', 'USER_NOT_FOUND');
 
-    if (!user) {
-      throw new NotFoundError('User profile not found', 'USER_NOT_FOUND');
-    }
+      const privacySettings = typeof user.privacySettings === 'string' ? JSON.parse(user.privacySettings) : user.privacySettings || {};
+      if (showOnlineStatus !== undefined) privacySettings.showOnlineStatus = showOnlineStatus;
+      if (showLastSeen !== undefined) privacySettings.showLastSeen = showLastSeen;
+      if (allowDirectMessages !== undefined) privacySettings.allowDirectMessages = allowDirectMessages;
+      if (readReceipts !== undefined) privacySettings.readReceipts = readReceipts;
 
-    const privacySettings = typeof user.privacySettings === 'string' ? JSON.parse(user.privacySettings) : user.privacySettings || {};
-
-    if (showOnlineStatus !== undefined) privacySettings.showOnlineStatus = showOnlineStatus;
-    if (showLastSeen !== undefined) privacySettings.showLastSeen = showLastSeen;
-    if (allowDirectMessages !== undefined) privacySettings.allowDirectMessages = allowDirectMessages;
-    if (readReceipts !== undefined) privacySettings.readReceipts = readReceipts;
-
-    const updatedUser = await prisma.user.update({
-      where: { id: userId },
-      data: { privacySettings }
+      return tx.user.update({ where: { id: userId }, data: { privacySettings } });
     });
 
     res.status(200).json(

@@ -16,6 +16,7 @@ data class LoginSession(val id: String, val rotatedAt: Instant, val expiresAt: I
 data class AuthMethods(val emailCode: Boolean, val google: Boolean)
 class EmailCodeRequest internal constructor(val email: String)
 data class Chat(val id: String, val name: String, val announcementOnly: Boolean)
+data class DirectChatResult(val chat: Chat, val existing: Boolean)
 data class ChatMessage(
     val id: String, val senderId: String, val content: String, val deleted: Boolean,
     val replyToId: String? = null, val edited: Boolean = false, val status: String? = null,
@@ -176,6 +177,27 @@ class VirexoApi(baseUrl: String, allowLocalHttp: Boolean = false) {
             val label = string("name")?.takeIf(String::isNotBlank) ?: "Direct conversation"
             Chat(id, label, this["announcementOnly"]?.jsonPrimitive?.booleanOrNull == true)
         }
+    }
+
+    /** Reopen an existing pair or request a new direct chat; the server decides recipient privacy. */
+    fun openDirect(accountId: String, recipientId: String): DirectChatResult {
+        require(accountId != recipientId)
+        val data = authenticated("POST", "/conversations/direct", buildJsonObject {
+            put("recipientId", pathId(recipientId))
+        }, accountId)
+        val row = data["conversation"] as? JsonObject ?: throw ApiFailure(0, "INVALID_RESPONSE")
+        if (row.required("type") != "direct" || !row.requiredBoolean("isPrivate")) throw ApiFailure(0, "INVALID_RESPONSE")
+        val members = row.array("members").map { value ->
+            value as? JsonObject ?: throw ApiFailure(0, "INVALID_RESPONSE")
+        }
+        if (members.size != 2 || members.map { it.required("userId") }.toSet() != setOf(accountId, recipientId)) {
+            throw ApiFailure(0, "INVALID_RESPONSE")
+        }
+        val user = members.single { it.required("userId") == recipientId }["user"] as? JsonObject
+            ?: throw ApiFailure(0, "INVALID_RESPONSE")
+        if (user.required("id") != recipientId) throw ApiFailure(0, "INVALID_RESPONSE")
+        val name = user.string("displayName")?.takeIf(String::isNotBlank) ?: user.required("username")
+        return DirectChatResult(Chat(row.required("id"), name, false), data.requiredBoolean("isExisting"))
     }
 
     fun recentMessages(chatId: String): List<ChatMessage> = messagePage(chatId).messages

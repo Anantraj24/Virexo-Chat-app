@@ -1,5 +1,7 @@
 # Changelog
 
+- Enforce receiver preferences before new direct chats, serialize concurrent pair creation and partial privacy writes, and add Kotlin direct-chat creation/retrieval. Clarify the web setting and make recipient selection keyboard-operable.
+
 - Add account-scoped Kotlin search, stable paired message-search pagination and receipt masking in conversation search.
 
 - Extend the Kotlin transport with account-bound reactions, pin/unpin and private bookmark paging and removal; verify cross-session refresh and membership restrictions.

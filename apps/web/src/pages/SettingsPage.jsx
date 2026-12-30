@@ -560,16 +560,17 @@ export function SettingsPage() {
               <div className="p-3.5 rounded-xl bg-zinc-950/50 border border-zinc-800 space-y-2">
                 <div className="text-xs font-semibold text-zinc-200">Direct Message Permissions</div>
                 <div className="text-[11px] text-zinc-500">
-                  Control who can initiate direct messaging conversations with you.
+                  Choose who can start a new direct chat with you. Existing chats are unchanged.
                 </div>
                 <select
+                  aria-label="Who can start a direct chat"
                   value={allowDirectMessages}
                   onChange={(e) => setAllowDirectMessages(e.target.value)}
                   className="w-full bg-zinc-900 text-xs text-zinc-200 border border-zinc-800 rounded-lg p-2.5 focus:outline-none focus:border-indigo-500"
                 >
-                  <option value="everyone">Everyone in community</option>
-                  <option value="friends">Friends / Shared Channels only</option>
-                  <option value="none">Nobody (Disable incoming DMs)</option>
+                  <option value="everyone">Anyone with an account</option>
+                  <option value="friends">Shared community channels only</option>
+                  <option value="none">Nobody (no new incoming chats)</option>
                 </select>
               </div>
             </div>

@@ -54,43 +54,70 @@ export async function createOrGetDirect(req, res, next) {
       throw new BadRequestError('Cannot start a direct message with yourself', 'INVALID_RECIPIENT');
     }
 
-    const recipient = await prisma.user.findUnique({ where: { id: recipientId } });
-    if (!recipient) {
-      throw new NotFoundError('Recipient user not found', 'USER_NOT_FOUND');
-    }
-
     const directKey = generateDirectKey(currentUserId, recipientId);
+    const { conversation, isExisting } = await prisma.$transaction(async (tx) => {
+      // Serialize reciprocal and repeated requests in a consistent order, while allowing
+      // foreign-key readers to proceed. Privacy changes lock the same recipient row.
+      const users = await tx.$queryRaw`
+        SELECT "id", "privacySettings", "accountStatus" FROM "User"
+        WHERE "id" IN (${currentUserId}, ${recipientId})
+        ORDER BY "id" FOR NO KEY UPDATE
+      `;
+      const recipient = users.find(user => user.id === recipientId);
+      const sender = users.find(user => user.id === currentUserId);
+      if (!sender || sender.accountStatus !== 'active') throw new ForbiddenError('Account unavailable.', 'ACCOUNT_SUSPENDED');
+      if (!recipient) throw new NotFoundError('Recipient user not found', 'USER_NOT_FOUND');
 
-    // Check if direct conversation already exists
-    let conversation = await prisma.conversation.findUnique({
-      where: { directKey },
-      include: conversationInclude
-    });
-
-    if (conversation) {
-      return res.status(200).json(
-        createApiResponse(true, { conversation: serializeConversation(conversation, currentUserId), isExisting: true })
-      );
-    }
-
-    // Create new direct conversation
-    conversation = await prisma.conversation.create({
-      data: {
-        type: 'direct',
-        directKey,
-        isPrivate: true,
-        members: {
-          create: [
-            { userId: currentUserId, role: 'member' },
-            { userId: recipientId, role: 'member' }
-          ]
+      const existing = await tx.conversation.findUnique({ where: { directKey }, include: conversationInclude });
+      if (existing) {
+        if (existing.type !== 'direct' || existing.members.length !== 2 ||
+            !existing.members.some(member => member.userId === currentUserId) ||
+            !existing.members.some(member => member.userId === recipientId)) {
+          throw new ForbiddenError('Conversation unavailable.', 'NOT_A_MEMBER');
         }
-      },
-      include: conversationInclude
-    });
+        return { conversation: existing, isExisting: true };
+      }
 
-    res.status(201).json(
-      createApiResponse(true, { conversation: serializeConversation(conversation, currentUserId), isExisting: false })
+      const deny = () => new ForbiddenError('This account does not accept new direct chats from you.', 'DIRECT_MESSAGE_RESTRICTED');
+      if (recipient.accountStatus !== 'active') throw deny();
+      let settings = recipient.privacySettings;
+      if (typeof settings === 'string') {
+        try { settings = JSON.parse(settings); } catch { throw deny(); }
+      }
+      if (settings != null && (typeof settings !== 'object' || Array.isArray(settings))) throw deny();
+      const preference = settings?.allowDirectMessages ?? 'everyone';
+      if (preference === 'friends') {
+        // The legacy preference means shared community channels, not an invented
+        // friendship relation or a group created by an arbitrary sender.
+        const shared = await tx.$queryRaw`
+          SELECT channel.id
+          FROM "Conversation" channel
+          JOIN "ConversationMember" a ON a."conversationId" = channel.id AND a."userId" = ${currentUserId}
+          JOIN "ConversationMember" b ON b."conversationId" = channel.id AND b."userId" = ${recipientId}
+          JOIN "CommunitySpaceMember" ca ON ca."communityId" = channel."communityId" AND ca."userId" = ${currentUserId}
+          JOIN "CommunitySpaceMember" cb ON cb."communityId" = channel."communityId" AND cb."userId" = ${recipientId}
+          WHERE NOT EXISTS (
+            SELECT 1 FROM "CommunityBan" ban WHERE ban."communityId" = channel."communityId"
+              AND ban."userId" IN (${currentUserId}, ${recipientId})
+          )
+          ORDER BY channel.id LIMIT 1 FOR KEY SHARE OF a, b, ca, cb
+        `;
+        if (!shared.length) throw deny();
+      } else if (preference !== 'everyone') {
+        throw deny();
+      }
+
+      const created = await tx.conversation.create({
+        data: {
+          type: 'direct', directKey, isPrivate: true,
+          members: { create: [{ userId: currentUserId, role: 'member' }, { userId: recipientId, role: 'member' }] },
+        },
+        include: conversationInclude,
+      });
+      return { conversation: created, isExisting: false };
+    }, { isolationLevel: 'ReadCommitted' });
+    res.status(isExisting ? 200 : 201).json(
+      createApiResponse(true, { conversation: serializeConversation(conversation, currentUserId), isExisting }),
     );
   } catch (error) {
     next(error);

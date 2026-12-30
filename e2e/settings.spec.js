@@ -16,3 +16,53 @@ test('opens settings using a real local session and signs out', async ({ page })
   await page.goto('/settings');
   await expect(page).toHaveURL(/\/login$/);
 });
+
+test('enforces new-chat privacy from real mobile settings and lets the sender retry after permission changes', async ({ browser }) => {
+  const api = 'http://127.0.0.1:5000/api/v1';
+  const baseURL = 'http://127.0.0.1:5173';
+  const receiver = await browser.newContext({ baseURL, viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  const sender = await browser.newContext({ baseURL });
+  const register = async (context, prefix) => {
+    const username = `${prefix}_${randomUUID().slice(0, 8)}`;
+    const signup = await context.request.post(`${api}/auth/signup`, {
+      data: { username, email: `${username}@example.test`, password: 'SyntheticPassword123!' },
+    });
+    expect(signup.status()).toBe(201);
+    return username;
+  };
+  try {
+    const [recipientName] = await Promise.all([register(receiver, 'dm_restrict'), register(sender, 'dm_sender')]);
+    const receiverPage = await receiver.newPage();
+    const senderPage = await sender.newPage();
+    const errors = [];
+    for (const p of [receiverPage, senderPage]) p.on('pageerror', error => errors.push(error.message));
+    await receiverPage.goto('/settings');
+    await receiverPage.getByRole('button', { name: 'Privacy & Security' }).click();
+    const permission = receiverPage.getByRole('combobox', { name: 'Who can start a direct chat' });
+    await expect(permission).toBeVisible();
+    const save = async value => {
+      await permission.selectOption(value);
+      const saved = receiverPage.waitForResponse(response =>
+        response.url().endsWith('/api/v1/users/privacy') && response.request().method() === 'PATCH');
+      await receiverPage.getByRole('button', { name: 'Save Privacy Settings' }).click();
+      const response = await saved;
+      expect(response.status()).toBe(200);
+      expect((await response.json()).data.privacySettings.allowDirectMessages).toBe(value);
+    };
+    await save('none');
+    await expect(receiverPage.getByText('Privacy settings saved!')).toBeVisible();
+    await senderPage.goto('/');
+    await senderPage.getByRole('button', { name: 'New chat', exact: true }).first().click();
+    await senderPage.getByPlaceholder('Search by username or display name...').fill(recipientName);
+    await senderPage.getByRole('button', { name: new RegExp(`@${recipientName}`) }).click();
+    await senderPage.getByRole('button', { name: 'Start Chat', exact: true }).click();
+    await expect(senderPage.getByText('This account does not accept new direct chats from you.')).toBeVisible();
+    await expect(senderPage.getByRole('heading', { name: 'New Direct Message' })).toBeVisible();
+    await save('everyone');
+    await senderPage.getByRole('button', { name: 'Start Chat', exact: true }).click();
+    await expect(senderPage).toHaveURL(/\/dms\/[^/]+$/);
+    expect(errors).toEqual([]);
+  } finally {
+    await Promise.all([receiver.close(), sender.close()]);
+  }
+});

@@ -25,3 +25,7 @@ The shared-files view pages only committed private attachments. It excludes aban
 ## Deployment and confidence
 
 The current checkout is a partially verified implementation, not a production attestation. Use [TESTING_GUIDE.md](../TESTING_GUIDE.md) for setup, [FINAL_VERIFICATION.md](../FINAL_VERIFICATION.md) for evidence, and [MANUAL_TASKS.md](../MANUAL_TASKS.md) for provider staging. Do not assume that legacy hosting descriptions or local success imply a healthy live deploy.
+
+### Direct-chat admission and concurrent privacy saves
+
+New direct-chat requests lock the two user rows in deterministic order using PostgreSQL `FOR NO KEY UPDATE`; this also orders new setup against the recipient's privacy changes. An existing direct pair is returned only if its stored type and two members match the caller/recipient. A new request checks the recipient's active account and the current privacy setting. Shared-channel admission requires membership in the same community and joined channel for both people and excludes community bans; the membership rows are read under key-share locks. The persisted `friends` setting retains its old wire value but is labeled shared community channels in the UI, since no friendship model exists. The `none` preference prevents new incoming conversations and does not remove already-authorized ones. Partial privacy updates merge under the user row lock rather than overwrite another concurrent partial change. These are admission rules, not an individual block feature or a guarantee of a live production deployment.
