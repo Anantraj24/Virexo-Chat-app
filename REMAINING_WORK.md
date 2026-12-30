@@ -233,3 +233,5 @@ Native foreground audio route selection has source and pure route-policy evidenc
 Native account closure passed integrated Android and web/API CI. Foreground communication route selection has local policy and isolated Android SDK evidence. Verify physical Bluetooth/wired/USB/earpiece/speaker changes and legacy system routing separately; background ringing is not covered by this control.
 
 Opt-in incoming-call wake server/API and browser source has local migrated database, provider-double and web evidence. Native client revalidation, actual Web Push/FCM worker cadence/device behavior, reliable background ringing and external cross-network media remain separate. Leave CALL_PUSH_WAKE_ENABLED=false until staged.
+
+Native incoming-call generic notification source has live local transport/policy evidence, but isolated SDK and integrated gates, actual provider/background scheduling, device action and media runtime remain unverified. No foreground-service background ringing or automatic answer claim.
