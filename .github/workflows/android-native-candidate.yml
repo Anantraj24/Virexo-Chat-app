@@ -73,6 +73,7 @@ jobs:
           test ! -e verification/android-native-account.patch
           test ! -e verification/android-native-gallery.patch
           test ! -e verification/android-native-mute.patch
+          test ! -e verification/android-native-direct-block.patch
       - name: Assemble native debug app with bounded build memory
         shell: bash
         working-directory: apps/android

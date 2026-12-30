@@ -207,3 +207,5 @@ Native call history isolated 52715222798 and regular 52715222934 passed; exact i
 Native text forwarding isolated Android 52739131954 and regular 52739131932 passed; fresh integrated local transport 25/25, no failures/errors/skips, two mailbox guards and lint. On an authorized Android device, verify destination selection, ambiguous retry, changed/deleted source, denied destination, and no duplicate copied text.
 
 Personal report history: use isolated fixtures with two accounts, submit a visible report and check reporter-only status in Privacy settings. Refresh and older pages must not reveal target contents or another account's cursor. Local PostgreSQL 15/15, UI 2/2, targeted lint and production build passed; integrated Chromium CI pending.
+
+Native direct-contact controls: use two synthetic accounts and two sessions for one account. Inspect old conversation history, cancel/confirm block, verify opposite-direction direct send/call denial, own blocked list, unblock, and account switch. The exact local real transport run passed 31/31; do not infer physical screen behavior from this result.

@@ -58,6 +58,8 @@ internal fun OwnProfileScreen(ui: ChatUi, model: ChatViewModel) {
             }
         }
         HorizontalDivider()
+        BlockedContactsSection(ui, model)
+        HorizontalDivider()
         Text("My reports", style = MaterialTheme.typography.titleLarge)
         Text("Review the status of reports you submitted.", style = MaterialTheme.typography.bodySmall)
         TextButton(onClick = { model.loadOwnReports() }, enabled = !ui.busy) {

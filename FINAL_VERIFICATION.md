@@ -808,3 +808,6 @@ The combined direct contact, web control and wake/privacy checkpoint passed 66/6
 
 ## Native direct contact blocking candidate
 Fresh real 31/31 Kotlin transport tests on corrected direct block base; zero XML failure/error/skip, mailbox guards and lint. Exact reviewed source and reverse checks passed. Isolated SDK build, lint and instrumentation compilation pending. Device and live provider delivery unverified.
+
+## Native direct contact controls integration
+[Isolated Android run 52773732373](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52773732373) passed exact candidate APK assembly (63,933,176 bytes; SHA-256 2c26ee6d8ba4b013512a68148d99f12b763865a8fb8aba2de542279a7918a8f9), lint, 42 guarded app unit checks and instrumentation APK compilation. Fresh integrated disposable transport 31/31 across 16 XML suites, zero failures/errors/skips, mailbox guards and targeted lint. Integrated hosted workflow still required. No physical-device instrumentation or live-provider test, production deployment or APK publication was performed.

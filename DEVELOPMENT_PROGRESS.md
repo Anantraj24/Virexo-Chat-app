@@ -609,3 +609,7 @@ Original `main`: `b0718d00850e33c9412ad7450c45e77bd5fa13d5`. This is an incremen
 ### Verify native direct contact blocking
 - Prepared exact seven source/test/harness files for native direct peer control and private blocked list. Actual corrected direct-block-base disposable Kotlin/API tests 31/31, no failed/errors/skipped, three mailbox guards and targeted lint. Scoped explicit block confirmation and own unblock/list require live account and clear on invalidation; no incoming block identity shown.
 - Guard verifies exact schema/controllers, Android sources and transport harness. Forward/reverse and byte comparisons passed. Stage only the candidate patch and constrained preinstalled SDK workflow after direct-block regular CI passes. Android UI/device and provider verification remain open.
+
+### Native direct contact controls
+- Integrated account-private blocked-contact list and direct conversation block/unblock with explicit confirmation, online account validation and scope invalidation. Fresh integrated disposable transport 31/31 (16 XML suites, no failures/errors/skips), targeted lint and mailbox guards.
+- Retain old conversations and successfully committed idempotent retries; prevent new direct communication and calls while blocked. Shared group behavior is independent. Physical-device screen checks and live push delivery remain open.

@@ -201,3 +201,5 @@ Native conversation notification mute has exact verified transport and isolated 
 Direct contact blocks implemented for API and web, local verification passed; hosted browser and native account-scoped controls remain next. External provider and physical-device checks remain open.
 
 Native direct contact controls and blocked account list prepared and transport verified; isolated native SDK and integrated CI remain pending.
+
+Native contact block source integrated locally and disposable API/transport verified. Await integrated hosted gates and physical Android checks; continue durable pending-media recovery, explicit group/mention notification choices, protected account closure, and full release verification.

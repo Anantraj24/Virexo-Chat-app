@@ -29,7 +29,9 @@ class GoogleAndroidChallenge internal constructor(
     override fun toString(): String = "GoogleAndroidChallenge([redacted])"
 }
 data class Chat(val id: String, val name: String, val announcementOnly: Boolean, val canPost: Boolean = !announcementOnly,
-    val canPin: Boolean = false, val canManagePins: Boolean = false, val isGroup: Boolean = false, val isCommunityChannel: Boolean = false)
+    val canPin: Boolean = false, val canManagePins: Boolean = false, val isGroup: Boolean = false, val isCommunityChannel: Boolean = false,
+    val directPeerId: String? = null)
+data class BlockedContactPage(val contacts: List<Identity>, val next: String?)
 data class CommunitySummary(val id: String, val name: String, val description: String, val visibility: String, val viewerRole: String?)
 data class CommunityPage(val communities: List<CommunitySummary>, val nextCursor: String?)
 data class ChannelSummary(val id: String, val name: String, val description: String, val announcementOnly: Boolean, val joined: Boolean)
@@ -648,6 +650,40 @@ class VirexoApi(
         return SyncedDraft(accountId, chatId, scope, row.requiredNonnegativeInt("revision"), body)
     }
 
+    fun ownContactBlocked(accountId: String, peerId: String): Boolean {
+        require(accountId != peerId)
+        return authenticated("GET", "/users/${pathId(peerId)}/block", expectedAccountId = accountId)
+            .requiredBoolean("blocked")
+    }
+
+    fun setOwnContactBlocked(accountId: String, peerId: String, blocked: Boolean): Boolean {
+        require(accountId != peerId)
+        val value = authenticated("PUT", "/users/${pathId(peerId)}/block",
+            buildJsonObject { put("blocked", blocked) }, accountId).requiredBoolean("blocked")
+        if (value != blocked) throw ApiFailure(0, "INVALID_RESPONSE")
+        return value
+    }
+
+    fun ownBlockedContacts(accountId: String, before: String? = null, limit: Int = 20): BlockedContactPage {
+        require(limit in 1..50)
+        val query = "/users/blocked?limit=$limit" + (before?.let { "&before=${pathId(it)}" } ?: "")
+        val data = authenticated("GET", query, expectedAccountId = accountId)
+        val contacts = data.array("contacts").map { value ->
+            val item = value as? JsonObject ?: throw ApiFailure(0, "INVALID_RESPONSE")
+            val id = item.required("id")
+            if (id == accountId || !id.matches(Regex("[a-zA-Z0-9_-]{1,128}"))) throw ApiFailure(0, "INVALID_RESPONSE")
+            Identity(id, item.required("username"), item.required("displayName"))
+        }
+        if (contacts.size > limit || contacts.map { it.id }.toSet().size != contacts.size) throw ApiFailure(0, "INVALID_RESPONSE")
+        val next = when (val raw = data["next"]) {
+            JsonNull -> null
+            is JsonPrimitive -> raw.takeIf { it.isString }?.content?.takeIf { it != before && it == contacts.lastOrNull()?.id }
+                ?: throw ApiFailure(0, "INVALID_RESPONSE")
+            else -> throw ApiFailure(0, "INVALID_RESPONSE")
+        }
+        return BlockedContactPage(contacts, next)
+    }
+
     fun conversationMuted(accountId: String, chatId: String): Boolean =
         authenticated("GET", "/conversations/${pathId(chatId)}/notification-preference",
             expectedAccountId = accountId).requiredBoolean("muted")
@@ -679,17 +715,20 @@ class VirexoApi(
         val role = viewer.required("role")
         if (role !in setOf("owner", "admin", "moderator", "member")) throw ApiFailure(0, "INVALID_RESPONSE")
         val announcement = requiredBoolean("announcementOnly")
+        var directPeerId: String? = null
         val label = if (type == "direct") {
             if (members.size != 2) throw ApiFailure(0, "INVALID_RESPONSE")
             val peer = members.single { it.required("userId") != accountId }
             val user = peer["user"] as? JsonObject ?: throw ApiFailure(0, "INVALID_RESPONSE")
             if (user.required("id") != peer.required("userId")) throw ApiFailure(0, "INVALID_RESPONSE")
+            directPeerId = user.required("id").takeIf { it.matches(Regex("[a-zA-Z0-9_-]{1,128}")) }
+                ?: throw ApiFailure(0, "INVALID_RESPONSE")
             user.string("displayName")?.takeIf(String::isNotBlank) ?: user.required("username")
         } else string("name")?.takeIf(String::isNotBlank) ?: "Group conversation"
         val manager = role in setOf("owner", "admin")
         return Chat(id, label, announcement, !announcement || type != "group" || manager,
             canPin = type == "direct" || manager, canManagePins = manager, isGroup = type == "group",
-            isCommunityChannel = type == "group" && string("communityId") != null)
+            isCommunityChannel = type == "group" && string("communityId") != null, directPeerId = directPeerId)
     }
 
     /** Reopen an existing pair or request a new direct chat; the server decides recipient privacy. */
@@ -710,7 +749,7 @@ class VirexoApi(
             ?: throw ApiFailure(0, "INVALID_RESPONSE")
         if (user.required("id") != recipientId) throw ApiFailure(0, "INVALID_RESPONSE")
         val name = user.string("displayName")?.takeIf(String::isNotBlank) ?: user.required("username")
-        return DirectChatResult(Chat(row.required("id"), name, false), data.requiredBoolean("isExisting"))
+        return DirectChatResult(Chat(row.required("id"), name, false, directPeerId = recipientId), data.requiredBoolean("isExisting"))
     }
 
     fun createGroup(accountId: String, name: String, description: String, memberIds: List<String>): GroupSnapshot {

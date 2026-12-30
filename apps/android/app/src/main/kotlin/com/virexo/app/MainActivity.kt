@@ -90,6 +90,7 @@ private fun VirexoScreen(model: ChatViewModel = viewModel()) {
             ui.threadState != null -> model.closeThread()
             ui.pollState != null -> model.closePolls()
             ui.groupState != null -> model.closeGroupManagement()
+            ui.directContactState != null -> model.closeDirectContact()
             ui.muteState != null -> model.closeConversationMute()
             ui.galleryState != null -> model.closeGallery()
             ui.searchState != null -> model.closeConversationSearch()
@@ -117,6 +118,7 @@ private fun VirexoScreen(model: ChatViewModel = viewModel()) {
                     ui.threadState != null -> "Thread"
                     ui.pollState != null -> "Channel polls"
                     ui.groupState != null -> "Group details"
+                    ui.directContactState != null -> "Direct contact"
                     ui.muteState != null -> "Chat notifications"
                     ui.galleryState != null -> "Shared media"
                     ui.searchState != null -> "Search messages"
@@ -135,6 +137,7 @@ private fun VirexoScreen(model: ChatViewModel = viewModel()) {
                     else if (ui.threadState != null) TextButton(onClick = model::closeThread, enabled = !ui.busy) { Text("Back") }
                     else if (ui.pollState != null) TextButton(onClick = model::closePolls, enabled = !ui.busy) { Text("Back") }
                     else if (ui.groupState != null) TextButton(onClick = model::closeGroupManagement, enabled = !ui.busy) { Text("Back") }
+                    else if (ui.directContactState != null) TextButton(onClick = model::closeDirectContact, enabled = !ui.busy) { Text("Back") }
                     else if (ui.muteState != null) TextButton(onClick = model::closeConversationMute, enabled = !ui.busy) { Text("Back") }
                     else if (ui.galleryState != null) TextButton(onClick = model::closeGallery, enabled = !ui.busy) { Text("Back") }
                     else if (ui.searchState != null) TextButton(onClick = model::closeConversationSearch, enabled = !ui.busy) { Text("Back") }
@@ -193,6 +196,7 @@ private fun VirexoScreen(model: ChatViewModel = viewModel()) {
                 ui.threadState != null -> ChannelThreadScreen(ui, model)
                 ui.pollState != null -> ChannelPollScreen(ui, model)
                 ui.groupState != null -> GroupManagementScreen(ui, model)
+                ui.directContactState != null -> DirectContactScreen(ui, model)
                 ui.muteState != null -> ConversationMuteScreen(ui, model)
                 ui.galleryState != null -> SharedMediaScreen(ui, model)
                 ui.searchState != null -> ConversationSearchScreen(ui, model)
@@ -548,6 +552,8 @@ private fun ConversationPane(ui: ChatUi, model: ChatViewModel) {
             TextButton(onClick = model::openConversationMute, enabled = !ui.busy && !ui.cachedHistory && ui.mediaDraft == null) { Text("Chat notifications") }
             TextButton(onClick = model::openGallery, enabled = !ui.busy && !ui.cachedHistory && ui.mediaDraft == null) { Text("Shared media") }
         }
+        if (room.directPeerId != null && !ui.cachedHistory) TextButton(onClick = model::openDirectContact,
+            enabled = !ui.busy && ui.mediaDraft == null) { Text("Direct contact") }
         NativeCallControls(ui, model, room)
         if (!ui.cachedHistory) TextButton(onClick = { model.openReport(ReportTarget.CONVERSATION, room.id) },
             enabled = !ui.busy) { Text("Report chat") }
