@@ -647,3 +647,8 @@ Original `main`: `b0718d00850e33c9412ad7450c45e77bd5fa13d5`. This is an incremen
 ### Encrypted interrupted raw attachment upload — candidate
 - Retains bounded raw media in account-scoped Android Keystore-backed no-backup storage before upload; explicit retry and discard only, no automatic upload or message send.
 - Exact source previously passed the combined local 32 transport and six media codec tests (38/38, 19 XML reports, zero failures/errors/skips). Candidate requires exact isolated Android SDK compilation and normal hosted regression before source integration. Actual device persistence, encryption and permission behavior remain unverified.
+
+### Encrypted interrupted raw upload recovery — integrated source
+- Native image, document, camera, video and voice selection can retain a bounded encrypted upload source before network transfer. The protected account/room store holds at most three unfinished uploads, each up to 10 MiB; retry and discard are explicit, with generation/membership validation.
+- Source is removed after durable ticket retention or a confirmed explicit send transition; account/session revocation and cancellation guard stale work. No plaintext attachment file is retained by this store and nothing is automatically sent or uploaded.
+- Reviewed exact seven paths passed local synthetic transport and codec tests 38/38 (19 XML suites, zero failures/errors/skips) and isolated Android CI (48 guarded app unit checks, APK assembly, lint, instrumentation APK compilation). Real Android process-restart, Keystore, camera/voice and permission behavior remain unverified.

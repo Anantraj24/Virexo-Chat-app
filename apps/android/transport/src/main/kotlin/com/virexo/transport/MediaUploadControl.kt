@@ -8,7 +8,7 @@ import java.util.concurrent.atomic.AtomicReference
 
 class UploadCancelled : IOException("Attachment upload cancelled")
 
-/** One user-initiated transfer. Cancellation is permanent; retry requires another explicit selection. */
+/** One user-initiated transfer. Cancellation is permanent; retry requires a new explicit transfer. */
 class MediaUploadControl(private val onProgress: (Int) -> Unit = {}) {
     private val stopped = AtomicBoolean(false)
     private val current = AtomicReference<Call?>(null)

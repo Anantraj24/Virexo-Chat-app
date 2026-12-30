@@ -109,6 +109,8 @@ internal data class ChatUi(
     val typingUsers: Set<String> = emptySet(),
     val mediaDraft: MediaDraftState? = null,
     val mediaRetryUnavailable: Boolean = false,
+    val rawRetry: RawUploadInfo? = null,
+    val rawRetryUnavailable: Boolean = false,
     val mediaUploading: Boolean = false,
     val voiceRecording: Boolean = false,
     val voiceRecordingSeconds: Int = 0,
@@ -134,10 +136,15 @@ internal object AppSessionClient {
     private var client: VirexoApi? = null
     private var outbox: RoomTextOutbox? = null
     private var mediaReceiptStore: PendingMediaReceipts? = null
+    private var rawUploadStore: PendingRawUploads? = null
 
     @Synchronized
     fun mediaReceipts(application: Application): PendingMediaReceipts =
         mediaReceiptStore ?: PendingMediaReceipts(application).also { mediaReceiptStore = it }
+
+    @Synchronized
+    fun rawUploads(application: Application): PendingRawUploads =
+        rawUploadStore ?: PendingRawUploads(application).also { rawUploadStore = it }
 
     @Synchronized
     fun outbox(application: Application): RoomTextOutbox = outbox ?: RoomTextOutbox(application).also { outbox = it }
@@ -154,6 +161,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
     private val store = AppSessionClient.outbox(application)
     private val historyCache = NativeHistoryCache(application)
     private val mediaReceipts = AppSessionClient.mediaReceipts(application)
+    private val rawUploads = AppSessionClient.rawUploads(application)
     private val cameraStore = CameraCaptureStore(application).also { it.clearStale() }
     private var pendingCamera: CameraCapture? = null
     private var emailAttempt: EmailCodeRequest? = null
@@ -265,7 +273,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
                 if (failure.code == "SESSION_STORAGE_FAILED" || failure.status in setOf(401, 403)) {
                     stopRealtime()
                     if (failure.status == 401 && failure.code != "SESSION_STORAGE_FAILED") {
-                        withContext(Dispatchers.IO) { runCatching { mediaReceipts.clear(signedIn.id) } }
+                        withContext(Dispatchers.IO) { runCatching { clearMediaRecovery(signedIn.id) } }
                     }
                     state = if (failure.code == "SESSION_STORAGE_FAILED")
                         ChatUi(restoreLocked = true, notice = "Protected sign-in storage is unavailable. Try again or forget the saved sign-in.")
@@ -329,7 +337,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
                 pendingPicker = null
                 pendingExport = null
                 pendingGalleryExport = null
-                state = state.copy(joinedRoomId = null, typingUsers = emptySet(), room = null, forwardText = null, reportDraft = null, syncedDraft = null, draftSyncNotice = null, cachedHistory = false, cachedAt = null, groupState = null, threadState = null, pollState = null, searchState = null, galleryState = null, muteState = null, directContactState = null, mediaDraft = null, mediaRetryUnavailable = false, imagePreview = null, reactionUncertain = emptySet(),
+                state = state.copy(joinedRoomId = null, typingUsers = emptySet(), room = null, forwardText = null, reportDraft = null, syncedDraft = null, draftSyncNotice = null, cachedHistory = false, cachedAt = null, groupState = null, threadState = null, pollState = null, searchState = null, galleryState = null, muteState = null, directContactState = null, mediaDraft = null, mediaRetryUnavailable = false, rawRetry = null, rawRetryUnavailable = false, imagePreview = null, reactionUncertain = emptySet(),
                     messages = emptyList(), olderCursor = null, unreadCount = null, replyTarget = null,
                     composer = "", notice = "Could not rejoin this conversation. Refresh chats to check access.")
                 dirtyInbox = true
@@ -340,9 +348,11 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
                 state.identity?.id?.let { account ->
                     historyCache.blockRoom(account, event.roomId)
                     mediaReceipts.markRevoked(account, event.roomId)
+                    rawUploads.markRevoked(account, event.roomId)
                     viewModelScope.launch(Dispatchers.IO) {
                         runCatching { historyCache.invalidateRoom(account, event.roomId) }
                         runCatching { mediaReceipts.removeRevoked(account, event.roomId) }
+                        runCatching { rawUploads.removeRevoked(account, event.roomId) }
                     }
                 }
                 if (state.room?.id == event.roomId) {
@@ -353,7 +363,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
                     pendingPicker = null
                     pendingExport = null
                     pendingGalleryExport = null
-                    state = state.copy(room = null, forwardText = null, reportDraft = null, syncedDraft = null, draftSyncNotice = null, cachedHistory = false, cachedAt = null, groupState = null, threadState = null, pollState = null, searchState = null, galleryState = null, muteState = null, directContactState = null, mediaDraft = null, mediaRetryUnavailable = false, imagePreview = null, reactionUncertain = emptySet(), joinedRoomId = null, typingUsers = emptySet(),
+                    state = state.copy(room = null, forwardText = null, reportDraft = null, syncedDraft = null, draftSyncNotice = null, cachedHistory = false, cachedAt = null, groupState = null, threadState = null, pollState = null, searchState = null, galleryState = null, muteState = null, directContactState = null, mediaDraft = null, mediaRetryUnavailable = false, rawRetry = null, rawRetryUnavailable = false, imagePreview = null, reactionUncertain = emptySet(), joinedRoomId = null, typingUsers = emptySet(),
                         messages = emptyList(), olderCursor = null, unreadCount = null, replyTarget = null,
                         composer = "", notice = "Access to this conversation was revoked.")
                     dirtyRoom = null
@@ -455,7 +465,11 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
                 withContext(Dispatchers.IO) { api.resumeSession() }
             } catch (failure: ApiFailure) {
                 state = if (failure.status in setOf(401, 403) || failure.code == "INVALID_RESPONSE") {
-                    ChatUi(busy = true, notice = "Your saved session ended. Sign in again.")
+                    val cleared = if (failure.status in setOf(401, 403)) withContext(Dispatchers.IO) {
+                        runCatching { clearAllMediaRecovery() }.isSuccess
+                    } else true
+                    ChatUi(busy = true, notice = if (cleared) "Your saved session ended. Sign in again."
+                        else "Your saved session ended. Protected attachment cleanup could not be confirmed.")
                 } else {
                     state.copy(notice = if (failure.code == "SESSION_STORAGE_FAILED")
                         "Protected sign-in storage is unavailable. Try again or forget the saved sign-in."
@@ -468,8 +482,10 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
                 state = state.copy(notice = "Saved sign-in is locked. Check your connection and try again.")
                 return@work
             }
-            if (restored == null) state = ChatUi(busy = true)
-            else signedIn(api, restored)
+            if (restored == null) {
+                val cleared = withContext(Dispatchers.IO) { runCatching { clearAllMediaRecovery() }.isSuccess }
+                state = ChatUi(busy = true, notice = if (cleared) null else "Protected attachment cleanup could not be confirmed.")
+            } else signedIn(api, restored)
         }
     }
 
@@ -479,7 +495,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
             NativePush.clearLocal(getApplication<Application>())
             OutboxWork.cancelAll(getApplication<Application>())
             withContext(Dispatchers.IO) {
-                try { historyCache.clearAll() } finally { try { mediaReceipts.clearAll() } finally { api.forgetSession() } }
+                try { historyCache.clearAll() } finally { try { clearAllMediaRecovery() } finally { api.forgetSession() } }
             }
             state = ChatUi(busy = true, notice = "Saved sign-in removed from this device.")
         }
@@ -1018,7 +1034,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
         state = state.copy(directoryMode = null, directoryResults = null, directoryQuery = "",
             selectedPeople = emptyList(), groupName = "", groupDescription = "",
             chats = listOf(room) + state.chats.filterNot { it.id == room.id },
-            room = room, forwardText = null, reportDraft = null, syncedDraft = null, draftSyncNotice = null, cachedHistory = false, cachedAt = null, groupState = null, threadState = null, pollState = null, searchState = null, galleryState = null, muteState = null, directContactState = null, mediaDraft = null, mediaRetryUnavailable = false, imagePreview = null, reactionUncertain = emptySet(), messages = emptyList(), composer = "", replyTarget = null, olderCursor = null, unreadCount = null)
+            room = room, forwardText = null, reportDraft = null, syncedDraft = null, draftSyncNotice = null, cachedHistory = false, cachedAt = null, groupState = null, threadState = null, pollState = null, searchState = null, galleryState = null, muteState = null, directContactState = null, mediaDraft = null, mediaRetryUnavailable = false, rawRetry = null, rawRetryUnavailable = false, imagePreview = null, reactionUncertain = emptySet(), messages = emptyList(), composer = "", replyTarget = null, olderCursor = null, unreadCount = null)
         loadRoom(api, room)
     }
 
@@ -1835,7 +1851,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
                 if (accountId != null) {
                     NativePush.clearLocal(getApplication<Application>())
                     OutboxWork.cancel(getApplication<Application>(), accountId)
-                    withContext(Dispatchers.IO) { try { historyCache.clear(accountId) } finally { try { mediaReceipts.clear(accountId) } finally { store.discardAccount(accountId) } } }
+                    withContext(Dispatchers.IO) { try { historyCache.clear(accountId) } finally { try { clearMediaRecovery(accountId) } finally { store.discardAccount(accountId) } } }
                 }
             } else {
                 state = state.copy(devices = null, notice = "Session revoked.")
@@ -1852,7 +1868,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
             NativePush.clearLocal(getApplication<Application>())
             OutboxWork.cancel(getApplication<Application>(), accountId)
             state = ChatUi(busy = true, notice = "All sessions signed out.")
-            withContext(Dispatchers.IO) { try { historyCache.clear(accountId) } finally { try { mediaReceipts.clear(accountId) } finally { store.discardAccount(accountId) } } }
+            withContext(Dispatchers.IO) { try { historyCache.clear(accountId) } finally { try { clearMediaRecovery(accountId) } finally { store.discardAccount(accountId) } } }
         }
     }
 
@@ -1864,7 +1880,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
     }
 
     fun open(room: Chat) = work { api ->
-        state = state.copy(room = room, forwardText = null, reportDraft = null, syncedDraft = null, draftSyncNotice = null, cachedHistory = false, cachedAt = null, groupState = null, threadState = null, pollState = null, searchState = null, galleryState = null, muteState = null, directContactState = null, mediaDraft = null, mediaRetryUnavailable = false, imagePreview = null, reactionUncertain = emptySet(), messages = emptyList(), composer = "", replyTarget = null, olderCursor = null, unreadCount = null)
+        state = state.copy(room = room, forwardText = null, reportDraft = null, syncedDraft = null, draftSyncNotice = null, cachedHistory = false, cachedAt = null, groupState = null, threadState = null, pollState = null, searchState = null, galleryState = null, muteState = null, directContactState = null, mediaDraft = null, mediaRetryUnavailable = false, rawRetry = null, rawRetryUnavailable = false, imagePreview = null, reactionUncertain = emptySet(), messages = emptyList(), composer = "", replyTarget = null, olderCursor = null, unreadCount = null)
         loadRoom(api, room)
     }
 
@@ -1885,7 +1901,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
         dirtyRoom = null
         lastDeliveredRoom = null
         lastDeliveredId = null
-        state = state.copy(joinedRoomId = null, typingUsers = emptySet(), room = null, forwardText = null, reportDraft = null, syncedDraft = null, draftSyncNotice = null, cachedHistory = false, cachedAt = null, groupState = null, threadState = null, pollState = null, searchState = null, galleryState = null, muteState = null, directContactState = null, mediaDraft = null, mediaRetryUnavailable = false, imagePreview = null, reactionUncertain = emptySet(), messages = emptyList(), composer = "", replyTarget = null, olderCursor = null, unreadCount = null, notice = null)
+        state = state.copy(joinedRoomId = null, typingUsers = emptySet(), room = null, forwardText = null, reportDraft = null, syncedDraft = null, draftSyncNotice = null, cachedHistory = false, cachedAt = null, groupState = null, threadState = null, pollState = null, searchState = null, galleryState = null, muteState = null, directContactState = null, mediaDraft = null, mediaRetryUnavailable = false, rawRetry = null, rawRetryUnavailable = false, imagePreview = null, reactionUncertain = emptySet(), messages = emptyList(), composer = "", replyTarget = null, olderCursor = null, unreadCount = null, notice = null)
         refresh()
     }
 
@@ -2058,7 +2074,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
     }
 
     fun chooseReply(messageId: String) {
-        if (state.busy || state.cachedHistory || state.mediaDraft != null || state.room == null || state.room?.canPost != true) return
+        if (state.busy || state.cachedHistory || state.mediaDraft != null || hasRawRetry() || state.room == null || state.room?.canPost != true) return
         val message = state.messages.firstOrNull { it.id == messageId && !it.deleted } ?: return
         state = state.copy(replyTarget = message)
     }
@@ -2213,7 +2229,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
     fun beginVoiceRecording(expectedAccount: String, expectedRoom: String) {
         val app = getApplication<Application>()
         if (state.identity?.id != expectedAccount || state.room?.id != expectedRoom || state.room?.canPost != true ||
-            state.busy || state.cachedHistory || !foreground || state.mediaDraft != null || state.mediaRetryUnavailable || state.replyTarget != null ||
+            state.busy || state.cachedHistory || !foreground || state.mediaDraft != null || state.mediaRetryUnavailable || hasRawRetry() || state.replyTarget != null ||
             pendingPicker != null || pendingExport != null || voiceDraft != null || calls.state.call != null ||
             androidx.core.content.ContextCompat.checkSelfPermission(app, android.Manifest.permission.RECORD_AUDIO) !=
                 android.content.pm.PackageManager.PERMISSION_GRANTED) return
@@ -2259,10 +2275,46 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
         voiceDraft = null
     }
 
+    private fun clearMediaRecovery(account: String) {
+        try { mediaReceipts.clear(account) } finally { rawUploads.clear(account) }
+    }
+
+    private fun clearAllMediaRecovery() {
+        try { mediaReceipts.clearAll() } finally { rawUploads.clearAll() }
+    }
+
+    private fun hasRawRetry() = state.rawRetry != null || state.rawRetryUnavailable
+
+    private suspend fun saveRawSource(raw: RawUpload, generation: Long): Boolean {
+        try {
+            withContext(Dispatchers.IO) { rawUploads.save(raw, generation) }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            if (raw.info.matches(state.identity?.id, state.room?.id)) state = state.copy(rawRetryUnavailable = true,
+                notice = "Could not safely save the encrypted upload source. Refresh or discard the local retry before choosing another file.")
+            return false
+        }
+        if (raw.info.matches(state.identity?.id, state.room?.id) && rawUploads.generation(raw.info.accountId) == generation) {
+            state = state.copy(rawRetry = raw.info, rawRetryUnavailable = false)
+            return true
+        }
+        return false
+    }
+
+    private suspend fun clearCancelledRaw(account: String, room: String, generation: Long) {
+        val cleared = withContext(Dispatchers.IO) {
+            runCatching { rawUploads.removeIfCurrent(account, room, generation) }.getOrDefault(false)
+        }
+        if (state.identity?.id == account && state.room?.id == room) state = state.copy(rawRetry = null,
+            rawRetryUnavailable = !cleared, notice = if (cleared) "Upload cancelled. No attachment was sent."
+            else "Upload cancelled without sending. Local copy cleanup was not confirmed; discard the retry.")
+    }
+
     fun attachVoiceRecording() {
         val draft = voiceDraft ?: return
         if (state.busy || !foreground || state.cachedHistory || state.room?.canPost != true ||
-            state.mediaDraft != null || state.mediaRetryUnavailable || state.replyTarget != null || calls.state.call != null ||
+            state.mediaDraft != null || state.mediaRetryUnavailable || hasRawRetry() || state.replyTarget != null || calls.state.call != null ||
             !draft.matches(state.identity?.id, state.room?.id)) return
         lateinit var control: MediaUploadControl
         control = MediaUploadControl { progress -> viewModelScope.launch {
@@ -2273,18 +2325,25 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
         // Copy before I/O so revocation/background can wipe the visible draft independently.
         val bytes = draft.bytes.copyOf()
         val generation = mediaReceipts.generation(draft.accountId)
+        val rawGeneration = rawUploads.generation(draft.accountId)
         work { client ->
             try {
+                val raw = RawUpload(RawUploadInfo(draft.accountId, draft.roomId, "voice-message.wav", "audio/wav", bytes.size), bytes)
+                if (!saveRawSource(raw, rawGeneration)) return@work
+                control.checkActive()
                 val uploaded = withContext(Dispatchers.IO) {
-                    client.uploadPrivateDraft(draft.accountId, draft.roomId, "voice-message.wav", "audio/wav", bytes, control)
+                    client.uploadPrivateDraft(draft.accountId, draft.roomId, raw.info.filename, raw.info.mime, bytes, control)
                 }
                 if (!control.cancelled && voiceDraft === draft && draft.matches(state.identity?.id, state.room?.id)
                     && foreground && state.room?.canPost == true) {
-                    val saved = retainUploadedDraft(client, uploaded, generation, control)
+                    val saved = retainUploadedDraft(client, uploaded, generation, rawGeneration, control)
                     if (saved) discardVoice()
-                } else withContext(Dispatchers.IO) { runCatching { client.discardPrivateDraft(uploaded) } }
+                } else {
+                    withContext(Dispatchers.IO) { runCatching { client.discardPrivateDraft(uploaded) } }
+                    if (control.cancelled) clearCancelledRaw(draft.accountId, draft.roomId, rawGeneration)
+                }
             } catch (_: UploadCancelled) {
-                if (voiceDraft === draft) state = state.copy(notice = "Upload cancelled. You can attach the recording again or discard it.")
+                clearCancelledRaw(draft.accountId, draft.roomId, rawGeneration)
             } finally {
                 bytes.fill(0)
                 if (activeUpload === control) {
@@ -2299,7 +2358,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
         if (state.cachedHistory) return false
         val account = state.identity?.id ?: return false
         val room = state.room?.takeIf { it.canPost } ?: return false
-        if (state.busy || state.mediaDraft != null || state.mediaRetryUnavailable || voiceDraft != null || state.replyTarget != null || pendingPicker != null || pendingExport != null) return false
+        if (state.busy || state.mediaDraft != null || state.mediaRetryUnavailable || hasRawRetry() || voiceDraft != null || state.replyTarget != null || pendingPicker != null || pendingExport != null) return false
         pendingPicker = account to room.id
         return true
     }
@@ -2337,15 +2396,16 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
         selectMediaInternal(capture.uri) { cameraStore.remove(capture) }
     }
 
-    // An uploaded ticket is recoverable before the user chooses Send. No attachment
-    // bytes are persisted; the exact server ticket is encrypted and saved first.
+    // The encrypted upload ticket replaces the protected raw source after
+    // upload confirmation, before the user chooses Send.
     private suspend fun retainUploadedDraft(client: VirexoApi, draft: PrivateDraft, generation: Long,
-        control: MediaUploadControl): Boolean {
+        rawGeneration: Long, control: MediaUploadControl): Boolean {
         val selected = MediaDraftState(draft)
         fun current() = selected.matches(state.identity?.id, state.room?.id) && state.room?.canPost == true &&
             mediaReceipts.generation(draft.accountId) == generation
         if (!current() || control.cancelled) {
             withContext(Dispatchers.IO) { runCatching { client.discardPrivateDraft(draft) } }
+            if (control.cancelled) clearCancelledRaw(draft.accountId, draft.conversationId, rawGeneration)
             return false
         }
         try {
@@ -2361,18 +2421,23 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
         if (control.cancelled) {
             val removed = if (mediaReceipts.generation(draft.accountId) == generation) withContext(Dispatchers.IO) {
                 val cleared = runCatching { mediaReceipts.remove(draft.accountId, draft.conversationId) }.isSuccess
+                val rawCleared = runCatching { rawUploads.removeIfCurrent(draft.accountId, draft.conversationId, rawGeneration) }.getOrDefault(false)
                 runCatching { client.discardPrivateDraft(draft) }
-                cleared
+                cleared && rawCleared
             } else true
-            if (current()) state = state.copy(mediaRetryUnavailable = !removed, notice =
+            if (current()) state = state.copy(mediaRetryUnavailable = !removed, rawRetry = null, rawRetryUnavailable = !removed, notice =
                 if (removed) "Upload cancelled. No attachment was sent."
                 else "Upload cancelled without sending; local retry cleanup was not confirmed. Forget the saved retry.")
             return false
         }
+        val rawCleared = withContext(Dispatchers.IO) {
+            runCatching { rawUploads.removeIfCurrent(draft.accountId, draft.conversationId, rawGeneration) }.getOrDefault(false)
+        }
         // Keep the encrypted ticket on a normal activity background or navigation.
         // Authoritative account or room revocation clears it via the existing store.
-        if (current()) state = state.copy(mediaDraft = selected,
-            notice = "Attachment ready. Its encrypted upload ticket is saved until you send or remove it.")
+        if (current()) state = state.copy(mediaDraft = selected, rawRetry = null, rawRetryUnavailable = false,
+            notice = if (rawCleared) "Attachment ready. Its encrypted upload ticket is saved until you send or remove it."
+            else "Attachment ready; local source cleanup is pending. Sending or removing will retry cleanup.")
         return true
     }
 
@@ -2384,8 +2449,9 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
         if (uri == null || scope == null) { cleanup(); return }
         val (account, roomId) = scope
         val generation = mediaReceipts.generation(account)
+        val rawGeneration = rawUploads.generation(account)
         if (state.identity?.id != account || state.room?.id != roomId || state.room?.canPost != true) { cleanup(); return }
-        if (state.busy || state.mediaDraft != null || state.replyTarget != null) {
+        if (state.busy || state.mediaDraft != null || hasRawRetry() || state.replyTarget != null) {
             state = state.copy(notice = "The chat changed while choosing a file. Choose it again.")
             cleanup()
             return
@@ -2395,64 +2461,141 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
             cleanup()
             return
         }
+        val control = newUploadControl(account, roomId)
+        work { client ->
+            var source: RawUpload? = null
+            try {
+                val raw = withContext(Dispatchers.IO) {
+                    val resolver = getApplication<Application>().contentResolver
+                    val mime = resolver.getType(uri) ?: throw IllegalArgumentException("Unsupported file type.")
+                    var displayName: String? = null
+                    var size: Long? = null
+                    resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { cursor ->
+                        if (cursor.moveToFirst()) {
+                            val nameColumn = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                            if (nameColumn >= 0 && !cursor.isNull(nameColumn)) displayName = cursor.getString(nameColumn)
+                            val sizeColumn = cursor.getColumnIndex(OpenableColumns.SIZE)
+                            if (sizeColumn >= 0 && !cursor.isNull(sizeColumn)) size = cursor.getLong(sizeColumn).takeIf { it >= 0 }
+                        }
+                    }
+                    val filename = MediaSelection.filename(displayName, mime)
+                    val bytes = MediaSelection.read(resolver.openInputStream(uri)
+                        ?: throw IllegalArgumentException("Could not read the selected file."), size, control::checkActive)
+                    RawUpload(RawUploadInfo(account, roomId, filename, mime, bytes.size), bytes)
+                }
+                source = raw
+                if (!saveRawSource(raw, rawGeneration)) return@work
+                uploadSavedRaw(client, raw, generation, rawGeneration, control)
+            } catch (_: UploadCancelled) {
+                clearCancelledRaw(account, roomId, rawGeneration)
+            } catch (failure: IllegalArgumentException) {
+                if (state.identity?.id == account && state.room?.id == roomId)
+                    state = state.copy(notice = failure.message ?: "Cannot attach this file.")
+            } finally {
+                source?.clear()
+                cleanup()
+                finishUpload(control)
+            }
+        }
+    }
+
+    private fun newUploadControl(account: String, room: String): MediaUploadControl {
         lateinit var control: MediaUploadControl
         control = MediaUploadControl { progress ->
             viewModelScope.launch {
-                if (activeUpload === control && !control.cancelled &&
-                    state.identity?.id == account && state.room?.id == roomId) {
+                if (activeUpload === control && !control.cancelled && state.identity?.id == account && state.room?.id == room)
                     state = state.copy(mediaUploadProgress = progress)
-                }
             }
         }
         activeUpload = control
         state = state.copy(mediaUploading = true, mediaUploadProgress = null, mediaUploadCancelling = false)
+        return control
+    }
+
+    private fun finishUpload(control: MediaUploadControl) {
+        if (activeUpload === control) {
+            activeUpload = null
+            state = state.copy(mediaUploading = false, mediaUploadProgress = null, mediaUploadCancelling = false)
+        }
+    }
+
+    private suspend fun uploadSavedRaw(client: VirexoApi, raw: RawUpload, generation: Long, rawGeneration: Long,
+        control: MediaUploadControl) {
+        val info = raw.info
+        control.checkActive()
+        if (!info.matches(state.identity?.id, state.room?.id) || state.room?.canPost != true ||
+            mediaReceipts.generation(info.accountId) != generation || rawUploads.generation(info.accountId) != rawGeneration) return
+        val uploaded = withContext(Dispatchers.IO) {
+            client.uploadPrivateDraft(info.accountId, info.roomId, info.filename, info.mime, raw.bytes, control)
+        }
+        if (control.cancelled) {
+            withContext(Dispatchers.IO) { runCatching { client.discardPrivateDraft(uploaded) } }
+            throw UploadCancelled()
+        }
+        retainUploadedDraft(client, uploaded, generation, rawGeneration, control)
+    }
+
+    fun retryRawUpload() {
+        val info = state.rawRetry ?: return
+        if (state.busy || state.cachedHistory || !foreground || state.mediaDraft != null || state.mediaRetryUnavailable ||
+            state.rawRetryUnavailable || state.replyTarget != null || state.room?.canPost != true || !info.matches(state.identity?.id, state.room?.id)) return
+        val generation = mediaReceipts.generation(info.accountId)
+        val rawGeneration = rawUploads.generation(info.accountId)
+        val control = newUploadControl(info.accountId, info.roomId)
         work { client ->
+            var source: RawUpload? = null
             try {
-                val draft = try {
-                    withContext(Dispatchers.IO) {
-                        val resolver = getApplication<Application>().contentResolver
-                        val mime = resolver.getType(uri) ?: throw IllegalArgumentException("Unsupported file type.")
-                        var displayName: String? = null
-                        var size: Long? = null
-                        resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { cursor ->
-                            if (cursor.moveToFirst()) {
-                                val nameColumn = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                                if (nameColumn >= 0 && !cursor.isNull(nameColumn)) displayName = cursor.getString(nameColumn)
-                                val sizeColumn = cursor.getColumnIndex(OpenableColumns.SIZE)
-                                if (sizeColumn >= 0 && !cursor.isNull(sizeColumn)) size = cursor.getLong(sizeColumn).takeIf { it >= 0 }
-                            }
-                        }
-                        val filename = MediaSelection.filename(displayName, mime)
-                        val bytes = MediaSelection.read(resolver.openInputStream(uri)
-                            ?: throw IllegalArgumentException("Could not read the selected file."), size, control::checkActive)
-                        try { client.uploadPrivateDraft(account, roomId, filename, mime, bytes, control) }
-                        finally { bytes.fill(0) }
+                // Confirm current access before retrieving local bytes, then the actual upload
+                // endpoint independently checks authorization again.
+                val details = try { withContext(Dispatchers.IO) { client.conversationDetails(info.accountId, info.roomId) } }
+                catch (failure: ApiFailure) {
+                    if (failure.status in setOf(403, 404)) {
+                        rawUploads.markRevoked(info.accountId, info.roomId)
+                        withContext(Dispatchers.IO) { runCatching { rawUploads.removeRevoked(info.accountId, info.roomId) } }
                     }
-                } catch (_: UploadCancelled) {
-                    if (state.identity?.id == account && state.room?.id == roomId)
-                        state = state.copy(notice = "Upload cancelled. No attachment was sent; any unconfirmed draft expires on the server.")
-                    return@work
-                } catch (failure: IllegalArgumentException) {
-                    state = state.copy(notice = failure.message ?: "Cannot attach this file.")
+                    throw failure
+                }
+                if (!details.canPost || !info.matches(state.identity?.id, state.room?.id)) {
+                    state = state.copy(rawRetry = null, notice = "Posting access is unavailable. Refresh the conversation.")
                     return@work
                 }
-                if (!control.cancelled && state.identity?.id == account && state.room?.id == roomId && state.room?.canPost == true) {
-                    retainUploadedDraft(client, draft, generation, control)
-                } else {
-                    // Do not expose a late upload in a different account/chat. Server cleanup also expires drafts.
+                val raw = try {
                     withContext(Dispatchers.IO) {
-                        try { client.discardPrivateDraft(draft) } catch (cancelled: CancellationException) { throw cancelled }
-                        catch (_: Exception) { }
+                        check(rawUploads.generation(info.accountId) == rawGeneration)
+                        checkNotNull(rawUploads.read(info.accountId, info.roomId))
                     }
-                    if (control.cancelled && state.identity?.id == account && state.room?.id == roomId)
-                        state = state.copy(notice = "Upload cancelled. No attachment was sent.")
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    state = state.copy(rawRetry = null, rawRetryUnavailable = true,
+                        notice = "Could not open the encrypted upload source. Refresh or discard the local copy.")
+                    return@work
                 }
+                source = raw
+                if (raw.info != info) {
+                    state = state.copy(rawRetry = null, rawRetryUnavailable = true, notice = "Upload source changed; refresh before retrying.")
+                    return@work
+                }
+                uploadSavedRaw(client, raw, generation, rawGeneration, control)
+                if (state.mediaDraft != null && voiceDraft != null) discardVoice()
+            } catch (_: UploadCancelled) {
+                clearCancelledRaw(info.accountId, info.roomId, rawGeneration)
             } finally {
-                cleanup()
-                if (activeUpload === control) {
-                    activeUpload = null
-                    state = state.copy(mediaUploading = false, mediaUploadProgress = null, mediaUploadCancelling = false)
-                }
+                source?.clear()
+                finishUpload(control)
+            }
+        }
+    }
+
+    fun discardRawUpload() {
+        val account = state.identity?.id ?: return
+        val room = state.room?.id ?: return
+        if (state.busy || state.cachedHistory || !hasRawRetry() || state.mediaDraft != null) return
+        work {
+            withContext(Dispatchers.IO) { rawUploads.remove(account, room) }
+            if (state.identity?.id == account && state.room?.id == room) {
+                if (voiceDraft?.matches(account, room) == true) discardVoice()
+                state = state.copy(rawRetry = null, rawRetryUnavailable = false, notice = "Local upload copy discarded. No new attachment was sent.")
             }
         }
     }
@@ -2470,8 +2613,11 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
         if (selected.attempt != null) {
             // An ambiguous send may already be committed. Never claim this removes a sent message.
             work {
-                withContext(Dispatchers.IO) { mediaReceipts.remove(selected.draft.accountId, selected.draft.conversationId) }
-                if (state.mediaDraft == selected) state = state.copy(mediaDraft = null, mediaRetryUnavailable = false, composer = "",
+                withContext(Dispatchers.IO) {
+                    rawUploads.remove(selected.draft.accountId, selected.draft.conversationId)
+                    mediaReceipts.remove(selected.draft.accountId, selected.draft.conversationId)
+                }
+                if (state.mediaDraft == selected) state = state.copy(mediaDraft = null, mediaRetryUnavailable = false, rawRetry = null, rawRetryUnavailable = false, composer = "",
                     notice = "Local retry discarded. Refresh messages to check whether it was sent.")
             }
             return
@@ -2480,6 +2626,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
             withContext(Dispatchers.IO) {
                 try { client.discardPrivateDraft(selected.draft) }
                 catch (failure: ApiFailure) { if (failure.status !in setOf(404, 410)) throw failure }
+                rawUploads.remove(selected.draft.accountId, selected.draft.conversationId)
                 mediaReceipts.remove(selected.draft.accountId, selected.draft.conversationId)
             }
             if (state.mediaDraft == selected) state = state.copy(mediaDraft = null, mediaRetryUnavailable = false)
@@ -2491,9 +2638,9 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
         val room = state.room?.id ?: return
         if (state.busy || !state.mediaRetryUnavailable || state.cachedHistory) return
         work {
-            withContext(Dispatchers.IO) { mediaReceipts.remove(account, room) }
+            withContext(Dispatchers.IO) { rawUploads.remove(account, room); mediaReceipts.remove(account, room) }
             if (state.identity?.id == account && state.room?.id == room) {
-                state = state.copy(mediaRetryUnavailable = false,
+                state = state.copy(mediaRetryUnavailable = false, rawRetry = null, rawRetryUnavailable = false,
                     notice = "Local retry discarded. Refresh messages to check whether it was sent.")
             }
         }
@@ -2512,7 +2659,10 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
             // Preserve the exact claim ticket, caption and idempotency key before any network write.
             val generation = mediaReceipts.generation(account.id)
             try {
-                withContext(Dispatchers.IO) { mediaReceipts.save(prepared, generation) }
+                withContext(Dispatchers.IO) {
+                    mediaReceipts.save(prepared, generation)
+                    rawUploads.remove(account.id, room.id)
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
@@ -2537,7 +2687,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (check: Exception) {
-                    state = state.copy(room = null, forwardText = null, reportDraft = null, syncedDraft = null, draftSyncNotice = null, cachedHistory = false, cachedAt = null, groupState = null, threadState = null, pollState = null, searchState = null, galleryState = null, muteState = null, directContactState = null, mediaDraft = null, mediaRetryUnavailable = false, imagePreview = null, reactionUncertain = emptySet(), messages = emptyList(),
+                    state = state.copy(room = null, forwardText = null, reportDraft = null, syncedDraft = null, draftSyncNotice = null, cachedHistory = false, cachedAt = null, groupState = null, threadState = null, pollState = null, searchState = null, galleryState = null, muteState = null, directContactState = null, mediaDraft = null, mediaRetryUnavailable = false, rawRetry = null, rawRetryUnavailable = false, imagePreview = null, reactionUncertain = emptySet(), messages = emptyList(),
                         olderCursor = null, unreadCount = null, replyTarget = null, composer = "")
                     throw check
                 }
@@ -2557,6 +2707,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
     }
 
     fun send() {
+        if (hasRawRetry() || state.mediaRetryUnavailable) return
         val room = state.room ?: return
         if (!room.canPost) return
         val account = state.identity ?: return
@@ -2592,7 +2743,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
             withContext(Dispatchers.IO) {
                 try {
                     if (accountId != null) {
-                        try { historyCache.clear(accountId) } finally { try { mediaReceipts.clear(accountId) } finally { store.discardAccount(accountId) } }
+                        try { historyCache.clear(accountId) } finally { try { clearMediaRecovery(accountId) } finally { store.discardAccount(accountId) } }
                     }
                 } finally {
                     api.logout()
@@ -2744,7 +2895,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
                     loadRoom(api, room)
                 } catch (check: Exception) {
                     // Do not retain private room content when an access denial cannot be revalidated.
-                    state = state.copy(room = null, forwardText = null, reportDraft = null, syncedDraft = null, draftSyncNotice = null, cachedHistory = false, cachedAt = null, groupState = null, threadState = null, pollState = null, searchState = null, galleryState = null, muteState = null, directContactState = null, mediaDraft = null, mediaRetryUnavailable = false, imagePreview = null, reactionUncertain = emptySet(), messages = emptyList(), olderCursor = null,
+                    state = state.copy(room = null, forwardText = null, reportDraft = null, syncedDraft = null, draftSyncNotice = null, cachedHistory = false, cachedAt = null, groupState = null, threadState = null, pollState = null, searchState = null, galleryState = null, muteState = null, directContactState = null, mediaDraft = null, mediaRetryUnavailable = false, rawRetry = null, rawRetryUnavailable = false, imagePreview = null, reactionUncertain = emptySet(), messages = emptyList(), olderCursor = null,
                         unreadCount = null, replyTarget = null, composer = "")
                     throw check
                 }
@@ -2764,6 +2915,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
         val accountId = state.identity?.id ?: return
         val generation = historyCache.generation(accountId)
         val retryGeneration = mediaReceipts.generation(accountId)
+        val rawGeneration = rawUploads.generation(accountId)
         val (details, page) = try {
             withContext(Dispatchers.IO) {
                 api.conversationDetails(accountId, room.id) to api.messagePage(room.id, expectedAccountId = accountId)
@@ -2771,14 +2923,18 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
         } catch (failure: Exception) {
             if (failure is ApiFailure && failure.status in setOf(403, 404)) {
                 mediaReceipts.markRevoked(accountId, room.id)
-                withContext(Dispatchers.IO) { runCatching { mediaReceipts.removeRevoked(accountId, room.id) } }
+                rawUploads.markRevoked(accountId, room.id)
+                withContext(Dispatchers.IO) {
+                    runCatching { mediaReceipts.removeRevoked(accountId, room.id) }
+                    runCatching { rawUploads.removeRevoked(accountId, room.id) }
+                }
             }
             if (!cacheEligible(failure) || state.mediaDraft != null) throw failure
             val cached = withContext(Dispatchers.IO) { historyCache.history(accountId, room.id) } ?: throw failure
             if (state.identity?.id == accountId && state.room?.id == room.id) {
                 stopTyping()
                 state = state.copy(room = cached.room, messages = cached.messages, cachedHistory = true,
-                    cachedAt = cached.savedAt, replyTarget = null, imagePreview = null, mediaRetryUnavailable = false, reactionUncertain = emptySet(),
+                    cachedAt = cached.savedAt, replyTarget = null, imagePreview = null, mediaRetryUnavailable = false, rawRetry = null, rawRetryUnavailable = false, reactionUncertain = emptySet(),
                     olderCursor = null, unreadCount = null, typingUsers = emptySet(), groupState = null,
                     threadState = null, pollState = null, searchState = null, galleryState = null, muteState = null,
                     notice = "Offline text copy. Access and updates will be checked when you reconnect.")
@@ -2795,14 +2951,25 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
         if (state.identity?.id != accountId || state.room?.id != room.id ||
             mediaReceipts.generation(accountId) != retryGeneration) return
         val restoredMedia = recovery.getOrNull()
+        val rawRecovery = if (details.canPost && state.mediaDraft == null && recovery.isSuccess && restoredMedia == null) {
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    check(rawUploads.revalidate(accountId, room.id, rawGeneration))
+                    rawUploads.info(accountId, room.id)
+                }
+            }
+        } else Result.success(null)
+        if (state.identity?.id != accountId || state.room?.id != room.id ||
+            rawUploads.generation(accountId) != rawGeneration || mediaReceipts.generation(accountId) != retryGeneration) return
         val target = state.replyTarget
         val updatedTarget = target?.let { selected -> page.messages.firstOrNull { it.id == selected.id } }
         // Drop earlier cached pages (including old reply previews) on fresh authorization.
-        state = state.copy(room = details, messages = page.messages, replyTarget = if (restoredMedia != null) null else updatedTarget,
+        state = state.copy(room = details, messages = page.messages, replyTarget = if (restoredMedia != null || rawRecovery.getOrNull() != null) null else updatedTarget,
             cachedHistory = false, cachedAt = null,
             reactionUncertain = emptySet(),
             mediaDraft = state.mediaDraft?.takeIf { details.canPost && it.matches(accountId, room.id) } ?: restoredMedia,
             mediaRetryUnavailable = recovery.isFailure,
+            rawRetry = rawRecovery.getOrNull(), rawRetryUnavailable = rawRecovery.isFailure,
             composer = restoredMedia?.attempt?.caption ?: state.composer,
             imagePreview = state.imagePreview?.takeIf { it.target.matches(accountId, room.id, page.messages) },
             olderCursor = page.next, unreadCount = page.unreadCount,
@@ -2813,6 +2980,8 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
                 restoredMedia != null && !restoredMedia.draft.expiresAt.isAfter(java.time.Instant.now()) ->
                     "Recovered an expired unsent attachment. Remove it and choose the file again."
                 restoredMedia != null -> "Recovered an uploaded attachment. Send or remove it; no message was sent."
+                rawRecovery.isFailure -> "Could not open the encrypted upload source. Refresh or discard it."
+                rawRecovery.getOrNull() != null -> "Recovered an unfinished upload. Retry explicitly or discard the local copy."
                 target != null && updatedTarget == null -> "Reply target is no longer loaded. Your text is retained; select the target again."
                 else -> state.notice
             })
@@ -2845,7 +3014,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
                         chats = if (state.cachedInbox) emptyList() else state.chats, cachedInbox = false)
                 }
                 if (failure.status == 401 && failure.code != "SESSION_STORAGE_FAILED") {
-                    state.identity?.id?.let { account -> withContext(Dispatchers.IO) { runCatching { mediaReceipts.clear(account) } } }
+                    state.identity?.id?.let { account -> withContext(Dispatchers.IO) { runCatching { clearMediaRecovery(account) } } }
                 }
                 val copy = when {
                     failure.code == "SESSION_STORAGE_FAILED" -> {
@@ -2868,7 +3037,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
                     }
                     403, 404 -> state.copy(
                         communityState = null, savedRows = null, savedCursor = null,
-                        room = null, forwardText = null, reportDraft = null, syncedDraft = null, draftSyncNotice = null, cachedHistory = false, cachedAt = null, groupState = null, threadState = null, pollState = null, searchState = null, galleryState = null, muteState = null, directContactState = null, mediaDraft = null, mediaRetryUnavailable = false, imagePreview = null, reactionUncertain = emptySet(), messages = emptyList(), composer = "", replyTarget = null, olderCursor = null, unreadCount = null,
+                        room = null, forwardText = null, reportDraft = null, syncedDraft = null, draftSyncNotice = null, cachedHistory = false, cachedAt = null, groupState = null, threadState = null, pollState = null, searchState = null, galleryState = null, muteState = null, directContactState = null, mediaDraft = null, mediaRetryUnavailable = false, rawRetry = null, rawRetryUnavailable = false, imagePreview = null, reactionUncertain = emptySet(), messages = emptyList(), composer = "", replyTarget = null, olderCursor = null, unreadCount = null,
                         notice = "This action or conversation is not available. Refresh the inbox.",
                     )
                     429 -> state.copy(notice = "Too many attempts. Wait before trying again.")

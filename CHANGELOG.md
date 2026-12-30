@@ -170,3 +170,5 @@
 - Native: explicit group and mention push choices with account-wide privacy consent and live preference validation.
 
 - Preserve uploaded but unsent attachment tickets in the encrypted room receipt store; restore without auto-sending, reject expired unsent tickets, transition only the original ticket to an immutable explicit attempt, and retain version-one decoding compatibility.
+
+- Add bounded Android Keystore-encrypted raw attachment retention, explicit interrupted-upload retry/discard, protected account/room generation checks, cleanup after durable ticket transition, and codec/compiled instrumentation coverage.

@@ -717,7 +717,25 @@ private fun ConversationPane(ui: ChatUi, model: ChatViewModel) {
                     text = { Text("This only removes the retry record. A message may already have been sent.") },
                     confirmButton = { TextButton(onClick = { forget = false; model.forgetUnavailableMediaRetry() }) { Text("Forget") } },
                     dismissButton = { TextButton(onClick = { forget = false }) { Text("Cancel") } })
+            } else if ((ui.rawRetry != null || ui.rawRetryUnavailable) && !ui.cachedHistory) {
+                var confirmDiscard by remember(room.id) { mutableStateOf(false) }
+                val source = ui.rawRetry
+                Text(if (source != null) "${source.filename} · ${(source.size + 1023) / 1024} KiB"
+                    else "Saved local upload unavailable", style = MaterialTheme.typography.bodyMedium)
+                Text("Encrypted local copy. Retry is explicit; no attachment message is sent until you choose Send.",
+                    style = MaterialTheme.typography.bodySmall)
+                Row {
+                    if (source != null && !ui.rawRetryUnavailable) TextButton(onClick = model::retryRawUpload, enabled = !ui.busy) { Text("Retry upload") }
+                    TextButton(onClick = { confirmDiscard = true }, enabled = !ui.busy) { Text("Discard local file") }
+                }
+                if (confirmDiscard) AlertDialog(onDismissRequest = { confirmDiscard = false },
+                    title = { Text("Discard the unfinished upload?") },
+                    text = { Text("This removes Virexo's encrypted local copy; the original file is unchanged.") },
+                    confirmButton = { TextButton(onClick = { confirmDiscard = false; model.discardRawUpload() }) { Text("Discard") } },
+                    dismissButton = { TextButton(onClick = { confirmDiscard = false }) { Text("Keep") } })
             } else if (ui.replyTarget == null && !ui.cachedHistory) {
+                Text("Selected files are kept encrypted on this device until upload completes or you discard them. Up to three unfinished uploads per account.",
+                    style = MaterialTheme.typography.bodySmall)
                 TextButton(onClick = {
                     if (model.beginMediaPicker()) {
                         try { picker.launch(MediaSelection.pickerTypes) }
@@ -749,7 +767,7 @@ private fun ConversationPane(ui: ChatUi, model: ChatViewModel) {
                     }, enabled = !ui.busy && model.calls.state.call == null) { Text("Record voice") }
                 }
             }
-            if (selected == null && ui.replyTarget == null && !ui.cachedHistory) {
+            if (selected == null && ui.rawRetry == null && !ui.rawRetryUnavailable && ui.replyTarget == null && !ui.cachedHistory) {
                 var draftToolsOpen by remember(room.id) { mutableStateOf(false) }
                 var confirmClearDraft by remember(room.id) { mutableStateOf(false) }
                 TextButton(onClick = { draftToolsOpen = !draftToolsOpen }, enabled = !ui.busy) {
@@ -787,7 +805,7 @@ private fun ConversationPane(ui: ChatUi, model: ChatViewModel) {
                 )
                 TextButton(
                     onClick = model::send,
-                    enabled = !ui.busy && !expiredUnsent && !ui.mediaRetryUnavailable && (ui.composer.isNotBlank() || selected != null) && ui.replyTarget?.deleted != true,
+                    enabled = !ui.busy && !expiredUnsent && !ui.mediaRetryUnavailable && ui.rawRetry == null && !ui.rawRetryUnavailable && (ui.composer.isNotBlank() || selected != null) && ui.replyTarget?.deleted != true,
                 ) { Text(if (selected?.attempt != null) "Retry" else if (ui.cachedHistory) "Queue" else "Send") }
             }
         }
