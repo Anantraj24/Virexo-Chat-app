@@ -1,4 +1,5 @@
 import { ACTIVE_MS, callView, expireCall, expiresAt, newDirectCall } from './directCallContract.js';
+import { hasDirectBlock } from '../directContactBlocks.js';
 import { maySignalCall, nextCallTransition } from './callState.js';
 
 const codes = new Set(['accept', 'cancel', 'decline', 'busy', 'hangup']);
@@ -32,7 +33,8 @@ export function createDirectCallService(prisma, { clock = Date.now } = {}) {
           SELECT id, "accountStatus" FROM "User"
           WHERE id IN (${actor.userId}, ${peer}) ORDER BY id FOR NO KEY UPDATE
         `;
-        if (users.length !== 2 || users.some(({ accountStatus }) => accountStatus !== 'active')) return missing();
+        if (users.length !== 2 || users.some(({ accountStatus }) => accountStatus !== 'active')
+          || await hasDirectBlock(tx, actor.userId, peer)) return missing();
         const live = await tx.$queryRaw`
           SELECT * FROM "DirectCall" WHERE state IN ('ringing', 'active')
           AND ("callerId" IN (${actor.userId}, ${peer}) OR "calleeId" IN (${actor.userId}, ${peer}))

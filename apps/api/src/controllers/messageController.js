@@ -9,6 +9,7 @@ import { getIO } from '../socket/socketServer.js';
 import { deleteResource } from '../services/cloudinary.js';
 import { deleteMessageAttachments } from '../services/privateMediaCleanup.js';
 import { claimPrivateDrafts, isPrivateAttachment, privateMediaEnabled } from '../services/privateAttachmentService.js';
+import { denyBlockedDirectPost } from '../services/directContactBlocks.js';
 import { queueDirectWake, queueDirectBrowserWake } from '../services/push/pushWakeQueue.js';
 import { triggerNotification } from './notificationController.js';
 
@@ -104,6 +105,7 @@ export async function createMessage(req, res, next) {
         if (existing) return { message: existing, isExisting: true };
       }
 
+      await denyBlockedDirectPost(tx, threads[0], currentUserId);
       if (!canPostInConversation(threads[0], stillMember.role)) {
         throw new ForbiddenError('Only the owner or an admin can post announcements.', 'ANNOUNCEMENT_POSTING_RESTRICTED');
       }
@@ -874,6 +876,7 @@ export async function forwardMessage(req, res, next) {
           return { message: existing, isExisting: true, direct: rooms[0].type === 'direct' };
         }
       }
+      await denyBlockedDirectPost(tx, rooms[0], currentUserId);
       if (!canPostInConversation(rooms[0], member.role)) {
         throw new ForbiddenError('Only the owner or an admin can post announcements.', 'ANNOUNCEMENT_POSTING_RESTRICTED');
       }

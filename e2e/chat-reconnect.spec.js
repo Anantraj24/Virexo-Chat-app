@@ -980,3 +980,65 @@ test('community directory can create, discover and join a public space without e
     await Promise.all([creator.close(), outsider.close()]);
   }
 });
+
+test('blocks and unblocks a contact from the real web controls without deleting history', async ({ browser }) => {
+  const baseURL = 'http://127.0.0.1:4178';
+  const owner = await browser.newContext({ baseURL });
+  const peer = await browser.newContext({ baseURL });
+  try {
+    const a = await signUp(owner, 'block_a');
+    const b = await signUp(peer, 'block_b');
+    const direct = await owner.request.post(`${api}/conversations/direct`, {
+      headers: a.headers, data: { recipientId: b.user.id },
+    });
+    expect(direct.status()).toBe(201);
+    const { data: { conversation: { id } } } = await direct.json();
+    const send = (context, actor, content) => context.request.post(`${api}/messages`, {
+      headers: actor.headers, data: { conversationId: id, content, idempotencyKey: randomUUID() },
+    });
+    expect((await send(peer, b, 'History before blocking')).status()).toBe(201);
+    const page = await owner.newPage();
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    await page.goto('/');
+    const openChat = async () => {
+      await page.getByRole('navigation', { name: 'Conversations' }).getByRole('link', { name: new RegExp(b.user.username) }).click();
+      await expect(page.getByText('History before blocking', { exact: true })).toBeVisible();
+      await page.getByRole('button', { name: 'Conversation details', exact: true }).click();
+    };
+    await openChat();
+    const panel = page.getByRole('dialog', { name: 'Conversation details' });
+    await panel.getByRole('button', { name: 'Block direct contact', exact: true }).click();
+    await panel.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(panel.getByText('You have not blocked this contact.')).toBeVisible();
+    await panel.getByRole('button', { name: 'Block direct contact', exact: true }).click();
+    await panel.getByRole('button', { name: 'Confirm block', exact: true }).click();
+    await expect(panel.getByText('You blocked this contact.')).toBeVisible();
+    expect((await send(peer, b, 'Blocked direct message')).status()).toBe(403);
+    expect((await send(owner, a, 'Blocked outgoing message')).status()).toBe(403);
+    const other = await peer.request.get(`${api}/users/${a.user.id}/block`, { headers: b.headers });
+    expect(other.status()).toBe(200);
+    expect((await other.json()).data.blocked).toBe(false);
+    await panel.getByRole('button', { name: 'Close details' }).click();
+    await expect(page.getByText('History before blocking', { exact: true })).toBeVisible();
+    await expect(page.getByText('Blocked direct message', { exact: true })).toHaveCount(0);
+    await page.getByRole('link', { name: 'Settings', exact: true }).click();
+    await page.getByRole('button', { name: 'Privacy & Security' }).click();
+    const blocked = page.getByRole('region', { name: 'Blocked contacts' });
+    await blocked.getByRole('button', { name: 'View blocked contacts' }).click();
+    await blocked.getByRole('button', { name: `Unblock ${b.user.username}` }).click();
+    await expect(blocked.getByText('No blocked contacts.')).toBeVisible();
+    const own = await owner.request.get(`${api}/users/${b.user.id}/block`, { headers: a.headers });
+    expect(own.status()).toBe(200);
+    expect((await own.json()).data.blocked).toBe(false);
+    expect((await send(peer, b, 'Message after unblocking')).status()).toBe(201);
+    await page.getByRole('link', { name: 'Virexo', exact: true }).click();
+    await openChat();
+    await expect(panel.getByText('You have not blocked this contact.')).toBeVisible();
+    await panel.getByRole('button', { name: 'Close details' }).click();
+    await expect(page.getByText('Message after unblocking', { exact: true })).toBeVisible();
+    expect(errors).toEqual([]);
+  } finally {
+    await Promise.all([owner.close(), peer.close()]);
+  }
+});

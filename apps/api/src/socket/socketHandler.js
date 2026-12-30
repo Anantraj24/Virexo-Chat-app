@@ -4,6 +4,7 @@ import { env } from '../config/env.js';
 import { setupCallSignal } from './callSignalHandler.js';
 import { presenceManager } from './presenceManager.js';
 import { trackDistributedPresence } from './distributedPresence.js';
+import { hasDirectBlock } from '../services/directContactBlocks.js';
 import { markDelivered, markRead, syncReceiptsForUser } from '../services/receiptService.js';
 
 function sendAck(ack, result) {
@@ -18,6 +19,7 @@ export function setupSocketHandlers(io, socket) {
   const userId = socket.userId;
   const user = socket.user;
   const typingTimers = new Map();
+  const typingChecks = new Map();
 
   socket.join(`user:${userId}`);
   setupCallSignal(io, socket);
@@ -65,6 +67,7 @@ export function setupSocketHandlers(io, socket) {
   }
 
   function stopTyping(conversationId) {
+    typingChecks.delete(conversationId);
     const timer = typingTimers.get(conversationId);
     if (!timer) return;
     clearTimeout(timer);
@@ -103,20 +106,34 @@ export function setupSocketHandlers(io, socket) {
     sendAck(ack, { success: true, syncData });
   });
 
-  socket.on(SOCKET_EVENTS.TYPING_START, (data) => {
+  socket.on(SOCKET_EVENTS.TYPING_START, async (data) => {
     const conversationId = parseConversationId(data);
-    if (!conversationId || !socket.rooms.has(`conversation:${conversationId}`)) return;
-
-    const existing = typingTimers.get(conversationId);
-    if (existing) {
-      existing.refresh();
-      return;
+    if (!conversationId || !socket.rooms.has(`conversation:${conversationId}`) ||
+        typingChecks.has(conversationId) || typingChecks.size >= 32) return;
+    const check = {};
+    typingChecks.set(conversationId, check);
+    const current = () => socket.connected && socket.rooms.has(`conversation:${conversationId}`) &&
+      typingChecks.get(conversationId) === check;
+    try {
+      const room = await prisma.conversation.findFirst({
+        where: { id: conversationId, members: { some: { userId } } },
+        select: { type: true, members: { where: { userId: { not: userId } }, select: { userId: true }, take: 2 } },
+      });
+      const allowed = room && (room.type !== 'direct' ||
+        (room.members.length === 1 && !await hasDirectBlock(prisma, userId, room.members[0].userId)));
+      if (!current()) return;
+      if (!allowed) { stopTyping(conversationId); return; }
+      const existing = typingTimers.get(conversationId);
+      if (existing) { existing.refresh(); return; }
+      typingUpdate(conversationId, true);
+      const timer = setTimeout(() => stopTyping(conversationId), 5000);
+      timer.unref();
+      typingTimers.set(conversationId, timer);
+    } catch {
+      if (current()) stopTyping(conversationId);
+    } finally {
+      if (typingChecks.get(conversationId) === check) typingChecks.delete(conversationId);
     }
-
-    typingUpdate(conversationId, true);
-    const timer = setTimeout(() => stopTyping(conversationId), 5000);
-    timer.unref();
-    typingTimers.set(conversationId, timer);
   });
 
   socket.on(SOCKET_EVENTS.TYPING_STOP, (data) => {
@@ -125,6 +142,7 @@ export function setupSocketHandlers(io, socket) {
   });
 
   socket.on('disconnecting', () => {
+    typingChecks.clear();
     for (const conversationId of typingTimers.keys()) stopTyping(conversationId);
   });
 

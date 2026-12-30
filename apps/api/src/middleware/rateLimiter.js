@@ -136,3 +136,8 @@ export const reportMutationLimiter = createAccountRateLimiter({
   max: 10,
   message: 'Too many reports. Please try again later.',
 });
+
+export const contactBlockLimiter = createAccountRateLimiter({
+  scope: 'contact-block', windowMs: 60_000, max: 20,
+  message: 'Too many contact preference changes. Try again shortly.',
+});

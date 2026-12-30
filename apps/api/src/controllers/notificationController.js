@@ -2,6 +2,7 @@ import prisma from '../config/prisma.js';
 import { Prisma } from '@prisma/client';
 import { BadRequestError } from '../utils/errors.js';
 import { createApiResponse, SOCKET_EVENTS } from '@virexo/shared';
+import { hasDirectBlock } from '../services/directContactBlocks.js';
 import { getIO } from '../socket/socketServer.js';
 
 // Historical notices can contain private message or group context. Re-evaluate
@@ -133,12 +134,12 @@ function mentionsAllowed(settings) {
   }
 }
 
-async function visibleMessageRecipient(tx, entityId, recipientId) {
+async function visibleMessageRecipient(tx, entityId, recipientId, actorId) {
   const message = await tx.message.findFirst({
     where: { id: entityId, isDeleted: false, conversation: { members: { some: { userId: recipientId } } } },
-    select: { conversationId: true },
+    select: { conversationId: true, conversation: { select: { type: true } } },
   });
-  if (!message) return false;
+  if (!message || (message.conversation.type === 'direct' && await hasDirectBlock(tx, recipientId, actorId))) return false;
   // The same member row is locked by the mute setter. Check the preference
   // only after taking the lock so new message notices respect committed changes.
   const [member] = await tx.$queryRaw`
@@ -185,7 +186,7 @@ async function deliverNotification({
         WHERE "id" = ${recipientId} AND "accountStatus" = 'active' FOR NO KEY UPDATE
       `;
       if (!recipient || (type === 'mention' && !mentionsAllowed(recipient.notificationSettings))) return null;
-      if (entityModel === 'Message' && !await visibleMessageRecipient(tx, entityId, recipientId)) return null;
+      if (entityModel === 'Message' && !await visibleMessageRecipient(tx, entityId, recipientId, actorId)) return null;
       if (entityModel === 'Conversation' && !await lockConversationRecipient(tx, entityId, recipientId)) return null;
       const existing = await tx.notification.findFirst({
         where: { recipientId, actorId, type, entityId, isRead: false },
@@ -203,10 +204,15 @@ async function deliverNotification({
         where: { id: recipientId, accountStatus: 'active' }, select: { notificationSettings: true },
       });
       if (!recipient || type === 'mention' && !mentionsAllowed(recipient.notificationSettings)) return result.notification;
-      if (entityModel === 'Message' && !await prisma.message.findFirst({
-        where: { id: entityId, isDeleted: false, conversation: { members: { some: { userId: recipientId, mute: { is: null } } } } },
-        select: { id: true },
-      })) return result.notification;
+      if (entityModel === 'Message') {
+        const visibleMessage = await prisma.message.findFirst({
+          where: { id: entityId, isDeleted: false, conversation: { members: { some: { userId: recipientId, mute: { is: null } } } } },
+          select: { conversation: { select: { type: true } } },
+        });
+        if (!visibleMessage || (visibleMessage.conversation.type === 'direct' && await hasDirectBlock(prisma, recipientId, actorId))) {
+          return result.notification;
+        }
+      }
       if (entityModel === 'Conversation' && !await prisma.conversationMember.findUnique({
         where: { userId_conversationId: { userId: recipientId, conversationId: entityId } }, select: { id: true },
       })) return result.notification;

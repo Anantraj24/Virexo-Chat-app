@@ -221,6 +221,40 @@ describe('Socket.IO Real-Time Foundation Integration Tests', () => {
     client2.disconnect();
   }, 25000);
 
+  it('suppresses new and refreshed typing for blocked direct peers while preserving shared-group typing', async () => {
+    const a = await createTestUser('block_typer_a', 'block_a@example.test');
+    const b = await createTestUser('block_typer_b', 'block_b@example.test');
+    const c = await createTestUser('block_typer_c', 'block_c@example.test');
+    const direct = await prisma.conversation.create({ data: {
+      type: 'direct', members: { create: [{ userId: a.user.id }, { userId: b.user.id }] },
+    } });
+    const group = await prisma.conversation.create({ data: {
+      type: 'group', name: 'Shared block fixture',
+      members: { create: [{ userId: a.user.id }, { userId: b.user.id }, { userId: c.user.id }] },
+    } });
+    const sender = createSocketClient(a.token);
+    const viewer = createSocketClient(b.token);
+    await Promise.all([waitConnected(sender), waitConnected(viewer)]);
+    for (const socket of [sender, viewer]) {
+      for (const room of [direct, group]) expect(await socket.timeout(2000).emitWithAck(SOCKET_EVENTS.JOIN_CONVERSATION, { conversationId: room.id })).toMatchObject({ success: true });
+    }
+    const events = [];
+    viewer.on(SOCKET_EVENTS.TYPING_INDICATOR, event => events.push(event));
+    sender.emit(SOCKET_EVENTS.TYPING_START, { conversationId: direct.id });
+    await expect.poll(() => events.filter(event => event.conversationId === direct.id).map(event => event.isTyping)).toEqual([true]);
+    await prisma.directContactBlock.create({ data: { ownerId: b.user.id, peerId: a.user.id } });
+    sender.emit(SOCKET_EVENTS.TYPING_START, { conversationId: direct.id });
+    await expect.poll(() => events.filter(event => event.conversationId === direct.id).map(event => event.isTyping)).toEqual([true, false]);
+    sender.emit(SOCKET_EVENTS.TYPING_START, { conversationId: direct.id });
+    sender.emit(SOCKET_EVENTS.TYPING_START, { conversationId: group.id });
+    await expect.poll(() => events.some(event => event.conversationId === group.id && event.isTyping)).toBe(true);
+    await wait(200);
+    expect(events.filter(event => event.conversationId === direct.id).map(event => event.isTyping)).toEqual([true, false]);
+    await prisma.directContactBlock.deleteMany();
+    sender.emit(SOCKET_EVENTS.TYPING_START, { conversationId: direct.id });
+    await expect.poll(() => events.filter(event => event.conversationId === direct.id).map(event => event.isTyping)).toEqual([true, false, true]);
+  }, 15000);
+
   it('should broadcast message:new event to room members when a message is sent', async () => {
     const user1 = await createTestUser('msg_sender', 'msgsend@example.com');
     const user2 = await createTestUser('msg_listener', 'msglisten@example.com');

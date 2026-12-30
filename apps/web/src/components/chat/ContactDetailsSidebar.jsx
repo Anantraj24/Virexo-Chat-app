@@ -1,4 +1,5 @@
 import { ConversationMedia } from './ConversationMedia.jsx';
+import { DirectContactControl } from './DirectContactControl.jsx';
 import { ConversationNotificationControl } from './ConversationNotificationControl.jsx';
 import { localPrivateMedia, isPrivateAttachmentPath } from '../../api/mediaApi.js';
 import { PrivateAttachmentDownload } from './PrivateAttachmentDownload.jsx';
@@ -30,6 +31,8 @@ export function ContactDetailsSidebar({ recipient, conversation, onClose, messag
         </div>
         {notificationPreferenceEnabled && accountId && conversation?.id &&
           <ConversationNotificationControl key={`${accountId}:${conversation.id}`} accountId={accountId} conversationId={conversation.id} />}
+        {notificationPreferenceEnabled && accountId && recipient?.id && recipient.id !== accountId && conversation?.type === 'direct' &&
+          <DirectContactControl key={`${accountId}:${recipient.id}`} accountId={accountId} peerId={recipient.id} />}
         <h3>Shared files</h3>
         {localPrivateMedia && conversation?.id ? <ConversationMedia key={conversation.id} roomId={conversation.id} /> : attachments.length ? <ul>{attachments.map((file, i) => <li key={file.id || `${file.url}:${i}`}>{isPrivateAttachmentPath(file.url) ? <PrivateAttachmentDownload attachment={file} /> : <a href={file.url} target="_blank" rel="noreferrer"><FileText size={16} aria-hidden="true" /> {file.filename || 'Attachment'}</a>}</li>)}</ul> : <p className="vx-list-state">No shared files in the loaded messages.</p>}
       </div>

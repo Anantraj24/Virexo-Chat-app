@@ -7,6 +7,7 @@ import { env } from '../config/env.js';
 import { presenceManager } from '../socket/presenceManager.js';
 import { visibleReceiptCursor } from '../services/receiptVisibility.js';
 import { readDistributedPresence } from '../socket/distributedPresence.js';
+import { hasDirectBlock } from '../services/directContactBlocks.js';
 import { presencePrivacy } from '../services/publicProfile.js';
 
 // Helper: Generate a unique string for a direct conversation between two users
@@ -79,7 +80,7 @@ export async function createOrGetDirect(req, res, next) {
       }
 
       const deny = () => new ForbiddenError('This account does not accept new direct chats from you.', 'DIRECT_MESSAGE_RESTRICTED');
-      if (recipient.accountStatus !== 'active') throw deny();
+      if (recipient.accountStatus !== 'active' || await hasDirectBlock(tx, currentUserId, recipientId)) throw deny();
       let settings = recipient.privacySettings;
       if (typeof settings === 'string') {
         try { settings = JSON.parse(settings); } catch { throw deny(); }
@@ -260,7 +261,8 @@ export async function getDirectPresence(req, res, next) {
     });
     if (!conversation) throw new NotFoundError('Direct conversation not found', 'CONVERSATION_NOT_FOUND');
     const peer = conversation.members[0]?.user;
-    const privacy = presencePrivacy(peer?.privacySettings);
+    const privacy = peer && await hasDirectBlock(prisma, req.user.id, peer.id)
+      ? {} : presencePrivacy(peer?.privacySettings);
 
     const showOnline = privacy?.showOnlineStatus === true;
     const showLastSeen = privacy?.showLastSeen === true;

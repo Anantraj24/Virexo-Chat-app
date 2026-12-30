@@ -71,3 +71,13 @@ it('allows simultaneous cross-account notifications without conflicting foreign-
   expect(second).not.toBeNull();
   expect(await prisma.notification.count()).toBe(2);
 });
+
+it('suppresses delayed direct message notices after a block without altering shared-group notices', async () => {
+  const f = await fixture();
+  const direct = await createConversation([{ userId: f.a.user.id }, { userId: f.b.user.id }], 'direct');
+  const message = await prisma.message.create({ data: { conversationId: direct.id, senderId: f.a.user.id, content: 'Delayed synthetic fixture' } });
+  await prisma.directContactBlock.create({ data: { ownerId: f.b.user.id, peerId: f.a.user.id } });
+  expect(await triggerNotification({ recipientId: f.b.user.id, actorId: f.a.user.id, entityId: message.id,
+    entityModel: 'Message', type: 'mention', content: 'Synthetic direct alert' })).toBeNull();
+  expect(await f.notify()).not.toBeNull();
+});

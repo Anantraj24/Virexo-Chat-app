@@ -146,3 +146,18 @@ it('honors the recipient conversation mute before enqueue and again before dispa
   expect(await prisma.pushWake.count()).toBe(0);
   expect(await prisma.pushDevice.count()).toBe(1);
 });
+
+it('skips an existing and a later Android wake while either direct participant has blocked contact', async () => {
+  const f = await fixture();
+  const old = await f.addMessage();
+  await queueDirectWake(prisma, old, f.now);
+  expect(await prisma.pushWake.count()).toBe(1);
+  await request(app).put(`/api/v1/users/${f.owner.user.id}/block`).set('Authorization', `Bearer ${f.member.token}`).send({ blocked: true }).expect(200);
+  let calls = 0;
+  const worker = { key: f.key, now: () => f.now, transport: { sendWake: async () => { calls++; return { status: 'accepted' }; } } };
+  expect(await drainPushWakes(prisma, worker)).toEqual({ skipped: 1 });
+  await queueDirectWake(prisma, await f.addMessage(), f.now);
+  expect(await prisma.pushWake.count()).toBe(0);
+  expect(calls).toBe(0);
+  expect(await prisma.pushDevice.count()).toBe(1);
+});

@@ -9,6 +9,7 @@ import { Button } from '../components/ui/Button';
 import { Avatar } from '../components/ui/Avatar';
 import { BrowserPush } from '../components/settings/BrowserPush';
 import { LoginSessions } from '../components/settings/LoginSessions';
+import { BlockedContacts } from '../components/settings/BlockedContacts';
 import { MyReports } from '../components/settings/MyReports';
 import { SignOutQueueDialog } from '../components/settings/SignOutQueueDialog';
 import { clearAccountOutbox, countAccountOutbox } from '../lib/messageOutbox';
@@ -588,6 +589,8 @@ export function SettingsPage() {
       {activeTab === 'privacy' && user?.id && <LoginSessions key={user.id} />}
 
       {activeTab === 'privacy' && user?.id && <MyReports key={`reports:${user.id}`} />}
+
+      {activeTab === 'privacy' && user?.id && <BlockedContacts key={`blocked:${user.id}`} accountId={user.id} />}
 
       {activeTab === 'privacy' && user?.id && <GoogleAccount key={user.id} accountId={user.id} />}
 

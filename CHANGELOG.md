@@ -158,3 +158,5 @@
 - Web: prevent server-side message actions until the optimistic send has a confirmed message identifier.
 
 - Native: server-authoritative per-conversation mute controls, scoped request and invalidation handling.
+
+- Privacy: private block/unblock settings for direct contacts, symmetric direct send/call restrictions, neutral call termination and live typing/presence/push suppression without deleting historical chats or affecting shared groups.

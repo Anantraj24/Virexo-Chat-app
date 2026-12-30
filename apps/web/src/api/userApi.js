@@ -22,3 +22,12 @@ export const searchUsersRequest = (query) =>
 
 export const getUserProfileRequest = (userIdOrUsername) =>
   apiClient.get(`${USERS_BASE}/${encodeURIComponent(userIdOrUsername)}`);
+
+export const getOwnContactBlock = (peerId, signal) =>
+  apiClient.get(`${USERS_BASE}/${encodeURIComponent(peerId)}/block`, { signal });
+
+export const putOwnContactBlock = (peerId, blocked, signal) =>
+  apiClient.put(`${USERS_BASE}/${encodeURIComponent(peerId)}/block`, { blocked }, { signal });
+
+export const getBlockedContacts = (before, signal) =>
+  apiClient.get(`${USERS_BASE}/blocked`, { params: { limit: 20, ...(before ? { before } : {}) }, signal });

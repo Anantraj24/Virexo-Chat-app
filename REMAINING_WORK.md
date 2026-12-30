@@ -197,3 +197,5 @@ Gallery integrated Android and regular CI passed. Private conversation mute API/
 Native conversation mute candidate prepared for isolated SDK CI; live account-scoped API read/write verified in transport. Real device and push provider behavior remain open.
 
 Native conversation notification mute has exact verified transport and isolated SDK source; integrated CI, physical UI and real push delivery remain separate. Group/mention notifications require distinct consent and local verification before enabling.
+
+Direct contact blocks implemented for API and web, local verification passed; hosted browser and native account-scoped controls remain next. External provider and physical-device checks remain open.

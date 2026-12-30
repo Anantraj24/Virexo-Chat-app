@@ -98,3 +98,14 @@ describe('Scoped presence and public payload privacy', () => {
   });
 
 });
+
+it('hides direct presence snapshots for either participant while a directed block remains', async () => {
+  const [a, b] = await Promise.all([createTestUser(), createTestUser()]);
+  const room = await createConversation([{ userId: a.user.id }, { userId: b.user.id }], 'direct');
+  const route = `/api/v1/conversations/${room.id}/presence`;
+  expect((await requestAs(a.token, route).expect(200)).body.data.lastSeen).not.toBeNull();
+  await prisma.directContactBlock.create({ data: { ownerId: b.user.id, peerId: a.user.id } });
+  for (const actor of [a, b]) expect((await requestAs(actor.token, route).expect(200)).body.data).toEqual({ status: null, lastSeen: null });
+  await prisma.directContactBlock.deleteMany({ where: { ownerId: b.user.id } });
+  expect((await requestAs(a.token, route).expect(200)).body.data.lastSeen).not.toBeNull();
+});

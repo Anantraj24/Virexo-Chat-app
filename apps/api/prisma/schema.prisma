@@ -7,6 +7,8 @@ datasource db {
 }
 
 model User {
+  directBlocksIssued DirectContactBlock[] @relation("DirectBlockOwner")
+  directBlocksReceived DirectContactBlock[] @relation("DirectBlockPeer")
   communitySpaces CommunitySpaceMember[]
   communityPolls CommunityPoll[]
   communityVotes CommunityPollVote[]
@@ -63,6 +65,17 @@ model User {
   googleIdentity            GoogleIdentity?
   savedMessages             SavedMessage[]
   privateUploads PrivateUpload[]
+}
+
+model DirectContactBlock {
+  ownerId String
+  peerId String
+  createdAt DateTime @default(now())
+  owner User @relation("DirectBlockOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  peer User @relation("DirectBlockPeer", fields: [peerId], references: [id], onDelete: Cascade)
+
+  @@id([ownerId, peerId])
+  @@index([peerId, ownerId])
 }
 
 model RefreshToken {

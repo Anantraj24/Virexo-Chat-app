@@ -152,3 +152,16 @@ it('honors the recipient conversation mute before enqueue and again before brows
   expect(await prisma.webPushWake.count()).toBe(0);
   expect(await prisma.webPushSubscription.count()).toBe(1);
 });
+
+it('skips pending and later browser wakes on either direct block without removing its subscription', async () => {
+  const f = await fixture();
+  await queueDirectBrowserWake(prisma, await f.addMessage(), f.now);
+  expect(await prisma.webPushWake.count()).toBe(1);
+  await request(app).put(`/api/v1/users/${f.member.user.id}/block`).set('Authorization', `Bearer ${f.owner.token}`).send({ blocked: true }).expect(200);
+  const sendWake = vi.fn();
+  expect(await drainBrowserWakes(prisma, { key: f.key, now: () => f.now, transport: { sendWake } })).toEqual({ skipped: 1 });
+  await queueDirectBrowserWake(prisma, await f.addMessage(), f.now);
+  expect(await prisma.webPushWake.count()).toBe(0);
+  expect(await prisma.webPushSubscription.count()).toBe(1);
+  expect(sendWake).not.toHaveBeenCalled();
+});
