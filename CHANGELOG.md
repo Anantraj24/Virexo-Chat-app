@@ -156,3 +156,5 @@
 - Notifications: private per-conversation mute preference, server-confirmed web control and suppression of new eligible message-derived in-app and direct push notifications.
 
 - Web: prevent server-side message actions until the optimistic send has a confirmed message identifier.
+
+- Native: server-authoritative per-conversation mute controls, scoped request and invalidation handling.

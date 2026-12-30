@@ -799,3 +799,6 @@ Exact guard/apply/reverse and five source-file byte comparisons passed; 30/30 fr
 
 ## Optimistic message action regression
 Regular native mute stage 52765873541 failed the real bookmark scenario with a missing success message; 22 other Chromium checks passed. Corrected unit fixture reproduced the sending-row action defect with original code, then all 9 focused web tests passed after preventing actions until confirmation. Enhanced real browser test explicitly holds the message POST; lint, test discovery and production build passed. Full CI rerun pending.
+
+## Native conversation mute integration
+Isolated Android 52765873463 succeeded (63,916,792-byte APK SHA-256 a7ac633edcd1ac09ef3f5e0fb77d529f02dcaebbf08d5e1da6ab94717fdd3a71); 42 guarded app unit checks, lint and instrumentation APK compilation. Fresh exact integrated Kotlin transport 30/30, zero failures/errors/skips, mailbox guards and lint. No physical device or live provider delivery. Integrated CI must pass before the next source checkpoint.

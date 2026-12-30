@@ -648,6 +648,17 @@ class VirexoApi(
         return SyncedDraft(accountId, chatId, scope, row.requiredNonnegativeInt("revision"), body)
     }
 
+    fun conversationMuted(accountId: String, chatId: String): Boolean =
+        authenticated("GET", "/conversations/${pathId(chatId)}/notification-preference",
+            expectedAccountId = accountId).requiredBoolean("muted")
+
+    fun setConversationMuted(accountId: String, chatId: String, muted: Boolean): Boolean {
+        val confirmed = authenticated("PUT", "/conversations/${pathId(chatId)}/notification-preference",
+            buildJsonObject { put("muted", muted) }, accountId).requiredBoolean("muted")
+        if (confirmed != muted) throw ApiFailure(0, "INVALID_RESPONSE")
+        return confirmed
+    }
+
     /** Revalidate names and posting permissions against current membership before opening a room. */
     fun conversationDetails(accountId: String, chatId: String): Chat {
         val data = authenticated("GET", "/conversations/${pathId(chatId)}", expectedAccountId = accountId)
