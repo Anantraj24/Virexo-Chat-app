@@ -64,8 +64,9 @@ private fun VirexoScreen(model: ChatViewModel = viewModel()) {
     LaunchedEffect(ui.identity, ui.restoreLocked, ui.busy, ui.googleCapabilitiesChecked) {
         if (ui.identity == null && !ui.restoreLocked && !ui.busy && !ui.googleCapabilitiesChecked) model.refreshGoogleAvailability()
     }
-    BackHandler(enabled = !ui.busy && (ui.room != null || ui.pushSettingsOpen || ui.googleSettingsOpen || ui.devicesOpen || ui.emailCodeMode || ui.queueOpen || ui.savedOpen || ui.communityState != null || ui.directoryMode != null)) {
+    BackHandler(enabled = !ui.busy && (ui.room != null || ui.cacheSettingsOpen || ui.pushSettingsOpen || ui.googleSettingsOpen || ui.devicesOpen || ui.emailCodeMode || ui.queueOpen || ui.savedOpen || ui.communityState != null || ui.directoryMode != null)) {
         when {
+            ui.cacheSettingsOpen -> model.closeCacheSettings()
             ui.pushSettingsOpen -> model.closePushSettings()
             ui.googleSettingsOpen -> model.closeGoogleSettings()
             ui.communityState != null -> model.closeCommunities()
@@ -87,6 +88,7 @@ private fun VirexoScreen(model: ChatViewModel = viewModel()) {
                 title = { Text(when {
                     ui.directoryMode == NewConversationMode.DIRECT -> "New chat"
                     ui.directoryMode == NewConversationMode.GROUP -> "New group"
+                    ui.cacheSettingsOpen -> "Offline history"
                     ui.pushSettingsOpen -> "Notifications"
                     ui.googleSettingsOpen -> "Sign-in methods"
                     ui.communityState != null -> ui.communityState.selected?.name ?: "Communities"
@@ -100,7 +102,8 @@ private fun VirexoScreen(model: ChatViewModel = viewModel()) {
                     else -> ui.room?.name ?: "Virexo"
                 }) },
                 navigationIcon = {
-                    if (ui.pushSettingsOpen) TextButton(onClick = model::closePushSettings, enabled = !ui.busy) { Text("Back") }
+                    if (ui.cacheSettingsOpen) TextButton(onClick = model::closeCacheSettings, enabled = !ui.busy) { Text("Back") }
+                    else if (ui.pushSettingsOpen) TextButton(onClick = model::closePushSettings, enabled = !ui.busy) { Text("Back") }
                     else if (ui.googleSettingsOpen) TextButton(onClick = model::closeGoogleSettings, enabled = !ui.busy && ui.googleAttempt == null) { Text("Back") }
                     else if (ui.communityState != null) TextButton(onClick = model::closeCommunities, enabled = !ui.busy) { Text("Back") }
                     else if (ui.threadState != null) TextButton(onClick = model::closeThread, enabled = !ui.busy) { Text("Back") }
@@ -114,7 +117,7 @@ private fun VirexoScreen(model: ChatViewModel = viewModel()) {
                     else if (ui.room != null) TextButton(onClick = model::backToInbox, enabled = !ui.busy) { Text("Chats") }
                 },
                 actions = {
-                    if (ui.identity != null && ui.room == null && !ui.pushSettingsOpen && !ui.googleSettingsOpen && !ui.devicesOpen && !ui.queueOpen && !ui.savedOpen && ui.communityState == null && ui.directoryMode == null) {
+                    if (ui.identity != null && ui.room == null && !ui.cacheSettingsOpen && !ui.pushSettingsOpen && !ui.googleSettingsOpen && !ui.devicesOpen && !ui.queueOpen && !ui.savedOpen && ui.communityState == null && ui.directoryMode == null) {
                         TextButton(onClick = model::logout, enabled = !ui.busy) { Text("Sign out") }
                     }
                 },
@@ -137,6 +140,7 @@ private fun VirexoScreen(model: ChatViewModel = viewModel()) {
                 ui.identity == null -> if (ui.emailCodeMode) {
                     EmailCodeScreen(ui, model::requestCode, model::verifyCode, model::cancelEmailCode)
                 } else LoginScreen(ui.busy || ui.googleAttempt != null, model::login, model::openEmailCode, ui.googleAvailable, model::startGoogleLogin)
+                ui.cacheSettingsOpen -> OfflineHistorySettings(ui, model)
                 ui.pushSettingsOpen -> NativePushScreen(ui, model)
                 ui.googleSettingsOpen -> GoogleAccountScreen(ui, model)
                 ui.communityState != null -> CommunityDirectoryScreen(ui, model)
@@ -171,6 +175,8 @@ private fun VirexoScreen(model: ChatViewModel = viewModel()) {
                         TextButton(onClick = model::openSaved, enabled = !ui.busy) { Text("Saved messages") }
                         TextButton(onClick = model::openCommunities, enabled = !ui.busy) { Text("Communities") }
                     }
+                    TextButton(onClick = model::openCacheSettings, enabled = !ui.busy) { Text("Offline history") }
+                    if (ui.cachedInbox) Text("Saved chat list", style = MaterialTheme.typography.labelMedium)
                     if (ui.chats.isEmpty() && !ui.busy) Text("No conversations yet.")
                     LazyColumn {
                         items(ui.chats, key = { it.id }) { chat ->
@@ -464,16 +470,20 @@ private fun ConversationPane(ui: ChatUi, model: ChatViewModel) {
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             TextButton(onClick = model::refresh, enabled = !ui.busy) { Text("Refresh") }
-            TextButton(onClick = model::openConversationSearch, enabled = !ui.busy && ui.mediaDraft == null) { Text("Search") }
-            if (room.isGroup) {
+            TextButton(onClick = model::openConversationSearch, enabled = !ui.busy && !ui.cachedHistory && ui.mediaDraft == null) { Text("Search") }
+            if (room.isGroup && !ui.cachedHistory) {
                 TextButton(onClick = model::openGroupManagement, enabled = !ui.busy && ui.mediaDraft == null) { Text("Details") }
             }
             if ((ui.unreadCount ?: 0) > 0) {
                 TextButton(onClick = model::markRoomRead, enabled = !ui.busy) { Text("Mark read (${ui.unreadCount})") }
             }
         }
-        if (room.isCommunityChannel) {
+        if (room.isCommunityChannel && !ui.cachedHistory) {
             TextButton(onClick = model::openPolls, enabled = !ui.busy && ui.mediaDraft == null) { Text("Channel polls") }
+        }
+        if (ui.cachedHistory) {
+            Text("Read-only saved text copy · ${ui.cachedAt?.let { format.format(java.time.Instant.ofEpochMilli(it)) } ?: "Offline"}",
+                style = MaterialTheme.typography.labelMedium)
         }
         LazyColumn(state = list, modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             if (ui.olderCursor != null) {
@@ -506,6 +516,7 @@ private fun ConversationPane(ui: ChatUi, model: ChatViewModel) {
                                     style = MaterialTheme.typography.labelMedium)
                             }
                             if (message.deleted || message.content.isNotBlank()) Text(if (message.deleted) "Message deleted" else message.content)
+                            else if (ui.cachedHistory) Text("Content available online", style = MaterialTheme.typography.bodySmall)
                             if (!message.deleted) message.privateAttachments.forEach { attachment ->
                                 Text("${attachment.filename} · ${(attachment.size + 1023) / 1024} KiB",
                                     style = MaterialTheme.typography.bodyMedium)
@@ -534,7 +545,7 @@ private fun ConversationPane(ui: ChatUi, model: ChatViewModel) {
                             }
                             if (message.id in ui.reactionUncertain) Text("Reaction unconfirmed. Refresh to check.",
                                 style = MaterialTheme.typography.labelSmall)
-                            if (!message.deleted) {
+                            if (!message.deleted && !ui.cachedHistory) {
                                 Box {
                                     TextButton(onClick = { menuOpen = true }, enabled = !ui.busy) { Text("Actions") }
                                     DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
@@ -599,7 +610,7 @@ private fun ConversationPane(ui: ChatUi, model: ChatViewModel) {
                 TextButton(onClick = { confirmRemoveMedia = true }, enabled = !ui.busy) {
                     Text(if (selected.attempt != null) "Forget retry" else "Remove attachment")
                 }
-            } else if (ui.replyTarget == null) {
+            } else if (ui.replyTarget == null && !ui.cachedHistory) {
                 TextButton(onClick = {
                     if (model.beginMediaPicker()) {
                         try { picker.launch(MediaSelection.pickerTypes) }
@@ -616,7 +627,7 @@ private fun ConversationPane(ui: ChatUi, model: ChatViewModel) {
                 TextButton(
                     onClick = model::send,
                     enabled = !ui.busy && (ui.composer.isNotBlank() || selected != null) && ui.replyTarget?.deleted != true,
-                ) { Text(if (selected?.attempt != null) "Retry" else "Send") }
+                ) { Text(if (selected?.attempt != null) "Retry" else if (ui.cachedHistory) "Queue" else "Send") }
             }
         }
     }

@@ -135,3 +135,5 @@ Native FCM candidate staged for isolated Android compilation. Provider config mu
 Native FCM optional registration/consent and generic direct-message wake client integrated after isolated Android/regular build success. Firebase provider configuration, actual device permission/lifecycle and delivered notification behavior, group/mention/call wake parity remain unverified/open.
 
 Native encrypted opt-in history cache staged for isolated Android compilation. No physical Android Keystore/restart/cache-revocation instrumentation run or APK delivery.
+
+Native encrypted recent text/inbox offline cache is integrated following successful isolated Android and regular CI. It is opt-in and cannot substitute for online account verification or authorization. Actual device cache encryption, consent/revocation, process lifecycle and integrated CI remain separate gates; cold-start offline session unlock is intentionally not implemented.

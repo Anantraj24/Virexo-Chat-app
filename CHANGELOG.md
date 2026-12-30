@@ -107,3 +107,5 @@
 - Native: build-verified user search, direct conversation creation/reuse and confirmed group creation with selected members.
 
 - Native: build-verified foreground Socket.IO, typing, delivery receipts, reconnect, missed-history revalidation and removal of revoked room/session state.
+
+- Native: opt-in encrypted, bounded offline text and inbox cache for a verified session; fresh online snapshots replace stale data, with account/session/membership invalidation.

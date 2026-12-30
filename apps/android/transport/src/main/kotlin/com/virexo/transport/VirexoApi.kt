@@ -483,7 +483,7 @@ class VirexoApi(
     private fun validSessionId(id: String): Boolean =
         id.matches(Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"))
 
-    fun conversations(): List<Chat> = authenticatedCall(null) { current ->
+    fun conversations(expectedAccountId: String? = null): List<Chat> = authenticatedCall(expectedAccountId) { current ->
         request("GET", "/conversations?limit=40", auth = current).data.array("conversations").map { item ->
             (item as? JsonObject ?: throw ApiFailure(0, "INVALID_RESPONSE")).chatSummary(current.accountId)
         }

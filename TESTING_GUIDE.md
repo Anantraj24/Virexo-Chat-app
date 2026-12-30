@@ -193,3 +193,5 @@ Native conversation history/mark-read/edit/delete source integrated after [isola
 Native people directory and real direct/group creation controls integrated after [isolated Android build and tests](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52670205155) passed. Repeat CI and actual Android interaction remain pending.
 
 Native foreground Socket.IO connection and reconnect source integrated after [isolated Android build and tests](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52672752983) passed. Real local JVM socket tests cover three clients; physical Android lifecycle and network behavior still need device verification.
+
+Native encrypted history candidate [CI 52701920176](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52701920176) passed debug APK assembly, lint, 32 guarded app unit checks, and instrumentation APK compilation. Regular CI 52701920214 passed. Exact integrated source passed 20 actual local Kotlin tests, two mailbox guards and lint. NativeHistoryCacheTest has not been run on a device; see Android setup for offline/revocation test.

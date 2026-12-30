@@ -41,6 +41,11 @@ internal data class AttachmentImagePreview(val target: AttachmentTarget, val bit
 internal data class ChatUi(
     val identity: Identity? = null,
     val chats: List<Chat> = emptyList(),
+    val cachedInbox: Boolean = false,
+    val cachedHistory: Boolean = false,
+    val cachedAt: Long? = null,
+    val cacheSettingsOpen: Boolean = false,
+    val cacheEnabled: Boolean = false,
     val room: Chat? = null,
     val messages: List<ChatMessage> = emptyList(),
     val busy: Boolean = false,
@@ -107,6 +112,7 @@ internal object AppSessionClient {
 
 internal class ChatViewModel(application: Application) : AndroidViewModel(application) {
     private val store = AppSessionClient.outbox(application)
+    private val historyCache = NativeHistoryCache(application)
     private var emailAttempt: EmailCodeRequest? = null
     private var googleLinkPassword: String? = null
     private val api = AppSessionClient.get(application)
@@ -251,17 +257,22 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
             is RealtimeEvent.RoomRejected -> if (state.room?.id == event.roomId) {
                 pendingPicker = null
                 pendingExport = null
-                state = state.copy(joinedRoomId = null, typingUsers = emptySet(), room = null, groupState = null, threadState = null, pollState = null, searchState = null, mediaDraft = null, imagePreview = null, reactionUncertain = emptySet(),
+                state = state.copy(joinedRoomId = null, typingUsers = emptySet(), room = null, cachedHistory = false, cachedAt = null, groupState = null, threadState = null, pollState = null, searchState = null, mediaDraft = null, imagePreview = null, reactionUncertain = emptySet(),
                     messages = emptyList(), olderCursor = null, unreadCount = null, replyTarget = null,
                     composer = "", notice = "Could not rejoin this conversation. Refresh chats to check access.")
                 dirtyInbox = true
                 scheduleLiveRefresh()
             }
             is RealtimeEvent.AccessRevoked -> {
+                state = state.copy(chats = state.chats.filterNot { it.id == event.roomId })
+                state.identity?.id?.let { account ->
+                    historyCache.blockRoom(account, event.roomId)
+                    viewModelScope.launch(Dispatchers.IO) { runCatching { historyCache.invalidateRoom(account, event.roomId) } }
+                }
                 if (state.room?.id == event.roomId) {
                     pendingPicker = null
                     pendingExport = null
-                    state = state.copy(room = null, groupState = null, threadState = null, pollState = null, searchState = null, mediaDraft = null, imagePreview = null, reactionUncertain = emptySet(), joinedRoomId = null, typingUsers = emptySet(),
+                    state = state.copy(room = null, cachedHistory = false, cachedAt = null, groupState = null, threadState = null, pollState = null, searchState = null, mediaDraft = null, imagePreview = null, reactionUncertain = emptySet(), joinedRoomId = null, typingUsers = emptySet(),
                         messages = emptyList(), olderCursor = null, unreadCount = null, replyTarget = null,
                         composer = "", notice = "Access to this conversation was revoked.")
                     dirtyRoom = null
@@ -319,7 +330,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
 
     private fun emitTyping(text: String) {
         val room = state.room ?: return
-        if (!foreground || !room.canPost || state.joinedRoomId != room.id) return
+        if (!foreground || state.cachedHistory || !room.canPost || state.joinedRoomId != room.id) return
         if (text.isBlank()) { stopTyping(); return }
         val now = SystemClock.elapsedRealtime()
         if (typingRoom != room.id || now - lastTypingAt >= 1_800L) {
@@ -379,7 +390,9 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
         work { api ->
             NativePush.clearLocal(getApplication<Application>())
             OutboxWork.cancelAll(getApplication<Application>())
-            withContext(Dispatchers.IO) { api.forgetSession() }
+            withContext(Dispatchers.IO) {
+                try { historyCache.clearAll() } finally { api.forgetSession() }
+            }
             state = ChatUi(busy = true, notice = "Saved sign-in removed from this device.")
         }
     }
@@ -430,6 +443,34 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
                         notice = "Google linking was not confirmed. Check your password and start again.")
                 }
             }
+        }
+    }
+
+    fun openCacheSettings() {
+        val account = state.identity?.id ?: return
+        if (state.busy || state.room != null || state.cacheSettingsOpen) return
+        work {
+            state = state.copy(cacheSettingsOpen = true, cacheEnabled = withContext(Dispatchers.IO) { historyCache.enabled(account) })
+        }
+    }
+
+    fun closeCacheSettings() {
+        if (state.busy) return
+        state = state.copy(cacheSettingsOpen = false, notice = null)
+        refresh()
+    }
+
+    fun setCacheEnabled(enabled: Boolean) {
+        val account = state.identity?.id ?: return
+        if (state.busy || !state.cacheSettingsOpen) return
+        work {
+            withContext(Dispatchers.IO) {
+                if (enabled) historyCache.enable(account) else historyCache.clear(account)
+            }
+            state = state.copy(cacheEnabled = enabled,
+                chats = if (!enabled && state.cachedInbox) emptyList() else state.chats,
+                cachedInbox = enabled && state.cachedInbox,
+                notice = if (enabled) "Offline text copies enabled. Open chats online to save recent history." else "Offline text copies removed.")
         }
     }
 
@@ -586,7 +627,8 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
     }
 
     private suspend fun signedIn(api: VirexoApi, identity: Identity) {
-        state = ChatUi(identity = identity, busy = true)
+        state = ChatUi(identity = identity, busy = true,
+            cacheEnabled = withContext(Dispatchers.IO) { historyCache.enabled(identity.id) })
         val app = getApplication<Application>()
         val consent = NativePush.consent(app)
         if (consent != null) {
@@ -707,7 +749,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
         state = state.copy(directoryMode = null, directoryResults = null, directoryQuery = "",
             selectedPeople = emptyList(), groupName = "", groupDescription = "",
             chats = listOf(room) + state.chats.filterNot { it.id == room.id },
-            room = room, groupState = null, threadState = null, pollState = null, searchState = null, mediaDraft = null, imagePreview = null, reactionUncertain = emptySet(), messages = emptyList(), composer = "", replyTarget = null, olderCursor = null, unreadCount = null)
+            room = room, cachedHistory = false, cachedAt = null, groupState = null, threadState = null, pollState = null, searchState = null, mediaDraft = null, imagePreview = null, reactionUncertain = emptySet(), messages = emptyList(), composer = "", replyTarget = null, olderCursor = null, unreadCount = null)
         loadRoom(api, room)
     }
 
@@ -720,6 +762,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
     }
 
     fun openThread(rootId: String) {
+        if (state.cachedHistory) return
         val room = state.room ?: return
         val account = state.identity?.id ?: return
         if (state.busy || !room.isCommunityChannel || state.mediaDraft != null || state.imagePreview != null ||
@@ -772,6 +815,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
     }
 
     fun openPolls() {
+        if (state.cachedHistory) return
         val room = state.room ?: return
         val account = state.identity?.id ?: return
         if (state.busy || !room.isCommunityChannel || state.mediaDraft != null || state.imagePreview != null) return
@@ -849,6 +893,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
     }
 
     fun openGroupManagement() {
+        if (state.cachedHistory) return
         val account = state.identity?.id ?: return
         val room = state.room ?: return
         if (state.busy || !room.isGroup || state.mediaDraft != null || state.imagePreview != null) return
@@ -959,7 +1004,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
             withContext(Dispatchers.IO) { client.leaveGroup(current.accountId, current.roomId) }
             if (currentGroup() == cleared) {
                 connection?.leave(current.roomId)
-                state = state.copy(room = null, groupState = null, threadState = null, pollState = null, searchState = null, messages = emptyList(),
+                state = state.copy(room = null, cachedHistory = false, cachedAt = null, groupState = null, threadState = null, pollState = null, searchState = null, messages = emptyList(),
                     composer = "", replyTarget = null, olderCursor = null, unreadCount = null, joinedRoomId = null,
                     typingUsers = emptySet(), reactionUncertain = emptySet(), imagePreview = null, mediaDraft = null)
                 loadInbox(client)
@@ -968,6 +1013,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
     }
 
     fun openConversationSearch() {
+        if (state.cachedHistory) return
         val account = state.identity?.id ?: return
         val roomId = state.room?.id ?: return
         if (state.busy || state.queueOpen || state.mediaDraft != null || state.imagePreview != null) return
@@ -1353,7 +1399,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
                 if (accountId != null) {
                     NativePush.clearLocal(getApplication<Application>())
                     OutboxWork.cancel(getApplication<Application>(), accountId)
-                    withContext(Dispatchers.IO) { store.discardAccount(accountId) }
+                    withContext(Dispatchers.IO) { try { historyCache.clear(accountId) } finally { store.discardAccount(accountId) } }
                 }
             } else {
                 state = state.copy(devices = null, notice = "Session revoked.")
@@ -1370,7 +1416,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
             NativePush.clearLocal(getApplication<Application>())
             OutboxWork.cancel(getApplication<Application>(), accountId)
             state = ChatUi(busy = true, notice = "All sessions signed out.")
-            withContext(Dispatchers.IO) { store.discardAccount(accountId) }
+            withContext(Dispatchers.IO) { try { historyCache.clear(accountId) } finally { store.discardAccount(accountId) } }
         }
     }
 
@@ -1382,7 +1428,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
     }
 
     fun open(room: Chat) = work { api ->
-        state = state.copy(room = room, groupState = null, threadState = null, pollState = null, searchState = null, mediaDraft = null, imagePreview = null, reactionUncertain = emptySet(), messages = emptyList(), composer = "", replyTarget = null, olderCursor = null, unreadCount = null)
+        state = state.copy(room = room, cachedHistory = false, cachedAt = null, groupState = null, threadState = null, pollState = null, searchState = null, mediaDraft = null, imagePreview = null, reactionUncertain = emptySet(), messages = emptyList(), composer = "", replyTarget = null, olderCursor = null, unreadCount = null)
         loadRoom(api, room)
     }
 
@@ -1399,7 +1445,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
         dirtyRoom = null
         lastDeliveredRoom = null
         lastDeliveredId = null
-        state = state.copy(joinedRoomId = null, typingUsers = emptySet(), room = null, groupState = null, threadState = null, pollState = null, searchState = null, mediaDraft = null, imagePreview = null, reactionUncertain = emptySet(), messages = emptyList(), composer = "", replyTarget = null, olderCursor = null, unreadCount = null, notice = null)
+        state = state.copy(joinedRoomId = null, typingUsers = emptySet(), room = null, cachedHistory = false, cachedAt = null, groupState = null, threadState = null, pollState = null, searchState = null, mediaDraft = null, imagePreview = null, reactionUncertain = emptySet(), messages = emptyList(), composer = "", replyTarget = null, olderCursor = null, unreadCount = null, notice = null)
         refresh()
     }
 
@@ -1411,7 +1457,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
     }
 
     fun chooseReply(messageId: String) {
-        if (state.busy || state.mediaDraft != null || state.room == null || state.room?.canPost != true) return
+        if (state.busy || state.cachedHistory || state.mediaDraft != null || state.room == null || state.room?.canPost != true) return
         val message = state.messages.firstOrNull { it.id == messageId && !it.deleted } ?: return
         state = state.copy(replyTarget = message)
     }
@@ -1540,6 +1586,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
     }
 
     fun beginMediaPicker(): Boolean {
+        if (state.cachedHistory) return false
         val account = state.identity?.id ?: return false
         val room = state.room?.takeIf { it.canPost } ?: return false
         if (state.busy || state.mediaDraft != null || state.replyTarget != null || pendingPicker != null || pendingExport != null) return false
@@ -1631,7 +1678,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (check: Exception) {
-                    state = state.copy(room = null, groupState = null, threadState = null, pollState = null, searchState = null, mediaDraft = null, imagePreview = null, reactionUncertain = emptySet(), messages = emptyList(),
+                    state = state.copy(room = null, cachedHistory = false, cachedAt = null, groupState = null, threadState = null, pollState = null, searchState = null, mediaDraft = null, imagePreview = null, reactionUncertain = emptySet(), messages = emptyList(),
                         olderCursor = null, unreadCount = null, replyTarget = null, composer = "")
                     throw check
                 }
@@ -1676,7 +1723,9 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
         try {
             withContext(Dispatchers.IO) {
                 try {
-                    if (accountId != null) store.discardAccount(accountId)
+                    if (accountId != null) {
+                        try { historyCache.clear(accountId) } finally { store.discardAccount(accountId) }
+                    }
                 } finally {
                     api.logout()
                 }
@@ -1708,10 +1757,24 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
         if (state.identity?.id == accountId) state = state.copy(queuedCount = count, queueItems = items)
     }
 
+    private fun cacheEligible(failure: Exception) =
+        failure is java.io.IOException || failure is ApiFailure && (failure.status in 500..599 || failure.status == 408 || failure.status == 429)
+
     private suspend fun loadInbox(api: VirexoApi) {
         val accountId = state.identity?.id ?: return
-        val chats = withContext(Dispatchers.IO) { api.conversations() }
-        if (state.identity?.id == accountId) state = state.copy(chats = chats, groupCreateUncertain = false)
+        val generation = historyCache.generation(accountId)
+        val chats = try { withContext(Dispatchers.IO) { api.conversations(accountId) } }
+        catch (failure: Exception) {
+            if (!cacheEligible(failure)) throw failure
+            val cached = withContext(Dispatchers.IO) { historyCache.inbox(accountId) } ?: throw failure
+            if (state.identity?.id == accountId) state = state.copy(chats = cached, cachedInbox = true,
+                notice = "Offline chat list saved on this device. Access will be rechecked online.")
+            return
+        }
+        if (state.identity?.id == accountId) {
+            state = state.copy(chats = chats, cachedInbox = false, groupCreateUncertain = false)
+            withContext(Dispatchers.IO) { runCatching { historyCache.saveInbox(accountId, chats, generation) } }
+        }
     }
 
     fun loadOlder() {
@@ -1743,6 +1806,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
     }
 
     fun setMessagePin(messageId: String) {
+        if (state.cachedHistory) return
         val account = state.identity?.id ?: return
         val room = state.room ?: return
         val message = state.messages.firstOrNull { it.id == messageId } ?: return
@@ -1751,6 +1815,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
     }
 
     fun reactToMessage(messageId: String, emoji: String) {
+        if (state.cachedHistory) return
         val account = state.identity?.id ?: return
         val room = state.room ?: return
         if (emoji !in MessageActionPolicy.reactions || messageId in state.reactionUncertain ||
@@ -1770,6 +1835,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
     }
 
     fun saveMessage(messageId: String) {
+        if (state.cachedHistory) return
         val account = state.identity?.id ?: return
         val roomId = state.room?.id ?: return
         if (state.messages.none { it.id == messageId && !it.deleted }) return
@@ -1782,6 +1848,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
     }
 
     fun editMessage(messageId: String, text: String) {
+        if (state.cachedHistory) return
         val accountId = state.identity?.id ?: return
         val room = state.room ?: return
         val original = state.messages.firstOrNull { it.id == messageId && it.senderId == accountId && !it.deleted } ?: return
@@ -1790,6 +1857,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
     }
 
     fun deleteMessage(messageId: String) {
+        if (state.cachedHistory) return
         val accountId = state.identity?.id ?: return
         val room = state.room ?: return
         if (state.messages.none { it.id == messageId && it.senderId == accountId && !it.deleted }) return
@@ -1808,7 +1876,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
                     loadRoom(api, room)
                 } catch (check: Exception) {
                     // Do not retain private room content when an access denial cannot be revalidated.
-                    state = state.copy(room = null, groupState = null, threadState = null, pollState = null, searchState = null, mediaDraft = null, imagePreview = null, reactionUncertain = emptySet(), messages = emptyList(), olderCursor = null,
+                    state = state.copy(room = null, cachedHistory = false, cachedAt = null, groupState = null, threadState = null, pollState = null, searchState = null, mediaDraft = null, imagePreview = null, reactionUncertain = emptySet(), messages = emptyList(), olderCursor = null,
                         unreadCount = null, replyTarget = null, composer = "")
                     throw check
                 }
@@ -1826,14 +1894,30 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
 
     private suspend fun loadRoom(api: VirexoApi, room: Chat, scrollToLatest: Boolean = true) {
         val accountId = state.identity?.id ?: return
-        val (details, page) = withContext(Dispatchers.IO) {
-            api.conversationDetails(accountId, room.id) to api.messagePage(room.id, expectedAccountId = accountId)
+        val generation = historyCache.generation(accountId)
+        val (details, page) = try {
+            withContext(Dispatchers.IO) {
+                api.conversationDetails(accountId, room.id) to api.messagePage(room.id, expectedAccountId = accountId)
+            }
+        } catch (failure: Exception) {
+            if (!cacheEligible(failure) || state.mediaDraft != null) throw failure
+            val cached = withContext(Dispatchers.IO) { historyCache.history(accountId, room.id) } ?: throw failure
+            if (state.identity?.id == accountId && state.room?.id == room.id) {
+                stopTyping()
+                state = state.copy(room = cached.room, messages = cached.messages, cachedHistory = true,
+                    cachedAt = cached.savedAt, replyTarget = null, imagePreview = null, reactionUncertain = emptySet(),
+                    olderCursor = null, unreadCount = null, typingUsers = emptySet(), groupState = null,
+                    threadState = null, pollState = null, searchState = null,
+                    notice = "Offline text copy. Access and updates will be checked when you reconnect.")
+            }
+            return
         }
         if (state.identity?.id != accountId || state.room?.id != room.id) return
         val target = state.replyTarget
         val updatedTarget = target?.let { selected -> page.messages.firstOrNull { it.id == selected.id } }
         // Drop earlier cached pages (including old reply previews) on fresh authorization.
         state = state.copy(room = details, messages = page.messages, replyTarget = updatedTarget,
+            cachedHistory = false, cachedAt = null,
             reactionUncertain = emptySet(),
             mediaDraft = state.mediaDraft?.takeIf { details.canPost && it.matches(accountId, room.id) },
             imagePreview = state.imagePreview?.takeIf { it.target.matches(accountId, room.id, page.messages) },
@@ -1842,6 +1926,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
             notice = if (target != null && updatedTarget == null)
                 "Reply target is no longer loaded. Your text is retained; select the target again."
             else state.notice)
+        withContext(Dispatchers.IO) { runCatching { historyCache.saveRoom(accountId, details, page.messages, generation) } }
         if (foreground) {
             if (state.joinedRoomId != room.id) connection?.join(room.id)
             else page.messages.lastOrNull { it.senderId != accountId && !it.deleted }?.let {
@@ -1864,6 +1949,11 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: ApiFailure) {
+                if (failure.status in setOf(401, 403) || failure.status == 404 && state.room != null) {
+                    state.identity?.id?.let { account -> withContext(Dispatchers.IO) { runCatching { historyCache.clear(account) } } }
+                    state = state.copy(cacheEnabled = false, cachedHistory = false, cachedAt = null,
+                        chats = if (state.cachedInbox) emptyList() else state.chats, cachedInbox = false)
+                }
                 val copy = when {
                     failure.code == "SESSION_STORAGE_FAILED" -> {
                         emailAttempt = null
@@ -1885,7 +1975,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
                     }
                     403, 404 -> state.copy(
                         communityState = null, savedRows = null, savedCursor = null,
-                        room = null, groupState = null, threadState = null, pollState = null, searchState = null, mediaDraft = null, imagePreview = null, reactionUncertain = emptySet(), messages = emptyList(), composer = "", replyTarget = null, olderCursor = null, unreadCount = null,
+                        room = null, cachedHistory = false, cachedAt = null, groupState = null, threadState = null, pollState = null, searchState = null, mediaDraft = null, imagePreview = null, reactionUncertain = emptySet(), messages = emptyList(), composer = "", replyTarget = null, olderCursor = null, unreadCount = null,
                         notice = "This action or conversation is not available. Refresh the inbox.",
                     )
                     429 -> state.copy(notice = "Too many attempts. Wait before trying again.")
