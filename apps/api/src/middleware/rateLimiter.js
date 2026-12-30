@@ -122,3 +122,10 @@ export const pushRegistrationLimiter = createAccountRateLimiter({
   max: 10,
   message: 'Too many notification registration changes. Please try again later.',
 });
+
+export const reportMutationLimiter = createAccountRateLimiter({
+  scope: 'report-mutation',
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  message: 'Too many reports. Please try again later.',
+});

@@ -129,3 +129,6 @@
 - Web: flag-gated private paginated direct-call history with direction, outcome, duration, explicit refresh and denial cleanup.
 
 - Native: explicit authorized private audio/video playback with bounded memory, play/pause/seek, audio focus and scoped cleanup.
+
+- Security: private report targets require live membership; validate target/reason/description, serialize duplicate pending reports and limit account submissions.
+- Web: accessible account/room-scoped report dialog, request cancellation and real acknowledgement validation.

@@ -32,6 +32,9 @@ export function ChatLayout() {
   const [presence, setPresence] = useState(null);
   const direct = chat.conversation?.id === id && chat.conversation?.type === 'direct';
   const accountId = chat.currentUser?.id;
+  useEffect(() => setReportTarget(null), [accountId, id]);
+  const openReport = (target) => setReportTarget({ ...target, accountId, roomId: id });
+
 
   useEffect(() => {
     setPresence(null);
@@ -82,8 +85,8 @@ export function ChatLayout() {
         <ChatHeader
           conversation={chat.conversation}
           recipient={recipient}
-          onReportUser={() => setReportTarget({ type: 'user', id: chat.getRecipient()?.id, name: chat.getRecipient()?.username })}
-          onReportConversation={() => setReportTarget({ type: 'conversation', id: chat.conversation?.id, name: chat.conversation?.name })}
+          onReportUser={() => openReport({ type: 'user', id: chat.getRecipient()?.id, name: chat.getRecipient()?.username })}
+          onReportConversation={() => openReport({ type: 'conversation', id: chat.conversation?.id, name: chat.conversation?.name })}
           onToggleDetails={() => setDetailsOpen((prev) => !prev)}
           detailsOpen={detailsOpen}
           onStartCall={direct && startCall ? (kind) => startCall(id, kind) : undefined}
@@ -128,7 +131,7 @@ export function ChatLayout() {
           onReaction={chat.handleAddReaction}
           onSave={savedEnabled ? saveMessage : undefined}
           onForward={(msg) => chat.setForwardingMessage(msg)}
-          onReport={(msg) => setReportTarget({ type: 'message', id: msg.id, name: 'this message' })}
+          onReport={(msg) => openReport({ type: 'message', id: msg.id, name: 'this message' })}
         />}
 
         {saveNotice?.accountId === accountId && saveNotice?.id === id && <p role="status" className="px-3">{saveNotice.text}</p>}
@@ -177,7 +180,7 @@ export function ChatLayout() {
       />
 
       <ReportModal
-        isOpen={!!reportTarget}
+        isOpen={Boolean(accountId && reportTarget?.accountId === accountId && reportTarget?.roomId === id)}
         onClose={() => setReportTarget(null)}
         targetType={reportTarget?.type}
         targetId={reportTarget?.id}

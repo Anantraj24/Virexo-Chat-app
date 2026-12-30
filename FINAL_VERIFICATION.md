@@ -735,3 +735,6 @@ Integrated camera Android/regular CI 52724482984 / 52724482983 passed (63,802,10
 
 ## Integrated native private audio/video playback
 Isolated Android 52728373247 passed debug assembly (63,818,488-byte APK SHA-256 b1aef079f8497107b44fbf60f017c536cad911c36b6eca3c98fb100b8f5cb1d3), lint, 34 guarded app unit checks and instrumentation APK compilation. Exact integrated local actual transport 24/24 zero failures/errors/skips, two mailbox guards and targeted lint. Android decoder, audio focus, video rendering and source lifecycle still need actual device/emulator tests. Integrated hosted CI pending.
+
+## Report-target privacy and web dialog
+Fresh exact combined source passed 14 real disposable PostgreSQL tests (report scope, existing admin and account rate budgets), including outsider and revoked-member same-not-found denial, malformed target and four concurrent pending report requests yielding one stored report; three jsdom dialog tests, targeted lint and web build passed. Browser smoke now exercises a synthetic participant report and acknowledgement; hosted browser run pending. No production reports modified or submitted.

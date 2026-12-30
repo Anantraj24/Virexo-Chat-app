@@ -165,3 +165,5 @@ Native scoped camera capture integrated after isolated Android and regular CI pa
 Private web call history integrated after successful isolated hosted Chromium verification; explicit refresh and pagination, terminal call outcomes, participant-only access and outsider isolation verified in isolated local services. Integrated CI pending. Cross-network and real provider/device calls remain open.
 
 Native bounded private audio/video playback integrated after successful isolated Android build and local real transport checks; actual playback, focus, decoder and cleanup lifecycle still require physical or emulator testing.
+
+Private report authorization and web report dialog are now implemented: membership-scoped message/room access, bounded inputs, per-account submission budget, pending duplicate serialization and validated web receipt. Fresh local API/web checks passed; integrated hosted browser regression, native reporting, block/unblock, moderator workflow and account deletion remain open.

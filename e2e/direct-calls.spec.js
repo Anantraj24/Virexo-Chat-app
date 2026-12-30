@@ -129,6 +129,16 @@ test('two Chromium profiles exchange synthetic video and audio, respect permissi
       await history.getByRole('button', { name: 'Close' }).click();
       await expect(history).not.toBeVisible();
     }
+    await first.goto(`/dms/${conversation.id}`);
+    await first.getByRole('button', { name: 'Report', exact: true }).click();
+    const reportDialog = first.getByRole('dialog', { name: 'Report user' });
+    await expect(reportDialog).toBeVisible();
+    await reportDialog.getByLabel('Reason').selectOption('other');
+    await reportDialog.getByLabel('Description (optional)').fill('Synthetic browser report');
+    await reportDialog.getByRole('button', { name: 'Submit report' }).click();
+    await expect(reportDialog.getByRole('status')).toHaveText('Report submitted.');
+    await reportDialog.getByRole('button', { name: 'Close' }).click();
+    await expect(reportDialog).not.toBeVisible();
     expect(errors).toEqual([]);
   } finally { await Promise.all([caller, recipient, outsider].map((context) => context.close())); }
 });

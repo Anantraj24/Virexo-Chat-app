@@ -1,122 +1,89 @@
-import { useState } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { useEffect, useRef, useState } from 'react';
 import { reportApi } from '../../api/reportApi';
 
-export const ReportModal = ({ isOpen, onClose, targetType, targetId, targetName }) => {
+const targetFields = { user: 'reportedUserId', message: 'reportedMessageId', conversation: 'reportedConversationId' };
+const reasons = [
+  ['spam', 'Spam'], ['harassment', 'Harassment'], ['inappropriate', 'Inappropriate content'], ['other', 'Other'],
+];
+const maxDescription = 2000;
+
+export function ReportModal({ isOpen, ...props }) {
+  if (!isOpen || !Object.hasOwn(targetFields, props.targetType) || typeof props.targetId !== 'string' || !props.targetId) return null;
+  return <ReportDialog key={`${props.targetType}:${props.targetId}`} {...props} />;
+}
+
+function ReportDialog({ onClose, targetType, targetId, targetName }) {
+  const dialog = useRef(null);
+  const request = useRef(null);
+  const session = useRef(null);
   const [reason, setReason] = useState('spam');
   const [description, setDescription] = useState('');
-  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
   const [success, setSuccess] = useState(false);
-  const [error, setError] = useState(null);
+  const [error, setError] = useState('');
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    setIsSubmitting(true);
-    setError(null);
-
-    const payload = {
-      reason,
-      description,
+  useEffect(() => {
+    const node = dialog.current;
+    const focus = document.activeElement;
+    const abort = new AbortController();
+    session.current = abort;
+    node.showModal();
+    return () => {
+      abort.abort();
+      request.current = null;
+      if (node.open) node.close();
+      if (focus instanceof HTMLElement && focus.isConnected) focus.focus();
     };
+  }, []);
 
-    if (targetType === 'user') payload.reportedUserId = targetId;
-    if (targetType === 'message') payload.reportedMessageId = targetId;
-    if (targetType === 'conversation') payload.reportedConversationId = targetId;
-
+  async function submit(event) {
+    event.preventDefault();
+    const abort = session.current;
+    if (!abort || abort.signal.aborted || request.current || success) return;
+    request.current = abort;
+    setSubmitting(true);
+    setError('');
+    const target = targetFields[targetType];
     try {
-      await reportApi.createReport(payload);
+      const result = await reportApi.createReport({ [target]: targetId, reason, description: description.trim() }, abort.signal);
+      if (abort.signal.aborted) return;
+      if (typeof result?.report?.id !== 'string' || result.report[target] !== targetId) throw new Error('Invalid report response');
       setSuccess(true);
-      setTimeout(() => {
-        setSuccess(false);
-        onClose();
-      }, 2000);
-    } catch (err) {
-      setError(err.response?.data?.error?.message || 'Failed to submit report.');
+    } catch (failure) {
+      if (!abort.signal.aborted) setError(failure.response?.status === 404
+        ? 'This report target is no longer available.' : 'Could not submit your report. Please try again.');
     } finally {
-      setIsSubmitting(false);
+      if (request.current === abort) request.current = null;
+      if (!abort.signal.aborted) setSubmitting(false);
     }
-  };
+  }
 
-  if (!isOpen) return null;
-
-  return (
-    <AnimatePresence>
-      <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
-        <motion.div
-          initial={{ opacity: 0, scale: 0.95 }}
-          animate={{ opacity: 1, scale: 1 }}
-          exit={{ opacity: 0, scale: 0.95 }}
-          className="bg-virexo-bg-dark border border-white/10 rounded-2xl p-6 w-full max-w-md shadow-2xl relative"
-        >
-          <button
-            onClick={onClose}
-            className="absolute top-4 right-4 text-virexo-text-muted hover:text-white transition-colors"
-          >
-            ✕
-          </button>
-
-          <h2 className="text-xl font-bold text-white mb-2">Report {targetType}</h2>
-          <p className="text-sm text-virexo-text-muted mb-6">
-            You are reporting {targetName ? <span className="font-semibold text-white">{targetName}</span> : 'this item'}.
-          </p>
-
-          {success ? (
-            <div className="text-center py-8">
-              <div className="text-virexo-brand text-4xl mb-4">✓</div>
-              <p className="text-white font-medium">Report submitted</p>
-              <p className="text-virexo-text-muted text-sm mt-2">Thank you for keeping Virexo safe.</p>
-            </div>
-          ) : (
-            <form onSubmit={handleSubmit} className="space-y-4">
-              <div>
-                <label className="block text-sm font-medium text-virexo-text-muted mb-1">Reason</label>
-                <select
-                  value={reason}
-                  onChange={(e) => setReason(e.target.value)}
-                  className="w-full bg-black/30 border border-white/10 rounded-xl px-4 py-2.5 text-white focus:outline-none focus:border-virexo-brand transition-colors"
-                >
-                  <option value="spam">Spam</option>
-                  <option value="harassment">Harassment</option>
-                  <option value="inappropriate">Inappropriate Content</option>
-                  <option value="other">Other</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-sm font-medium text-virexo-text-muted mb-1">Description (Optional)</label>
-                <textarea
-                  value={description}
-                  onChange={(e) => setDescription(e.target.value)}
-                  rows="3"
-                  className="w-full bg-black/30 border border-white/10 rounded-xl px-4 py-2.5 text-white focus:outline-none focus:border-virexo-brand transition-colors resize-none"
-                  placeholder="Provide additional details..."
-                />
-              </div>
-
-              {error && (
-                <p className="text-red-400 text-sm">{error}</p>
-              )}
-
-              <div className="flex gap-3 pt-2">
-                <button
-                  type="button"
-                  onClick={onClose}
-                  className="flex-1 px-4 py-2.5 rounded-xl border border-white/10 text-white font-medium hover:bg-white/5 transition-colors"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={isSubmitting}
-                  className="flex-1 px-4 py-2.5 rounded-xl bg-red-500/20 text-red-400 font-medium hover:bg-red-500/30 transition-colors disabled:opacity-50"
-                >
-                  {isSubmitting ? 'Submitting...' : 'Submit Report'}
-                </button>
-              </div>
-            </form>
-          )}
-        </motion.div>
+  return <dialog ref={dialog} aria-labelledby="report-title" onCancel={event => { event.preventDefault(); onClose(); }}
+    className="mx-auto my-auto w-[min(92vw,28rem)] max-h-[85dvh] overflow-auto rounded-xl border border-slate-300 bg-white p-5 text-slate-900 backdrop:bg-black/60 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100">
+    <header className="flex items-start justify-between gap-3">
+      <h2 id="report-title" className="text-lg font-semibold">Report {targetType}</h2>
+      <button type="button" className="min-h-11 px-2" onClick={onClose}>Close</button>
+    </header>
+    <p className="my-2 text-sm break-words">Reporting {targetName || 'this item'}. Reports are reviewed by moderators.</p>
+    {success ? <p className="py-4 font-medium" role="status">Report submitted.</p> : <form className="space-y-4" onSubmit={submit}>
+      <div>
+        <label htmlFor="report-reason" className="block font-medium">Reason</label>
+        <select id="report-reason" className="min-h-11 w-full rounded-md border border-slate-300 bg-transparent px-2 dark:border-slate-600" value={reason}
+          disabled={submitting} onChange={event => setReason(event.target.value)}>
+          {reasons.map(([value, label]) => <option value={value} key={value}>{label}</option>)}
+        </select>
       </div>
-    </AnimatePresence>
-  );
-};
+      <div>
+        <label htmlFor="report-description" className="block font-medium">Description (optional)</label>
+        <textarea id="report-description" className="w-full rounded-md border border-slate-300 bg-transparent p-2 dark:border-slate-600" value={description}
+          maxLength={maxDescription} rows={4} disabled={submitting} onChange={event => setDescription(event.target.value)} aria-describedby="report-length" />
+        <p id="report-length" className="text-sm">{description.length}/{maxDescription}</p>
+      </div>
+      {error && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{error}</p>}
+      <div className="flex flex-wrap justify-end gap-3">
+        <button type="button" className="min-h-11 px-3" onClick={onClose}>Cancel</button>
+        <button type="submit" disabled={submitting} className="min-h-11 rounded-md bg-red-700 px-4 text-white disabled:opacity-50">{submitting ? 'Submitting…' : 'Submit report'}</button>
+      </div>
+    </form>}
+  </dialog>;
+}
