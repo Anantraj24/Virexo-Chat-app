@@ -166,3 +166,5 @@
 - Native: encrypted durable recovery of ambiguous attachment sends, exact idempotency keys and captions, explicit reconciliation.
 
 - Notifications: explicit opt-in group/mention wake preferences with account-scoped web controls, privacy rechecks and bounded delivery.
+
+- Native: explicit group and mention push choices with account-wide privacy consent and live preference validation.

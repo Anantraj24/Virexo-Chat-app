@@ -5,12 +5,16 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.Role
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
+import com.virexo.transport.GroupPushMode
 
 @Composable
 internal fun NativePushScreen(ui: ChatUi, model: ChatViewModel) {
@@ -22,12 +26,12 @@ internal fun NativePushScreen(ui: ChatUi, model: ChatViewModel) {
     LaunchedEffect(ui.identity?.id, pending) {
         if (pending) repeat(12) {
             delay(5_000)
-            model.refreshPushSettings()
+            model.refreshPushSettings(refreshGroup = false)
         }
     }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Background chat updates", style = MaterialTheme.typography.titleLarge)
-        Text("Optional notifications for unread direct messages. They show a generic update without names or message previews. Tapping opens Virexo.")
+        Text("Optional generic chat updates without names or message previews. Direct messages are included; group and channel alerts require a separate account preference. Tapping opens Virexo.")
         Text(when {
             !BuildConfig.FIREBASE_CONFIGURED -> "Firebase is not configured in this build."
             ui.pushServerRegistered == null -> "Server registration unavailable. Refresh to check."
@@ -44,6 +48,34 @@ internal fun NativePushScreen(ui: ChatUi, model: ChatViewModel) {
         if (ui.pushConsent != null || ui.pushServerRegistered == true) {
             OutlinedButton(onClick = model::disableNativePush, enabled = !ui.busy) { Text("Disable notifications") }
         }
-        TextButton(onClick = model::refreshPushSettings, enabled = !ui.busy) { Text("Refresh status") }
+        HorizontalDivider()
+        Text("Group and channel alerts", style = MaterialTheme.typography.titleMedium)
+        Text("Applies to all registered devices on this account. Muted chats stay quiet. Mentions-only also respects your mention preference.")
+        val selected = ui.groupPushMode
+        var change by remember(ui.identity?.id, selected) { mutableStateOf<GroupPushMode?>(null) }
+        if (selected == null) Text("Group preference not confirmed. Refresh to check.")
+        else GroupPushMode.entries.forEach { mode ->
+            val label = when (mode) {
+                GroupPushMode.NONE -> "None (default)"
+                GroupPushMode.MENTIONS -> "Mentions only"
+                GroupPushMode.ALL -> "All new group messages"
+            }
+            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(
+                selected = mode == selected, enabled = !ui.busy && mode != selected,
+                role = Role.RadioButton, onClick = { change = mode }),
+                verticalAlignment = Alignment.CenterVertically) {
+                RadioButton(selected = mode == selected, onClick = null, enabled = !ui.busy)
+                Spacer(Modifier.width(12.dp))
+                Text(label)
+            }
+        }
+        change?.let { mode ->
+            AlertDialog(onDismissRequest = { change = null },
+                title = { Text("Change group alerts?") },
+                text = { Text("This changes the account preference on registered Android and browser devices.") },
+                confirmButton = { TextButton(onClick = { change = null; model.setGroupPushMode(mode) }) { Text("Save") } },
+                dismissButton = { TextButton(onClick = { change = null }) { Text("Cancel") } })
+        }
+        TextButton(onClick = { model.refreshPushSettings() }, enabled = !ui.busy) { Text("Refresh status") }
     }
 }

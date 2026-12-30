@@ -211,3 +211,5 @@ Attempted-send receipt persistence has local and isolated SDK evidence; integrat
 Group/mention push settings implemented locally for API/web, 50 PostgreSQL checks passed. Native account choice and actual provider delivery remain separate.
 
 Native group/mention push choice staged for isolated SDK verification; physical-device screens and actual provider delivery remain open.
+
+Native group push choice isolated SDK and local transport verification passed; integrated gates and physical/provider delivery verification remain. Unsent uploaded media retention follows.

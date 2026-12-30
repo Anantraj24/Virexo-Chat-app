@@ -826,3 +826,6 @@ Group notification hosted run 52784253935 stopped at the new settings browser re
 
 ## Native attempted media recovery — integrated gates
 Main e976a80990c421da28f6c2d7fb265d53d7844ff0 passed [Android CI 52781035528](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52781035528) and [web/API CI 52781035495](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52781035495). Integrated debug APK 63,949,560 bytes, SHA-256 f14d531621e9c9756c1f3b0123dd62a5ff731f1311d7f02112ea55ac88b708b7, 44 guarded app checks, lint and instrumentation APK compiled. No device run or published APK.
+
+## Native explicit group push preference
+Corrected group web/API [run 52787271160](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52787271160) passed including settings persistence. [Isolated native run 52790150959](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52790150959) passed debug APK assembly (63,965,944 bytes; SHA-256 7af3e86bde06e8a2d5da9adc0cebdd0d2b2134af8fed7de0090bfb83987833f2), lint, 44 guarded app unit checks and instrumentation APK compilation. Fresh actual transport 32/32 across 17 XML suites, guards and lint passed. Integrated hosted gates remain required before the next change.

@@ -35,6 +35,7 @@ import kotlinx.coroutines.withContext
 import java.util.concurrent.atomic.AtomicReference
 import com.virexo.transport.PendingText
 import com.virexo.transport.SyncedDraft
+import com.virexo.transport.GroupPushMode
 import com.virexo.transport.OwnProfile
 import com.virexo.transport.PrivacyChange
 import com.virexo.transport.CallHistoryEntry
@@ -87,6 +88,7 @@ internal data class ChatUi(
     val pushSettingsOpen: Boolean = false,
     val pushServerRegistered: Boolean? = null,
     val pushConsent: PushConsent? = null,
+    val groupPushMode: GroupPushMode? = null,
     val googleLinked: Boolean? = null,
     val replyTarget: ChatMessage? = null,
     val queueOpen: Boolean = false,
@@ -196,8 +198,11 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
         calls.foreground(visible)
         NativePush.foreground = visible
         if (visible) NativePush.clearDisplayed(getApplication<Application>())
-        if (visible) beginRealtime()
-        else {
+        if (visible) {
+            beginRealtime()
+            if (state.pushSettingsOpen) refreshPushSettings()
+        } else {
+            state = state.copy(groupPushMode = null)
             discardVoice()
             closePlayback()
             currentManagement()?.let { setManagement(it, it.clear()) }
@@ -667,28 +672,44 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
     fun openPushSettings() {
         val account = state.identity?.id ?: return
         if (state.busy || state.room != null || state.pushSettingsOpen) return
-        state = state.copy(pushSettingsOpen = true, pushServerRegistered = null)
+        state = state.copy(pushSettingsOpen = true, pushServerRegistered = null, groupPushMode = null)
         refreshPushSettings()
     }
 
-    fun refreshPushSettings() {
+    fun refreshPushSettings(refreshGroup: Boolean = true) {
         val account = state.identity?.id ?: return
-        if (state.busy || !state.pushSettingsOpen) return
+        if (state.busy || !foreground || !state.pushSettingsOpen) return
         val app = getApplication<Application>()
         val local = NativePush.consent(app)?.takeIf { it.accountId == account }
-        state = state.copy(pushConsent = local)
+        state = state.copy(pushConsent = local, groupPushMode = if (refreshGroup) null else state.groupPushMode)
         work { client ->
             val registered = try { withContext(Dispatchers.IO) { client.androidInstallationRegistered(account) } }
                 catch (failure: ApiFailure) { if (failure.status == 404) null else throw failure }
-            if (state.identity?.id == account && state.pushSettingsOpen) {
+            if (state.identity?.id == account && state.pushSettingsOpen && foreground) {
                 state = state.copy(pushServerRegistered = registered, pushConsent = NativePush.consent(app)?.takeIf { it.accountId == account })
+            }
+            if (refreshGroup) {
+                val mode = withContext(Dispatchers.IO) { client.ownGroupPushMode(account) }
+                if (state.identity?.id == account && state.pushSettingsOpen && foreground) state = state.copy(groupPushMode = mode)
+            }
+        }
+    }
+
+    fun setGroupPushMode(mode: GroupPushMode) {
+        val account = state.identity?.id ?: return
+        if (state.busy || !foreground || !state.pushSettingsOpen || state.groupPushMode == null || mode == state.groupPushMode) return
+        state = state.copy(groupPushMode = null)
+        work { client ->
+            val confirmed = withContext(Dispatchers.IO) { client.setOwnGroupPushMode(account, mode) }
+            if (state.identity?.id == account && state.pushSettingsOpen && foreground) {
+                state = state.copy(groupPushMode = confirmed, notice = "Group push preference saved for this account.")
             }
         }
     }
 
     fun closePushSettings() {
         if (state.busy) return
-        state = state.copy(pushSettingsOpen = false, pushConsent = null, pushServerRegistered = null, notice = null)
+        state = state.copy(pushSettingsOpen = false, pushConsent = null, pushServerRegistered = null, groupPushMode = null, notice = null)
         refresh()
     }
 
@@ -2799,10 +2820,10 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
                     else -> state.copy(notice = "The server rejected the request. Try again.")
                     }
                 }
-                state = copy.copy(galleryState = copy.galleryState?.clear(), muteState = null, directContactState = null, blockedContactWindow = null, groupState = copy.groupState?.clear(), threadState = copy.threadState?.clear(),
+                state = copy.copy(groupPushMode = null, galleryState = copy.galleryState?.clear(), muteState = null, directContactState = null, blockedContactWindow = null, groupState = copy.groupState?.clear(), threadState = copy.threadState?.clear(),
                     pollState = copy.pollState?.clear(), communityState = copy.communityState?.let { it.copy(management = it.management?.clear()) })
             } catch (_: Exception) {
-                state = state.copy(notice = "Could not contact the server. Check your connection and retry.",
+                state = state.copy(groupPushMode = null, notice = "Could not contact the server. Check your connection and retry.",
                     searchState = state.searchState?.invalidate(), galleryState = state.galleryState?.clear(), muteState = null, directContactState = null, blockedContactWindow = null, groupState = state.groupState?.clear(),
                     threadState = state.threadState?.clear(), pollState = state.pollState?.clear(),
                     communityState = state.communityState?.let { it.copy(channels = null, management = it.management?.clear()) },

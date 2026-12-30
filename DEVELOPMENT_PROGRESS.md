@@ -630,3 +630,7 @@ Original `main`: `b0718d00850e33c9412ad7450c45e77bd5fa13d5`. This is an incremen
 - Account-wide none/mentions/all choices with explicit consent, server-confirmed update, foreground invalidation and strict account scope. Group/mention selection is separate from native push registration and direct conversation mute.
 - Previously verified 32 real local Kotlin transport checks on synthetic PostgreSQL and same-account sessions. Candidate patch and constrained SDK workflow staged only after ordinary group notification CI passes. Native UI and physical push delivery remain unverified.
 - Fresh actual group-source synthetic PostgreSQL/Kotlin transport run passed 32/32, 17 XML suites with zero failures/errors/skips, mailbox guards and targeted lint. Exact guarded patch and forward/reverse checks passed.
+
+### Native group push preference integration
+- Account-scoped, explicit group/mention notification choices and confirmation on Native Push settings, independent of provider enrollment. Exact four reviewed native source files passed actual synthetic PostgreSQL/Kotlin transport 32/32 (17 XML suites, no failures/errors/skips), mailbox guards and lint, and the isolated Android SDK gate passed.
+- Native display/interaction on real devices and actual group/mention delivery with a provider remain unverified.

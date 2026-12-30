@@ -61,3 +61,6 @@ Native private call history [isolated build 52715222798](https://github.com/Anan
 
 ## Encrypted attempted media recovery
 [Isolated Android CI 52778386181](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52778386181) passed APK assembly, lint, 44 guarded app checks and instrumentation APK compilation. On an authorized device use synthetic attachments; interrupt a send, restart, reopen the same account and room, check ticket/key/caption recovery, retry explicitly, verify a single logical message, and test room revocation and account change. Android Keystore and no-backup storage must be verified on-device separately.
+
+## Group notification preference
+Native explicit none/mentions/all selection uses the same account-level settings as web. [Isolated Android CI 52790150959](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52790150959) passed debug APK assembly, lint, 44 app checks and instrumentation APK compilation. Verify cross-device selection and live group, mention, mute and logout behavior on authorized staging devices. The preference transport passed locally; provider delivery is unverified.

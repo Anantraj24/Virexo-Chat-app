@@ -19,6 +19,9 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
 
 data class Identity(val id: String, val username: String, val displayName: String)
+enum class GroupPushMode(val wire: String) {
+    NONE("none"), MENTIONS("mentions"), ALL("all")
+}
 data class LoginSession(val id: String, val rotatedAt: Instant, val expiresAt: Instant, val current: Boolean)
 data class AuthMethods(val emailCode: Boolean, val google: Boolean, val googleAndroid: Boolean = false)
 class EmailCodeRequest internal constructor(val email: String)
@@ -567,6 +570,28 @@ class VirexoApi(
         patch("/users/privacy", current, change.payload()).privacyResult()
     }
 
+    fun ownGroupPushMode(accountId: String): GroupPushMode {
+        val row = authenticated("GET", "/users/profile", expectedAccountId = accountId)["user"] as? JsonObject
+            ?: throw ApiFailure(0, "INVALID_RESPONSE")
+        if (row.required("id") != accountId) throw ApiFailure(0, "INVALID_RESPONSE")
+        return row.groupPushModeResult(allowMissing = true)
+    }
+
+    fun setOwnGroupPushMode(accountId: String, mode: GroupPushMode): GroupPushMode = authenticatedCall(accountId) { current ->
+        val response = patch("/users/notifications", current, buildJsonObject { put("groupPushMode", mode.wire) })
+        val confirmed = response.groupPushModeResult(allowMissing = false)
+        if (confirmed != mode) throw ApiFailure(0, "INVALID_RESPONSE")
+        confirmed
+    }
+
+    private fun JsonObject.groupPushModeResult(allowMissing: Boolean): GroupPushMode {
+        val row = this["notificationSettings"] as? JsonObject ?: throw ApiFailure(0, "INVALID_RESPONSE")
+        val value = row["groupPushMode"]
+        if (value == null && allowMissing) return GroupPushMode.NONE
+        val mode = (value as? JsonPrimitive)?.takeIf { it.isString }?.content
+        return GroupPushMode.entries.firstOrNull { it.wire == mode } ?: throw ApiFailure(0, "INVALID_RESPONSE")
+    }
+
     private fun JsonObject.privacyResult(): OwnPrivacy {
         val row = this["privacySettings"] as? JsonObject ?: throw ApiFailure(0, "INVALID_RESPONSE")
         val direct = row.required("allowDirectMessages").takeIf { it in setOf("everyone", "friends", "none") }
@@ -594,7 +619,7 @@ class VirexoApi(
     }
 
     private fun patch(path: String, auth: Session, body: JsonObject): JsonObject {
-        require(path in setOf("/users/profile", "/users/privacy"))
+        require(path in setOf("/users/profile", "/users/privacy", "/users/notifications"))
         val request = Request.Builder().url("${originKey}/api/v1$path")
             .header("Accept", "application/json").header("Authorization", "Bearer ${auth.accessToken}")
             .header("X-Request-ID", UUID.randomUUID().toString()).header("Cache-Control", "no-store")
