@@ -1,6 +1,7 @@
 import express from 'express';
 import {
   beginGoogleLink, beginGoogleLogin, finishGoogleLink, finishGoogleLogin, requireGoogleSignIn, disconnectGoogle, getGoogleLinkStatus,
+  requireGoogleAndroidSignIn, beginGoogleAndroidLogin, finishGoogleAndroidLogin, beginGoogleAndroidLink, finishGoogleAndroidLink,
 } from '../controllers/googleController.js';
 import {
   signup,
@@ -41,6 +42,10 @@ router.post('/google/login/challenge', requireGoogleSignIn, authLimiter, beginGo
 router.post('/google/login/complete', requireGoogleSignIn, authLimiter, finishGoogleLogin);
 router.post('/google/link/challenge', requireGoogleSignIn, authLimiter, authenticate, beginGoogleLink);
 router.post('/google/link/complete', requireGoogleSignIn, authLimiter, authenticate, finishGoogleLink);
+router.post('/google/android/login/challenge', requireGoogleAndroidSignIn, authLimiter, beginGoogleAndroidLogin);
+router.post('/google/android/login/complete', requireGoogleAndroidSignIn, authLimiter, finishGoogleAndroidLogin);
+router.post('/google/android/link/challenge', requireGoogleAndroidSignIn, authLimiter, authenticate, beginGoogleAndroidLink);
+router.post('/google/android/link/complete', requireGoogleAndroidSignIn, authLimiter, authenticate, finishGoogleAndroidLink);
 router.get('/google/link', apiLimiter, authenticate, getGoogleLinkStatus);
 router.delete('/google/link', authLimiter, authenticate, disconnectGoogle);
 router.post('/email-code/request', requireEmailLogin, authLimiter, requestEmailLoginRules, requestEmailLoginCode);

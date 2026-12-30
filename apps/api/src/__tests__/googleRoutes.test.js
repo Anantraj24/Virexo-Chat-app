@@ -10,16 +10,18 @@ vi.mock('../services/googleIdentity.js', () => ({ createGoogleIdentityVerifier: 
 
 const origin = 'http://localhost:5173';
 const password = 'SyntheticPassword123!';
-const original = { enabled: env.GOOGLE_SIGN_IN_ENABLED, clientId: env.GOOGLE_CLIENT_ID };
+const original = { enabled: env.GOOGLE_SIGN_IN_ENABLED, native: env.GOOGLE_ANDROID_SIGN_IN_ENABLED, clientId: env.GOOGLE_CLIENT_ID };
 beforeEach(async () => {
   await cleanCollections();
   await prisma.googleIdentityChallenge.deleteMany();
   env.GOOGLE_SIGN_IN_ENABLED = true;
+  env.GOOGLE_ANDROID_SIGN_IN_ENABLED = false;
   env.GOOGLE_CLIENT_ID = '1234567-abcdefghijklmnop.apps.googleusercontent.com';
   sdk.verify.mockReset();
 });
 afterAll(async () => {
   env.GOOGLE_SIGN_IN_ENABLED = original.enabled;
+  env.GOOGLE_ANDROID_SIGN_IN_ENABLED = original.native;
   env.GOOGLE_CLIENT_ID = original.clientId;
   await prisma.$disconnect();
 });
@@ -147,5 +149,55 @@ describe('Disconnecting Google with password reauthentication', () => {
     await request(app).delete('/api/v1/auth/google/link')
       .set('Authorization', `Bearer ${account.token}`).send({ password }).expect(401);
     expect(await prisma.googleIdentity.count({ where: { userId: account.user.id } })).toBe(1);
+  });
+});
+
+describe('Android Google challenge protocol', () => {
+  const native = (path) => request(app).post(`/api/v1/auth/google/android/${path}`);
+  it('is separately opt-in, requires non-browser transport, and never accepts a browser challenge', async () => {
+    await native('login/challenge').expect(404);
+    expect((await request(app).get('/api/v1/auth/methods').expect(200)).body.data).not.toHaveProperty('googleAndroid');
+    env.GOOGLE_ANDROID_SIGN_IN_ENABLED = true;
+    expect((await request(app).get('/api/v1/auth/methods').expect(200)).body.data.googleAndroid).toBe(true);
+    await native('login/challenge').set('Origin', origin).expect(400);
+    await native('login/challenge').set('Sec-Fetch-Site', 'same-origin').expect(400);
+    const browser = request.agent(app);
+    const response = await google(browser, 'login/challenge').expect(200);
+    const browserProof = response.headers['set-cookie'][0].split(';')[0].split('=')[1];
+    await native('login/complete').send({ proof: browserProof, credential: 'synthetic' }).expect(401);
+    const issued = await native('login/challenge').expect(200);
+    expect(issued.headers['set-cookie']).toBeUndefined();
+    expect(issued.headers['cache-control']).toBe('no-store');
+    expect(issued.body.data.proof).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(issued.body.data.nonce).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    await google(request(app), 'login/complete').set('Cookie', `virexoGoogleChallenge=${issued.body.data.proof}`)
+      .send({ credential: 'synthetic' }).expect(401);
+    expect(sdk.verify).not.toHaveBeenCalled();
+  });
+
+  it('binds native link proof to account, requires password, supports one-use authenticated login', async () => {
+    env.GOOGLE_ANDROID_SIGN_IN_ENABLED = true;
+    sdk.verify.mockResolvedValue({ subject: 'native-synthetic-subject' });
+    const owner = await signupUser('native_owner', 'native-owner@example.test', password);
+    const other = await signupUser('native_other', 'native-other@example.test', password);
+    const ownerAuth = `Bearer ${owner.token}`;
+    const challenge = await native('link/challenge').set('Authorization', ownerAuth).expect(200);
+    const { proof, nonce } = challenge.body.data;
+    await native('link/complete').set('Authorization', `Bearer ${other.token}`)
+      .send({ proof, credential: 'synthetic', password }).expect(401);
+    await native('link/complete').set('Authorization', ownerAuth)
+      .send({ proof, credential: 'synthetic', password: 'wrong' }).expect(401);
+    expect(await prisma.googleIdentity.count()).toBe(0);
+    const fresh = await native('link/challenge').set('Authorization', ownerAuth).expect(200);
+    await native('link/complete').set('Authorization', ownerAuth)
+      .send({ proof: fresh.body.data.proof, credential: 'synthetic', password }).expect(200);
+    expect(sdk.verify).toHaveBeenCalledWith('synthetic', nonce);
+    const login = await native('login/challenge').expect(200);
+    const complete = await native('login/complete').send({ proof: login.body.data.proof, credential: 'synthetic' }).expect(200);
+    expect(sdk.verify).toHaveBeenLastCalledWith('synthetic', login.body.data.nonce);
+    expect(complete.body.data.user.id).toBe(owner.user.id);
+    expect(complete.headers['set-cookie'].join(';')).toContain('refreshToken=');
+    await native('login/complete').send({ proof: login.body.data.proof, credential: 'synthetic' }).expect(401);
+    await request(app).get('/api/v1/auth/me').set('Authorization', `Bearer ${complete.body.data.accessToken}`).expect(200);
   });
 });

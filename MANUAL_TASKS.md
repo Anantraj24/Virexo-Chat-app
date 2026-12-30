@@ -16,3 +16,6 @@ Production readiness also needs the hosting owner to verify the actual deployed 
 - **TURN:** Follow the [staging relay checklist](docs/turn-staging.md) using the approved TLS hostname, server-side secret and two separate networks. The local relay path is verified; cross-network release qualification is not.
 
 - **Hosted web:** Provide the current public HTTPS API origin (not credentials). Confirm `/health` and `/ready` return healthy JSON and the API allows credentialed requests from the Firebase web origin. The recorded deployment bundles a loopback URL; changing this repository alone does not update it. See [hosting runbook](docs/hosting-release.md).
+
+### Android Google sign-in staged verification
+Keep `GOOGLE_ANDROID_SIGN_IN_ENABLED=false` until the native client is built and the owner has an approved test OAuth configuration (exact Android application ID and signing certificate fingerprints, associated Web OAuth client ID). Enter configuration only in the approved provider/hosting interfaces. Validate real device credential selection, linkage, unlinking and login before enabling production. Existing web Google flag remains independent.

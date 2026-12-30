@@ -652,3 +652,8 @@ A signed-in user can create a private or public space. Private entries are absen
 ## Integrated WorkManager text queue
 - [Isolated native build 52688883728](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52688883728) passed assembly, lint, 28 app unit tests and instrumentation compilation; APK 12,065,379 bytes SHA-256 71cf1541eae78da52b6ed1fe149beb34267793335b303a726c9c5a71c2d3c542. [Regular CI 52688883615](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52688883615) passed all checks. This is compile/test evidence, not real background execution, reboot recovery, or device delivery.
 - Exact integrated local disposable database/socket verification: 19 Kotlin tests passed with zero failures/errors/skips, two mailbox fixtures and lint passed.
+
+- Integrated WorkManager [native CI 52690564484](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52690564484) passed at 0a0956d: 12,065,379-byte debug APK SHA-256 03376f98957022652f6d66374c13bb567a9a43c15fd8584a722a013a466ddf9f, lint, 28 app unit tests and instrumentation compilation. No device run.
+
+## Native Google backend
+- Exact server patch 1343f55313939a04f5437beca7e342b824754c08bdce5ee9e3a2409cb88460ae passed 22/22 targeted disposable PostgreSQL tests (4 files) on the fresh base with a local `--testTimeout=20000`. Two prior 21/22 reruns had independent 5-second runner timeouts in existing browser/linkage race tests, without an assertion failure. No test assertions or default CI budget modified; target lint passed. Provider verification was simulated in tests, not live Google sign-in.

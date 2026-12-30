@@ -12,6 +12,7 @@ const localOnly = {
   EMAIL_FROM_ADDRESS: 'noreply@example.test',
   BREVO_API_KEY: '',
   GOOGLE_SIGN_IN_ENABLED: 'false',
+  GOOGLE_ANDROID_SIGN_IN_ENABLED: 'false',
   GOOGLE_CLIENT_ID: '',
   GOOGLE_APPLICATION_CREDENTIALS: '',
   PRIVATE_MEDIA_CLOUD_ENABLED: 'false',
