@@ -9,6 +9,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import com.virexo.transport.PrivacyChange
 
 @Composable
@@ -75,6 +76,48 @@ internal fun OwnProfileScreen(ui: ChatUi, model: ChatViewModel) {
             }
             if (ui.ownReportsNext != null) TextButton(onClick = { model.loadOwnReports(older = true) }, enabled = !ui.busy) { Text("Load older reports") }
         }
+        if (ui.accountClosureAvailable || ui.accountClosureUncertain) CloseAccountSection(ui, model)
+    }
+}
+
+@Composable
+private fun CloseAccountSection(ui: ChatUi, model: ChatViewModel) {
+    var open by remember(ui.identity?.id) { mutableStateOf(false) }
+    HorizontalDivider()
+    Text("Close account", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.error)
+    Text("Closing is permanent. Your sign-in methods are removed, sessions revoked and profile anonymized. Shared messages and files, moderation records, backups and external copies may remain. Transfer group or community ownership first.",
+        style = MaterialTheme.typography.bodySmall)
+    if (ui.accountClosureUncertain) {
+        Text("Closure is not confirmed. Refresh account settings before any new attempt.")
+        TextButton(onClick = model::refreshOwnProfile, enabled = !ui.busy) { Text("Check account status") }
+    } else {
+        OutlinedButton(onClick = { open = true }, enabled = !ui.busy && ui.accountClosureAvailable) {
+            Text("Close my account", color = MaterialTheme.colorScheme.error)
+        }
+    }
+    if (open && ui.accountClosureAvailable && !ui.accountClosureUncertain) {
+        var password by remember { mutableStateOf("") }
+        var confirmation by remember { mutableStateOf("") }
+        fun close() { password = ""; confirmation = ""; open = false }
+        AlertDialog(onDismissRequest = { close() },
+            title = { Text("Permanently close account?") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("This cannot be undone. Unsent items on this device will be discarded only after the server confirms closure. Shared history remains.")
+                    OutlinedTextField(password, { password = it.take(128) }, label = { Text("Current password") },
+                        singleLine = true, visualTransformation = PasswordVisualTransformation())
+                    OutlinedTextField(confirmation, { confirmation = it.take(32) }, label = { Text("Type CLOSE ACCOUNT") }, singleLine = true)
+                }
+            },
+            confirmButton = { TextButton(onClick = {
+                val submittedPassword = password
+                val submittedConfirmation = confirmation
+                close()
+                model.closeAccount(submittedConfirmation, submittedPassword)
+            }, enabled = !ui.busy && password.isNotEmpty() && confirmation == "CLOSE ACCOUNT") {
+                Text("Permanently close", color = MaterialTheme.colorScheme.error)
+            } },
+            dismissButton = { TextButton(onClick = { close() }) { Text("Cancel") } })
     }
 }
 

@@ -225,3 +225,5 @@ Encrypted unsent ticket retention passed integrated web/API and native CI. Inter
 Account closure API and web source is opt-in and disabled by default. Current-password and bound-session checks, typed confirmation, ownership protection, anonymization and the failure path have synthetic evidence. Native closure and on-device cleanup, provider cleanup/retention, operator staging and owner approval for production enablement remain release gates.
 
 Native account closure has reviewed exact source and synthetic local transport evidence; isolated SDK and integrated CI remain required. No production enablement; physical account cleanup and external media/retention checks remain.
+
+Protected raw upload recovery passed integrated Android and web/API CI. Account closure API/web passed full hosted regression; native guarded closure source passed isolated SDK and local transport evidence. Integrated gates and actual physical cleanup, provider retention and approved production staging remain. Keep the feature off.

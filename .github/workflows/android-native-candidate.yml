@@ -78,6 +78,7 @@ jobs:
           test ! -e verification/android-native-group-push.patch
           test ! -e verification/android-native-unsent-media.patch
           test ! -e verification/android-native-raw-upload.patch
+          test ! -e verification/android-native-account-closure.patch
       - name: Assemble native debug app with bounded build memory
         shell: bash
         working-directory: apps/android

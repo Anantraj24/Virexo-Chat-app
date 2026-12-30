@@ -22,7 +22,8 @@ class LocalBackendTest {
         val username = requireNotNull(System.getenv("VIREXO_ANDROID_TEST_USER"))
         val password = requireNotNull(System.getenv("VIREXO_ANDROID_TEST_PASSWORD"))
         val roomId = requireNotNull(System.getenv("VIREXO_ANDROID_TEST_ROOM_ID"))
-        assertEquals(AuthMethods(emailCode = true, google = false), api.authMethods())
+        assertEquals(AuthMethods(emailCode = true, google = false,
+            accountClosure = System.getenv("VIREXO_ANDROID_TEST_CLOSURE_USER") != null), api.authMethods())
         val identity = api.login(username, password)
         assertEquals(username, identity.username)
         assertTrue(api.conversations().any { it.id == roomId })

@@ -21,6 +21,7 @@ Object.assign(process.env, localVerificationEnv(process.env), {
   EMAIL_PROVIDER: 'brevo',
   BREVO_API_KEY: 'synthetic-only-no-network',
   EMAIL_OTP_ENABLED: 'true',
+  ACCOUNT_CLOSURE_ENABLED: 'true',
   EMAIL_OTP_SECRET: randomBytes(32).toString('hex'),
 });
 const guard = spawn(process.execPath, ['--test', fileURLToPath(new URL('./fixtures/syntheticEmailMailbox.test.mjs', import.meta.url))], {
@@ -34,10 +35,11 @@ const peerEmail = `native_peer_${fixtureId}@example.test`;
 const outsiderEmail = `native_outsider_${fixtureId}@example.test`;
 const signupEmail = `native_signup_${fixtureId}@example.test`;
 const blockPeerEmail = `native_blockpeer_${fixtureId}@example.test`;
+const closureEmail = `native_closure_${fixtureId}@example.test`;
 const mailbox = installSyntheticEmailMailbox({
   nodeEnv: process.env.NODE_ENV,
   databaseUrl: process.env.DATABASE_URL,
-  addresses: [ownerEmail, peerEmail, outsiderEmail, signupEmail, blockPeerEmail],
+  addresses: [ownerEmail, peerEmail, outsiderEmail, signupEmail, blockPeerEmail, closureEmail],
 });
 process.once('exit', () => mailbox.close());
 const [{ default: app }, { initSocketServer }, { default: prisma }, { verifyAccessToken }] = await Promise.all([
@@ -70,7 +72,7 @@ try {
     const username = `native_${name}_${fixtureId}`;
     return post('/auth/signup', { username, email: `${username}@example.test`, password });
   };
-  const [owner, peer, outsider, blockPeer] = await Promise.all([create('owner'), create('peer'), create('outsider'), create('blockpeer')]);
+  const [owner, peer, outsider, blockPeer, closureAccount] = await Promise.all([create('owner'), create('peer'), create('outsider'), create('blockpeer'), create('closure')]);
   await prisma.user.update({ where: { id: owner.user.id }, data: { isEmailVerified: true } });
   await prisma.user.update({ where: { id: outsider.user.id }, data: { privacySettings: { allowDirectMessages: 'none' } } });
   const { conversation } = await post('/conversations/direct', { recipientId: peer.user.id }, owner.accessToken);
@@ -165,6 +167,7 @@ try {
       VIREXO_ANDROID_TEST_PEER_MAILBOX: mailbox.pathFor(peerEmail),
       VIREXO_ANDROID_TEST_SIGNUP_EMAIL: signupEmail,
       VIREXO_ANDROID_TEST_BLOCK_PEER_USER: blockPeer.user.username,
+      VIREXO_ANDROID_TEST_CLOSURE_USER: closureAccount.user.username,
       VIREXO_ANDROID_TEST_RESET_MAILBOX: mailbox.resetPathFor(signupEmail),
     },
     stdio: 'inherit',

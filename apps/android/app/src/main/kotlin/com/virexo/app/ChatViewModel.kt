@@ -58,6 +58,8 @@ internal data class ChatUi(
     val cachedAt: Long? = null,
     val cacheSettingsOpen: Boolean = false,
     val profileOpen: Boolean = false,
+    val accountClosureAvailable: Boolean = false,
+    val accountClosureUncertain: Boolean = false,
     val callHistoryOpen: Boolean = false,
     val forwardText: ForwardTextState? = null,
     val reportDraft: ReportDraft? = null,
@@ -210,8 +212,9 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
         if (visible) {
             beginRealtime()
             if (state.pushSettingsOpen) refreshPushSettings()
+            if (state.profileOpen && !state.accountClosureUncertain) refreshClosureCapability()
         } else {
-            state = state.copy(groupPushMode = null)
+            state = state.copy(groupPushMode = null, accountClosureAvailable = false)
             discardVoice()
             closePlayback()
             currentManagement()?.let { setManagement(it, it.clear()) }
@@ -244,7 +247,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
     private fun beginRealtime() {
         val signedIn = state.identity ?: return
         val client = api ?: return
-        if (!foreground || connection != null || connectingJob?.isActive == true || reconnectJob?.isActive == true) return
+        if (!foreground || state.accountClosureUncertain || connection != null || connectingJob?.isActive == true || reconnectJob?.isActive == true) return
         val epoch = ++socketEpoch
         state = state.copy(realtimeStatus = RealtimeStatus.CONNECTING, joinedRoomId = null, typingUsers = emptySet())
         connectingJob = viewModelScope.launch {
@@ -391,7 +394,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
     }
 
     private fun scheduleLiveRefresh() {
-        if (!foreground || state.identity == null || state.busy || refreshJob?.isActive == true ||
+        if (!foreground || state.accountClosureUncertain || state.identity == null || state.busy || refreshJob?.isActive == true ||
             state.queueOpen || state.devicesOpen || state.savedOpen || state.communityState != null || state.directoryMode != null) return
         val room = state.room
         val shouldRefresh = needsQueueDrain || (if (room != null) dirtyRoom == room.id else dirtyInbox)
@@ -399,7 +402,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
         refreshJob = viewModelScope.launch {
             delay(180)
             refreshJob = null
-            if (!foreground || state.busy || state.identity == null || state.queueOpen || state.devicesOpen ||
+            if (!foreground || state.accountClosureUncertain || state.busy || state.identity == null || state.queueOpen || state.devicesOpen ||
                 state.savedOpen || state.communityState != null || state.directoryMode != null) return@launch
             val current = state.room
             val drain = needsQueueDrain
@@ -602,22 +605,101 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
 
     fun openProfileSettings() {
         if (state.identity == null || state.room != null || state.busy) return
-        state = state.copy(profileOpen = true, ownProfile = null, ownReports = null, ownReportsNext = null, blockedContactWindow = null)
+        state = state.copy(profileOpen = true, accountClosureAvailable = false, ownProfile = null, ownReports = null, ownReportsNext = null, blockedContactWindow = null)
         refreshOwnProfile()
     }
 
     fun refreshOwnProfile() {
         val id = state.identity?.id ?: return
         if (state.busy || !state.profileOpen) return
+        val uncertain = state.accountClosureUncertain
         work { client ->
-            val profile = withContext(Dispatchers.IO) { client.ownProfile(id) }
-            if (state.identity?.id == id && state.profileOpen) state = state.copy(identity = profile.identity, ownProfile = profile)
+            val profile = try { withContext(Dispatchers.IO) { client.ownProfile(id) } }
+            catch (failure: ApiFailure) {
+                if (uncertain && failure.status in setOf(401, 403)) {
+                    state = ChatUi(notice = "Your previous closure result was not confirmed and the account session is no longer accessible. Sign in to check if the account is still active.")
+                    return@work
+                }
+                throw failure
+            }
+            if (state.identity?.id == id && state.profileOpen) {
+                state = state.copy(identity = profile.identity, ownProfile = profile, accountClosureAvailable = false,
+                    accountClosureUncertain = false, notice = if (uncertain) "Your account is still active. You can choose to close it again." else state.notice)
+                if (uncertain) schedulePending(id)
+                val enabled = withContext(Dispatchers.IO) { client.authMethods().accountClosure }
+                if (state.identity?.id == id && state.profileOpen && foreground) state = state.copy(accountClosureAvailable = enabled)
+            }
+        }
+    }
+
+    private fun refreshClosureCapability() {
+        val account = state.identity?.id ?: return
+        if (state.busy || !state.profileOpen || !foreground) return
+        work { client ->
+            val enabled = withContext(Dispatchers.IO) { client.authMethods().accountClosure }
+            if (state.identity?.id == account && state.profileOpen && foreground) state = state.copy(accountClosureAvailable = enabled)
+        }
+    }
+
+    fun closeAccount(confirmation: String, password: String) {
+        val account = state.identity?.id ?: return
+        if (state.busy || !foreground || !state.profileOpen || !state.accountClosureAvailable ||
+            state.accountClosureUncertain || state.ownProfile?.identity?.id != account ||
+            confirmation != "CLOSE ACCOUNT" || password.isEmpty() || password.length > 128) return
+        work { client ->
+            // Prevent a device queue drain or reconnect during the irreversible request.
+            stopRealtime()
+            OutboxWork.cancel(getApplication<Application>(), account)
+            val localCredentialCleanup = try {
+                withContext(Dispatchers.IO) { client.closeOwnAccount(account, confirmation, password) }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: ApiFailure) {
+                if (state.identity?.id == account) {
+                    val explicitDenial = failure.code in setOf("ACCOUNT_CLOSURE_REAUTH_REQUIRED", "ACCOUNT_CLOSURE_OWNERSHIP", "ACCOUNT_CLOSURE_CONFIRMATION") || failure.status == 429
+                    state = state.copy(accountClosureUncertain = !explicitDenial, notice = when (failure.code) {
+                        "ACCOUNT_CLOSURE_REAUTH_REQUIRED" -> "Current password or active session could not be confirmed. Your account was not closed."
+                        "ACCOUNT_CLOSURE_OWNERSHIP" -> "Resolve administrator, group or community ownership before closing the account."
+                        "ACCOUNT_CLOSURE_CONFIRMATION" -> "Enter CLOSE ACCOUNT exactly and your current password."
+                        else -> if (failure.status == 429) "Too many attempts. Wait before trying again."
+                            else "Account closure was not confirmed. Refresh account settings before trying again."
+                    })
+                    if (explicitDenial) schedulePending(account)
+                }
+                return@work
+            } catch (_: Exception) {
+                if (state.identity?.id == account) state = state.copy(accountClosureUncertain = true,
+                    notice = "Account closure was not confirmed. Refresh account settings to check whether the account is active. Do not retry blindly.")
+                return@work
+            }
+            // 204 proves closure. Remove only this account's protected local data.
+            if (state.identity?.id == null || state.identity?.id == account) {
+                val deviceCleanup = runCatching {
+                    discardVoice(); closePlayback(); discardCameraCapture(); pendingPicker = null; pendingExport = null; pendingGalleryExport = null
+                    calls.reset(); stopRealtime()
+                    NativePush.clearLocal(getApplication<Application>())
+                    OutboxWork.cancel(getApplication<Application>(), account)
+                }.isSuccess
+                val cleared = withContext(Dispatchers.IO) {
+                    runCatching {
+                        try { historyCache.clear(account) }
+                        finally { try { clearMediaRecovery(account) } finally { store.discardAccount(account) } }
+                    }.isSuccess
+                }
+                state = ChatUi(notice = if (cleared && localCredentialCleanup && deviceCleanup)
+                    "Account closed. Shared conversation history remains available to its other members."
+                    else "Account closed. Protected data cleanup on this device was not fully confirmed.")
+            }
         }
     }
 
     fun closeProfileSettings() {
         if (state.busy) return
-        state = state.copy(profileOpen = false, ownProfile = null, ownReports = null, ownReportsNext = null, blockedContactWindow = null, notice = null)
+        if (state.accountClosureUncertain) {
+            state = state.copy(notice = "Check the account status before leaving settings.")
+            return
+        }
+        state = state.copy(profileOpen = false, accountClosureAvailable = false, ownProfile = null, ownReports = null, ownReportsNext = null, blockedContactWindow = null, notice = null)
         refresh()
     }
 

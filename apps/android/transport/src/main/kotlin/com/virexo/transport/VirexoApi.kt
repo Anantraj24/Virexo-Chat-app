@@ -23,7 +23,7 @@ enum class GroupPushMode(val wire: String) {
     NONE("none"), MENTIONS("mentions"), ALL("all")
 }
 data class LoginSession(val id: String, val rotatedAt: Instant, val expiresAt: Instant, val current: Boolean)
-data class AuthMethods(val emailCode: Boolean, val google: Boolean, val googleAndroid: Boolean = false)
+data class AuthMethods(val emailCode: Boolean, val google: Boolean, val googleAndroid: Boolean = false, val accountClosure: Boolean = false)
 class EmailCodeRequest internal constructor(val email: String)
 class GoogleAndroidChallenge internal constructor(
     val clientId: String, val nonce: String, internal val proof: String,
@@ -503,6 +503,7 @@ class VirexoApi(
             data.requiredBoolean("emailCode"),
             if ("google" in data) data.requiredBoolean("google") else false,
             if ("googleAndroid" in data) data.requiredBoolean("googleAndroid") else false,
+            if ("accountClosure" in data) data.requiredBoolean("accountClosure") else false,
         )
     }
 
@@ -538,6 +539,32 @@ class VirexoApi(
     fun logoutAll() {
         authenticated("POST", "/auth/logout-all")
         clearLocalSession()
+    }
+
+    /**
+     * Irreversible closure: one request, no refresh/replay, redirect or network retry.
+     * A successful 204 confirms server closure even if local protected storage cleanup fails.
+     */
+    @Synchronized
+    fun closeOwnAccount(accountId: String, confirmation: String, password: String): Boolean {
+        require(confirmation == "CLOSE ACCOUNT" && password.isNotEmpty() && password.length <= 128)
+        val current = session ?: throw ApiFailure(401, "SIGN_IN_REQUIRED")
+        if (current.accountId != accountId) throw ApiFailure(401, "SESSION_CHANGED")
+        val body = buildJsonObject { put("confirmation", confirmation); put("password", password) }
+        val request = Request.Builder().url("${originKey}/api/v1/auth/close-account")
+            .header("Accept", "application/json").header("Authorization", "Bearer ${current.accessToken}")
+            .header("X-Request-ID", UUID.randomUUID().toString()).header("Cache-Control", "no-store")
+            .post(body.toString().toRequestBody("application/json".toMediaType())).build()
+        // Same bounded OkHttp client used for PATCH, with redirects and retry disabled.
+        patchClient.newCall(request).execute().use { response ->
+            if (response.code != 204) {
+                val data = runCatching { Json.parseToJsonElement(response.peekBody(64L * 1024).string()).jsonObject }.getOrNull()
+                val code = (data?.get("error") as? JsonObject)?.string("code") ?: "CLOSURE_UNCONFIRMED"
+                throw ApiFailure(response.code, code)
+            }
+        }
+        if (session != null && session?.generation != current.generation) return false
+        return try { clearLocalSession(); true } catch (_: ApiFailure) { false }
     }
 
     private fun validSessionId(id: String): Boolean =
