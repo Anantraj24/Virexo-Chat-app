@@ -686,3 +686,5 @@ A signed-in user can create a private or public space. Private entries are absen
 
 ## Native foreground one-to-one voice/video
 - Isolated Android 52704364366 passed actual debug APK assembly, lint, 34 guarded app tests and instrumentation APK compilation (63,736,026-byte debug APK SHA-256 04efe2ca4acfdd70379b49dda2bdda9facba5e787cff97886fbf8c13fa36f928). Regular 52704364192 passed. Exact fresh integrated source passed 21 actual Kotlin transport tests and two mailbox guards/lint. The new test exchanged synthetic SDP/ICE via the real local Socket.IO/API and verified selected device authorization. No Android camera/microphone/media transmission or physical-device/TURN/background testing has been performed.
+
+- Synced-draft isolated candidate fresh exact source 22/22 actual Kotlin transport tests, zero errors/failures/skips, two mailbox guards and targeted lint. Same-account sessions and peer isolation, optimistic version conflicts, retry and clear tested on disposable backend. Native app UI/SDK build pending; autosave and offline draft recovery not claimed.
