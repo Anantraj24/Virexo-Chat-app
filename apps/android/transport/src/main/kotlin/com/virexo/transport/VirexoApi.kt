@@ -938,6 +938,90 @@ class VirexoApi(
         }
     }
 
+    fun activeCall(accountId: String): DirectCall? {
+        val data = authenticated("GET", "/calls/active", expectedAccountId = accountId)
+        val value = data["call"] ?: throw ApiFailure(0, "INVALID_RESPONSE")
+        if (value == JsonNull) return null
+        return (value as? JsonObject)?.callView(accountId) ?: throw ApiFailure(0, "INVALID_RESPONSE")
+    }
+
+    fun callDetails(accountId: String, callId: String): DirectCall =
+        authenticated("GET", "/calls/${communityId(callId)}", expectedAccountId = accountId)
+            .callResult(accountId, callId)
+
+    fun startCall(accountId: String, roomId: String, kind: String): DirectCall {
+        require(kind in setOf("audio", "video"))
+        return authenticated("POST", "/calls", buildJsonObject {
+            put("conversationId", communityId(roomId)); put("kind", kind)
+        }, accountId).callResult(accountId).also {
+            if (it.roomId != roomId || it.callerId != accountId || it.kind != kind || it.state != "ringing")
+                throw ApiFailure(0, "INVALID_RESPONSE")
+        }
+    }
+
+    fun actOnCall(accountId: String, callId: String, action: CallAction): DirectCall =
+        authenticated("POST", "/calls/${communityId(callId)}/actions", buildJsonObject { put("action", action.value) },
+            accountId).callResult(accountId, callId).also {
+            if (action == CallAction.ACCEPT && (it.state != "active" || !it.selectedSession) ||
+                action != CallAction.ACCEPT && it.state != "ended") throw ApiFailure(0, "INVALID_RESPONSE")
+        }
+
+    fun callIceConfig(accountId: String, callId: String): CallIceConfig {
+        val data = authenticated("GET", "/calls/${communityId(callId)}/ice", expectedAccountId = accountId)
+        val ice = data["ice"] as? JsonObject ?: throw ApiFailure(0, "INVALID_RESPONSE")
+        val policy = ice.required("iceTransportPolicy")
+        val servers = ice.array("iceServers").map {
+            val server = it as? JsonObject ?: throw ApiFailure(0, "INVALID_RESPONSE")
+            val urls = server.array("urls").map { url ->
+                (url as? JsonPrimitive)?.takeIf { it.isString }?.content ?: throw ApiFailure(0, "INVALID_RESPONSE")
+            }
+            val username = server.required("username")
+            val credential = server.required("credential")
+            if (urls.isEmpty() || urls.size > 4 || urls.any { url ->
+                    !url.matches(Regex("turns?:[a-zA-Z0-9.-]{1,253}(:[0-9]{1,5})?([?]transport=(udp|tcp))?")) ||
+                        url.startsWith("turn:") && !(origin.scheme == "http" && url.startsWith("turn:127.0.0.1:"))
+                } || !username.matches(Regex("[0-9]{1,16}:[a-fA-F0-9-]{36}")) ||
+                !credential.matches(Regex("[a-zA-Z0-9+/=]{20,128}"))) throw ApiFailure(0, "INVALID_RESPONSE")
+            CallIceServer(urls, username, credential)
+        }
+        if (policy !in setOf("all", "relay") || servers.size > 4 || policy == "relay" && servers.isEmpty())
+            throw ApiFailure(0, "INVALID_RESPONSE")
+        return CallIceConfig(servers, policy)
+    }
+
+    private fun JsonObject.callResult(account: String, expectedId: String? = null): DirectCall =
+        ((this["call"] as? JsonObject)?.callView(account) ?: throw ApiFailure(0, "INVALID_RESPONSE")).also {
+            if (expectedId != null && it.id != expectedId) throw ApiFailure(0, "INVALID_RESPONSE")
+        }
+
+    private fun JsonObject.callView(account: String): DirectCall {
+        fun millis(key: String): Long? {
+            val raw = this[key] ?: throw ApiFailure(0, "INVALID_RESPONSE")
+            return if (raw == JsonNull) null else
+                (raw as? JsonPrimitive)?.takeUnless { it.isString }?.longOrNull?.takeIf { it >= 0 }
+                    ?: throw ApiFailure(0, "INVALID_RESPONSE")
+        }
+        val caller = requiredCommunityId("callerId")
+        val callee = requiredCommunityId("calleeId")
+        val kind = required("kind")
+        val state = required("state")
+        val created = millis("createdAt") ?: throw ApiFailure(0, "INVALID_RESPONSE")
+        val expires = millis("ringExpiresAt") ?: throw ApiFailure(0, "INVALID_RESPONSE")
+        val accepted = millis("acceptedAt")
+        val ended = millis("endedAt")
+        val reason = nullableCommunityText("reason")
+        val selected = requiredBoolean("selectedSession")
+        if (caller == callee || account !in setOf(caller, callee) || kind !in setOf("audio", "video") ||
+            state !in setOf("ringing", "active", "ended") || expires <= created ||
+            accepted != null && accepted < created || ended != null && ended < created ||
+            state == "ringing" && (accepted != null || ended != null || selected) ||
+            state == "active" && (accepted == null || ended != null) ||
+            state == "ended" && (ended == null || selected || reason !in setOf("timeout", "busy", "declined", "cancelled", "hangup")))
+            throw ApiFailure(0, "INVALID_RESPONSE")
+        return DirectCall(requiredCommunityId("id"), requiredCommunityId("conversationId"), caller, callee,
+            kind, state, created, expires, accepted, ended, reason, selected)
+    }
+
     /** Call only after the user opts in; FCM permission and installation discovery belong to the app. */
     fun registerAndroidInstallation(installationId: String, expectedAccountId: String? = null): Boolean {
         require(installationId.matches(Regex("[a-zA-Z0-9_-]{20,128}")))

@@ -109,3 +109,5 @@
 - Native: build-verified foreground Socket.IO, typing, delivery receipts, reconnect, missed-history revalidation and removal of revoked room/session state.
 
 - Native: opt-in encrypted, bounded offline text and inbox cache for a verified session; fresh online snapshots replace stale data, with account/session/membership invalidation.
+
+- Native: foreground one-to-one WebRTC voice/video call candidate integrated after Android build and signaling checks, with explicit permission checks, selected-session signaling, media controls and cleanup.

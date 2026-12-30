@@ -683,3 +683,6 @@ A signed-in user can create a private or public space. Private entries are absen
 
 - Integrated history main CI 52703105185 / 52703105190 green (15,176,445-byte debug APK SHA-256 4f1c8033a9bf55ff58d17fc97a1e682d82764fbe2b7bbc83533b6b4c3fa8b0ba); native runtime and real Keystore remain unverified.
 - Direct-call candidate exact fresh disposable local Kotlin 21/21 tests, zero fails/errors/skips, two mailbox guards and lint. Actual REST/socket signaling exercised; no real Android peer media, physical camera/microphone/audio routing, separate-device relay or background call verification. Isolated Android build pending.
+
+## Native foreground one-to-one voice/video
+- Isolated Android 52704364366 passed actual debug APK assembly, lint, 34 guarded app tests and instrumentation APK compilation (63,736,026-byte debug APK SHA-256 04efe2ca4acfdd70379b49dda2bdda9facba5e787cff97886fbf8c13fa36f928). Regular 52704364192 passed. Exact fresh integrated source passed 21 actual Kotlin transport tests and two mailbox guards/lint. The new test exchanged synthetic SDP/ICE via the real local Socket.IO/API and verified selected device authorization. No Android camera/microphone/media transmission or physical-device/TURN/background testing has been performed.

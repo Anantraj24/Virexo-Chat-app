@@ -22,6 +22,8 @@ sealed interface RealtimeEvent {
     data class RoomChanged(val roomId: String, val kind: String) : RealtimeEvent
     data class AccessRevoked(val roomId: String) : RealtimeEvent
     data class Typing(val roomId: String, val userId: String, val active: Boolean) : RealtimeEvent
+    data class CallChanged(val callId: String) : RealtimeEvent
+    data class CallSignalReceived(val signal: CallSignal) : RealtimeEvent
 }
 
 /**
@@ -85,6 +87,13 @@ class RealtimeConnection internal constructor(
                 // Most events require room membership; unread changes can arrive in the account room.
                 if (joined.get() == room || name == "unread:update") publish(RealtimeEvent.RoomChanged(room, name))
             }
+        }
+        socket.on("call:changed") { args ->
+            val id = (args.firstOrNull() as? JSONObject)?.opt("callId") as? String ?: return@on
+            if (validId(id)) publish(RealtimeEvent.CallChanged(id))
+        }
+        socket.on("call:signal") { args ->
+            CallSignalCodec.decode(args.firstOrNull())?.let { publish(RealtimeEvent.CallSignalReceived(it)) }
         }
         socket.on("typing:indicator") { args ->
             val payload = args.firstOrNull() as? JSONObject ?: return@on
@@ -156,6 +165,17 @@ class RealtimeConnection internal constructor(
         if (isConnected() && joined.get() == roomId && validId(messageId)) {
             socket.emit("message:delivered", JSONObject().put("conversationId", roomId).put("messageId", messageId))
         }
+    }
+
+    fun sendCallSignal(signal: CallSignal, completed: (Boolean) -> Unit) {
+        val payload = CallSignalCodec.encode(signal)
+        if (payload == null || !isConnected()) { completed(false); return }
+        socket.emit("call:signal", payload, object : AckWithTimeout(5_000) {
+            override fun onTimeout() { completed(false) }
+            override fun onSuccess(vararg args: Any?) {
+                completed(isConnected() && (args.firstOrNull() as? JSONObject)?.opt("success") == true)
+            }
+        })
     }
 
     private fun publish(event: RealtimeEvent) {

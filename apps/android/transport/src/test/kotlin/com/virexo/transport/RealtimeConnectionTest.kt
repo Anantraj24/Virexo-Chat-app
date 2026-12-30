@@ -127,4 +127,66 @@ class RealtimeConnectionTest {
             runCatching { outsider.logout() }
         }
     }
+
+    @Test fun realCallSignallingBindsSelectedSessionAndRecoversActiveState() {
+        val raw = System.getenv("VIREXO_ANDROID_TEST_ORIGIN")
+        assumeTrue("Disposable local API only", raw != null)
+        val origin = requireNotNull(raw)
+        require(origin.matches(Regex("http://127[.]0[.]0[.]1:[0-9]{1,5}")))
+        val password = requireNotNull(System.getenv("VIREXO_ANDROID_TEST_PASSWORD"))
+        fun api() = VirexoApi(origin, allowLocalHttp = true)
+        val caller = api()
+        val callee = api()
+        val sibling = api()
+        val callerId = caller.login(requireNotNull(System.getenv("VIREXO_ANDROID_TEST_USER")), password).id
+        val calleeName = requireNotNull(System.getenv("VIREXO_ANDROID_TEST_PEER_USER"))
+        val calleeId = callee.login(calleeName, password).id
+        assertEquals(calleeId, sibling.login(calleeName, password).id)
+        val room = caller.openDirect(callerId, calleeId).chat
+        val a = Events()
+        val b = Events()
+        val other = Events()
+        val sa = caller.connectRealtime(callerId, a::publish)
+        val sb = callee.connectRealtime(calleeId, b::publish)
+        val sc = sibling.connectRealtime(calleeId, other::publish)
+        fun send(socket: RealtimeConnection, signal: CallSignal): Boolean {
+            val ack = java.util.concurrent.CompletableFuture<Boolean>()
+            socket.sendCallSignal(signal) { ack.complete(it) }
+            return ack.get(8, TimeUnit.SECONDS)
+        }
+        try {
+            a.waitFor { it == RealtimeEvent.Connected }
+            b.waitFor { it == RealtimeEvent.Connected }
+            other.waitFor { it == RealtimeEvent.Connected }
+            val call = caller.startCall(callerId, room.id, "audio")
+            b.waitFor { it == RealtimeEvent.CallChanged(call.id) }
+            other.waitFor { it == RealtimeEvent.CallChanged(call.id) }
+            assertEquals("ringing", callee.activeCall(calleeId)?.state)
+            assertFalse(send(sa, CallSignal.Description(call.id, "offer", "v=0\r\n")))
+            val active = callee.actOnCall(calleeId, call.id, CallAction.ACCEPT)
+            assertTrue(active.selectedSession)
+            a.waitFor { it == RealtimeEvent.CallChanged(call.id) }
+            assertTrue(caller.callDetails(callerId, call.id).selectedSession)
+            assertFalse(sibling.callDetails(calleeId, call.id).selectedSession)
+            assertEquals("all", caller.callIceConfig(callerId, call.id).policy)
+            assertFalse(send(sc, CallSignal.Description(call.id, "answer", "v=0\r\n")))
+            assertTrue(send(sa, CallSignal.Description(call.id, "offer", "v=0\r\n")))
+            val offer = (b.waitFor { it is RealtimeEvent.CallSignalReceived } as RealtimeEvent.CallSignalReceived).signal as CallSignal.Description
+            assertEquals(call.id, offer.callId)
+            assertEquals("offer", offer.kind)
+            assertTrue(send(sb, CallSignal.Description(call.id, "answer", "v=0\r\n")))
+            val answer = (a.waitFor { it is RealtimeEvent.CallSignalReceived } as RealtimeEvent.CallSignalReceived).signal as CallSignal.Description
+            assertEquals("answer", answer.kind)
+            assertTrue(send(sa, CallSignal.Ice(call.id, "candidate:fixture", "0", 0)))
+            val ice = (b.waitFor { it is RealtimeEvent.CallSignalReceived } as RealtimeEvent.CallSignalReceived).signal as CallSignal.Ice
+            assertEquals("candidate:fixture", ice.candidate)
+            assertEquals(0, other.countForMillis(300) { it is RealtimeEvent.CallSignalReceived })
+            assertEquals("ended", caller.actOnCall(callerId, call.id, CallAction.HANGUP).state)
+            assertFalse(send(sa, CallSignal.Ice(call.id, "candidate:fixture", "0", 0)))
+            assertNull(callee.activeCall(calleeId))
+        } finally {
+            sa.close(); sb.close(); sc.close()
+            caller.logout(); callee.logout(); sibling.logout()
+        }
+    }
 }

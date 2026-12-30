@@ -134,6 +134,7 @@ private fun VirexoScreen(model: ChatViewModel = viewModel()) {
                     RealtimeStatus.CONNECTED -> if (ui.room != null && ui.joinedRoomId != ui.room.id) "Connecting chat" else "Connected"
                 }, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(top = 4.dp),
             )
+            if (ui.identity != null) NativeCallControls(ui, model)
             ui.notice?.let { Text(it, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(vertical = 10.dp)) }
             when {
                 ui.restoreLocked -> LockedSignInScreen(ui.busy, model::restoreSavedSession, model::forgetSavedSession)
@@ -478,6 +479,7 @@ private fun ConversationPane(ui: ChatUi, model: ChatViewModel) {
                 TextButton(onClick = model::markRoomRead, enabled = !ui.busy) { Text("Mark read (${ui.unreadCount})") }
             }
         }
+        NativeCallControls(ui, model, room)
         if (room.isCommunityChannel && !ui.cachedHistory) {
             TextButton(onClick = model::openPolls, enabled = !ui.busy && ui.mediaDraft == null) { Text("Channel polls") }
         }

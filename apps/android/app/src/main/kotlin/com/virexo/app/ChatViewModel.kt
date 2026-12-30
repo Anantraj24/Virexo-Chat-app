@@ -138,6 +138,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
         restoreLocked = api != null,
     ))
         private set
+    val calls = NativeCallController(application, viewModelScope, api, { state.identity?.id }, { connection })
 
     init {
         if (api != null) restoreSavedSession()
@@ -145,6 +146,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
 
     fun setForeground(visible: Boolean) {
         foreground = visible
+        calls.foreground(visible)
         NativePush.foreground = visible
         if (visible) NativePush.clearDisplayed(getApplication<Application>())
         if (visible) beginRealtime()
@@ -243,12 +245,17 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
             RealtimeEvent.Connected -> {
                 reconnectDelay = 1_000L
                 state = state.copy(realtimeStatus = RealtimeStatus.CONNECTED)
+                calls.refresh()
                 dirtyInbox = true
                 needsQueueDrain = true
                 state.room?.id?.let { connection?.join(it) }
                 scheduleLiveRefresh()
             }
-            RealtimeEvent.Disconnected, RealtimeEvent.ConnectionFailed -> scheduleReconnect()
+            RealtimeEvent.Disconnected, RealtimeEvent.ConnectionFailed -> {
+                calls.socketLost(); scheduleReconnect()
+            }
+            is RealtimeEvent.CallChanged -> calls.refresh()
+            is RealtimeEvent.CallSignalReceived -> calls.onSignal(event.signal)
             is RealtimeEvent.RoomJoined -> if (state.room?.id == event.roomId) {
                 state = state.copy(joinedRoomId = event.roomId, typingUsers = emptySet())
                 dirtyRoom = event.roomId
@@ -356,6 +363,8 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
 
     override fun onCleared() {
         foreground = false
+        calls.foreground(false)
+        calls.reset()
         stopRealtime()
         super.onCleared()
     }
@@ -627,6 +636,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
     }
 
     private suspend fun signedIn(api: VirexoApi, identity: Identity) {
+        calls.reset()
         state = ChatUi(identity = identity, busy = true,
             cacheEnabled = withContext(Dispatchers.IO) { historyCache.enabled(identity.id) })
         val app = getApplication<Application>()
@@ -640,6 +650,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
             catch (_: Exception) { /* Do not register until the same login can be verified. */ }
         }
         schedulePending(identity.id)
+        calls.refresh()
         beginRealtime()
         syncQueue(api)
         loadInbox(api)
@@ -1717,6 +1728,8 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
     fun logout() = work { api ->
         pendingPicker = null
         pendingExport = null
+        calls.hangup()
+        calls.reset()
         val accountId = state.identity?.id
         NativePush.clearLocal(getApplication<Application>())
         accountId?.let { OutboxWork.cancel(getApplication<Application>(), it) }
@@ -1995,7 +2008,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
                     savedCursor = if (state.savedOpen) null else state.savedCursor)
             } finally {
                 state = state.copy(busy = false)
-                if (state.identity == null) { pendingPicker = null; pendingExport = null; googleLinkPassword = null; stopRealtime() }
+                if (state.identity == null) { pendingPicker = null; pendingExport = null; googleLinkPassword = null; calls.reset(); stopRealtime() }
                 else if (foreground) {
                     beginRealtime()
                     scheduleLiveRefresh()
