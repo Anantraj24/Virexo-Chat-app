@@ -179,3 +179,5 @@ Native scoped text forwarding is integrated following isolated Android and regul
 Personal report status history implemented in authenticated API and web privacy settings, reporter-only and status-only. Fresh local real tests/build passed; integrated browser regression, native submission/status UI, individual block list and moderation workflow remain separate.
 
 Native private report submission and personal report history candidate staged for isolated build verification. Scoped source targets and reporter-only status local transport verified; SDK/device UI, individual blocking, account removal and actual moderation remain separate.
+
+Native private report submission and personal status integrated after corrected isolated SDK and regular checks passed; fresh real transport tests passed. Physical UI, account blocking/deletion, and moderation remain open; integrated CI pending.

@@ -30,6 +30,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.virexo.transport.LoginSession
+import com.virexo.transport.ReportTarget
 import kotlinx.coroutines.delay
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -533,6 +534,9 @@ private fun ConversationPane(ui: ChatUi, model: ChatViewModel) {
             }
         }
         NativeCallControls(ui, model, room)
+        if (!ui.cachedHistory) TextButton(onClick = { model.openReport(ReportTarget.CONVERSATION, room.id) },
+            enabled = !ui.busy) { Text("Report chat") }
+
         if (room.isCommunityChannel && !ui.cachedHistory) {
             TextButton(onClick = model::openPolls, enabled = !ui.busy && ui.mediaDraft == null) { Text("Channel polls") }
         }
@@ -626,6 +630,14 @@ private fun ConversationPane(ui: ChatUi, model: ChatViewModel) {
                                         if (pinAllowed) DropdownMenuItem(text = { Text(if (message.pinned) "Unpin" else "Pin") }, onClick = {
                                             menuOpen = false; model.setMessagePin(message.id)
                                         })
+                                        if (!own) {
+                                            DropdownMenuItem(text = { Text("Report message") }, onClick = {
+                                                menuOpen = false; model.openReport(ReportTarget.MESSAGE, message.id)
+                                            })
+                                            DropdownMenuItem(text = { Text("Report sender") }, onClick = {
+                                                menuOpen = false; model.openReport(ReportTarget.USER, message.senderId)
+                                            })
+                                        }
                                         DropdownMenuItem(text = { Text("Save message") }, onClick = {
                                             menuOpen = false; model.saveMessage(message.id)
                                         })
@@ -748,6 +760,10 @@ private fun ConversationPane(ui: ChatUi, model: ChatViewModel) {
         }
     }
     ui.forwardText?.let { selection -> ForwardTextDialog(selection, ui.busy, model) }
+    ui.reportDraft?.takeIf { !ui.cachedHistory && it.matches(ui.identity?.id, ui.room?.id, ui.messages) }?.let {
+        NativeReportDialog(it, ui.busy, ui.notice, model)
+    }
+
     ui.imagePreview?.let { preview ->
         AlertDialog(
             onDismissRequest = model::closeImagePreview,

@@ -142,3 +142,5 @@
 - Native: explicitly scoped canonical text forwarding, destination selection, retry-safe copy, source conflict handling and forwarded label.
 
 - API/web: provide authenticated personal report-status history, bounded pagination and account-scoped privacy settings.
+
+- Native: submit scoped reports from visible messages/senders/rooms, validate receipt and view own report statuses through profile privacy.

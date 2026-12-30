@@ -1051,6 +1051,45 @@ class VirexoApi(
         }
     }
 
+    fun submitReport(accountId: String, target: ReportTarget, targetId: String, reason: ReportReason, description: String): String {
+        require(description.length <= 2000)
+        val safeId = communityId(targetId)
+        val data = authenticated("POST", "/reports", buildJsonObject {
+            put(target.field, safeId)
+            put("reason", reason.value)
+            put("description", description.trim())
+        }, accountId)
+        val report = data["report"] as? JsonObject ?: throw ApiFailure(0, "INVALID_RESPONSE")
+        if (report.requiredCommunityId("reporterId") != accountId || report.requiredCommunityId(target.field) != safeId ||
+            ReportTarget.entries.any { it != target && report.nullableCommunityText(it.field) != null } ||
+            report.required("status") != "pending") throw ApiFailure(0, "REPORT_UNCONFIRMED")
+        return report.requiredCommunityId("id")
+    }
+
+    fun ownReports(accountId: String, before: String? = null, limit: Int = 20): OwnReportPage {
+        require(limit in 1..50)
+        val path = "/reports?limit=$limit" + (before?.let { "&before=${communityId(it)}" } ?: "")
+        val data = authenticated("GET", path, expectedAccountId = accountId)
+        val entries = data.array("reports").map { value ->
+            val row = value as? JsonObject ?: throw ApiFailure(0, "INVALID_RESPONSE")
+            val type = row.required("type")
+            val reason = row.required("reason").takeIf { value -> ReportReason.entries.any { it.value == value } } ?: "unknown"
+            val status = row.required("status").takeIf { it in setOf("pending", "investigating", "resolved", "dismissed") } ?: "unknown"
+            val created = row.requiredInstant("createdAt")
+            val updated = row.requiredInstant("updatedAt")
+            if (type !in setOf("user", "message", "conversation", "unknown") || updated < created)
+                throw ApiFailure(0, "INVALID_RESPONSE")
+            OwnReport(row.requiredCommunityId("id"), type, reason, status, created, updated)
+        }
+        val next = data.nullableCommunityText("next")
+        if (entries.size > limit || entries.map { it.id }.toSet().size != entries.size ||
+            entries.any { it.id == before } || entries.zipWithNext().any { (a, b) ->
+                a.createdAt < b.createdAt || a.createdAt == b.createdAt && a.id <= b.id
+            } || next != null && (!validCommunityId(next) || entries.size != limit || next != entries.lastOrNull()?.id))
+            throw ApiFailure(0, "INVALID_RESPONSE")
+        return OwnReportPage(entries, next)
+    }
+
     fun callHistory(accountId: String, before: String? = null, limit: Int = 20): CallHistoryPage {
         require(limit in 1..50)
         val query = "/calls/history?limit=$limit" + (before?.let { "&before=${communityId(it)}" } ?: "")

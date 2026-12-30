@@ -766,3 +766,6 @@ Exact nine source files applied and byte-compared in fresh disposable checkout; 
 
 ### Native report candidate correction
 Initial isolated Android 52743467329 assembled APK but failed unit-test annotation compilation because the app uses JUnit 4 rather than kotlin.test. Regular 52743467312 passed. Corrected only test imports; identical assertions pass with real disposable Kotlin transport (28/28 including the two JUnit fixtures), guards and lint. Corrected hosted Android build/lint/test/instrumentation still pending; initial attempt is not a successful Android verification.
+
+### Native private reporting integration
+Corrected isolated Android 52746314602 and regular 52746314690 passed; APK 63,867,640 bytes SHA-256 87251f7b2f4547692a99b14c52e55d0a805f1408c97d3c21e54414bde395ced7, 40 guarded app tests, lint and compiled instrumentation APK. Fresh integrated local real transport 26/26, no failures/errors/skips, two guards and targeted lint. Actual Android UI/device execution, moderation and integrated hosted CI remain separate.

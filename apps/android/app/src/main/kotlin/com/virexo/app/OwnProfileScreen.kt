@@ -57,6 +57,22 @@ internal fun OwnProfileScreen(ui: ChatUi, model: ChatViewModel) {
                     modifier = Modifier.semantics { contentDescription = label })
             }
         }
+        HorizontalDivider()
+        Text("My reports", style = MaterialTheme.typography.titleLarge)
+        Text("Review the status of reports you submitted.", style = MaterialTheme.typography.bodySmall)
+        TextButton(onClick = { model.loadOwnReports() }, enabled = !ui.busy) {
+            Text(if (ui.ownReports == null) "View my reports" else "Refresh reports")
+        }
+        ui.ownReports?.let { reports ->
+            if (reports.isEmpty()) Text("No reports submitted yet.")
+            val format = java.time.format.DateTimeFormatter.ofLocalizedDateTime(java.time.format.FormatStyle.SHORT)
+                .withZone(java.time.ZoneId.systemDefault())
+            reports.forEach { row ->
+                Text("${row.type.replaceFirstChar { it.uppercase() }} · ${row.reason.replaceFirstChar { it.uppercase() }} · ${if (row.status == "unknown") "Status unavailable" else row.status.replaceFirstChar { it.uppercase() }}")
+                Text(format.format(row.createdAt), style = MaterialTheme.typography.bodySmall)
+            }
+            if (ui.ownReportsNext != null) TextButton(onClick = { model.loadOwnReports(older = true) }, enabled = !ui.busy) { Text("Load older reports") }
+        }
     }
 }
 
