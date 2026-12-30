@@ -14,6 +14,8 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.virexo.transport.DeliveryOutcome
 import com.virexo.transport.PendingText
+import com.virexo.transport.DrainResult
+import com.virexo.transport.TextOutbox
 import com.virexo.transport.TextOutboxStore
 
 @Entity(tableName = "text_outbox", primaryKeys = ["accountId", "sendKey"])
@@ -39,6 +41,9 @@ internal interface QueuedTextDao {
         ORDER BY createdAtMillis, sendKey LIMIT :limit
     """)
     fun pending(accountId: String, limit: Int): List<QueuedTextRow>
+
+    @Query("SELECT COUNT(*) FROM text_outbox WHERE accountId = :accountId AND reviewCode IS NULL")
+    fun pendingCount(accountId: String): Int
 
     @Query("SELECT COUNT(*) FROM text_outbox WHERE accountId = :accountId")
     fun count(accountId: String): Int
@@ -88,6 +93,7 @@ internal class RoomTextOutbox(context: Context, databaseName: String = "virexo-o
     }).build()
     private val rows = db.rows()
 
+    @Synchronized
     fun enqueue(entry: PendingText) = rows.insert(
         QueuedTextRow(
             entry.accountId, entry.chatId, entry.text, entry.sendKey,
@@ -95,16 +101,25 @@ internal class RoomTextOutbox(context: Context, databaseName: String = "virexo-o
         ),
     )
 
+    @Synchronized
     fun discardAccount(accountId: String) { rows.deleteAccount(accountId) }
 
     fun count(accountId: String): Int = rows.count(accountId)
+    fun pendingCount(accountId: String): Int = rows.pendingCount(accountId)
+
+    /** Serialize foreground and background drains, and never race local retry/discard with delivery. */
+    @Synchronized
+    fun drain(accountId: String, send: (PendingText) -> String): DrainResult =
+        TextOutbox(this, send).drain(accountId)
 
     fun snapshot(accountId: String, limit: Int = 100): List<QueueItem> =
         rows.snapshot(accountId, limit).map { QueueItem(it.pending(), it.reviewCode) }
 
+    @Synchronized
     fun retry(accountId: String, sendKey: String, now: Long): Boolean =
         rows.resetRetry(accountId, sendKey, now) == 1
 
+    @Synchronized
     fun discard(accountId: String, sendKey: String): Boolean =
         rows.discardOne(accountId, sendKey) == 1
 

@@ -79,6 +79,8 @@ class RoomTextOutboxTest {
                     upgraded.enqueue(reply)
                     assertTrue(upgraded.apply(reply, DeliveryOutcome.NeedsReview("NOT_A_MEMBER")))
                     assertEquals(2, upgraded.count("alice"))
+                    assertEquals(1, upgraded.pendingCount("alice"))
+                    assertEquals(0, upgraded.pendingCount("bob"))
                     assertEquals(listOf(legacy), upgraded.pending("alice", 20))
                     assertEquals("NOT_A_MEMBER", upgraded.snapshot("alice").single { it.pending.sendKey == reply.sendKey }.reviewCode)
                     assertTrue(upgraded.snapshot("bob").isEmpty())

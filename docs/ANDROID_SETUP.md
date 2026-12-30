@@ -1,6 +1,6 @@
 # Android verification and build status
 
-Virexo's Kotlin transport in `apps/android/transport` is currently the verified SDK-free module. The recovered Compose/Room app is integrated as an opt-in Gradle module in `apps/android/app`. Its exact source previously passed hosted debug assembly and lint; it is not a released application. It currently has password and email-code sign-in, linked-session listing and confirmed revocation, an inbox, basic text conversation UI and a Room-backed foreground text queue. It does not yet expose the newer transport's full feature set.
+Virexo's Kotlin transport in `apps/android/transport` is currently the verified SDK-free module. The recovered Compose/Room app is integrated as an opt-in Gradle module in `apps/android/app`. Its exact source previously passed hosted debug assembly and lint; it is not a released application. The integrated app includes password/email-code sign-in, linked sessions, protected session restoration, inbox/history, real Socket.IO transport, private media, message tools, communities, channels, threads, polls and a Room text queue with network-constrained WorkManager recovery. Feature parity and actual physical-device behavior remain incomplete.
 
 ## Hosted verification without installing the SDK
 
@@ -35,3 +35,5 @@ Native conversation history/mark-read/edit/delete source integrated after [isola
 Native people directory and real direct/group creation controls integrated after [isolated Android build and tests](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52670205155) passed. Repeat CI and actual Android interaction remain pending.
 
 Native foreground Socket.IO connection and reconnect source integrated after [isolated Android build and tests](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52672752983) passed. Real local JVM socket tests cover three clients; physical Android lifecycle and network behavior still need device verification.
+
+The WorkManager candidate passed [native CI 52688883728](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52688883728) and [regular CI 52688883615](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52688883615). The 12,065,379-byte debug APK was built and instrumentation APK compiled, but not uploaded or run on a device. On an authorized emulator/device with existing SDK setup, verify pending text survives process termination, resend after reconnect with unchanged send key, account switch/logout cancellation and review-row non-replay; verify resulting server history contains one logical message.

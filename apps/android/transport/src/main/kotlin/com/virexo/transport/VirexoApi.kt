@@ -210,6 +210,22 @@ class VirexoApi(
         }
     }
 
+    /** Background work must not restore or refresh credentials belonging to a different account. */
+    @Synchronized
+    fun resumeSessionForAccount(accountId: String): Identity? {
+        require(accountId.matches(Regex("[a-zA-Z0-9_-]{1,128}")))
+        val current = session
+        if (current != null) {
+            if (current.accountId != accountId) return null
+        } else {
+            val stored = try { vault?.read() } catch (_: Exception) {
+                throw ApiFailure(0, "SESSION_STORAGE_FAILED")
+            } ?: return null
+            if (stored.accountId != accountId || stored.origin != originKey) return null
+        }
+        return resumeSession()?.takeIf { it.id == accountId }
+    }
+
     /** Create a new socket only for the exact currently authorized account, after API validation. */
     @Synchronized
     fun connectRealtime(accountId: String, observer: (RealtimeEvent) -> Unit): RealtimeConnection {

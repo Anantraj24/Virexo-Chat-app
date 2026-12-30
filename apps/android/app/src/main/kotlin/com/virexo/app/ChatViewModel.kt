@@ -32,7 +32,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.concurrent.atomic.AtomicReference
 import com.virexo.transport.PendingText
-import com.virexo.transport.TextOutbox
 
 internal enum class RealtimeStatus { OFFLINE, CONNECTING, CONNECTED, RECONNECTING }
 
@@ -82,7 +81,7 @@ internal data class ChatUi(
     val communityState: CommunityDirectoryState? = null,
 )
 /** One process, one transport and protected vault. Activity recreation must not race refreshes. */
-private object AppSessionClient {
+internal object AppSessionClient {
     private var client: VirexoApi? = null
     private var outbox: RoomTextOutbox? = null
 
@@ -366,6 +365,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
     fun forgetSavedSession() {
         if (!state.restoreLocked || state.identity != null) return
         work { api ->
+            OutboxWork.cancelAll(getApplication<Application>())
             withContext(Dispatchers.IO) { api.forgetSession() }
             state = ChatUi(busy = true, notice = "Saved sign-in removed from this device.")
         }
@@ -425,6 +425,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
 
     private suspend fun signedIn(api: VirexoApi, identity: Identity) {
         state = ChatUi(identity = identity, busy = true)
+        schedulePending(identity.id)
         beginRealtime()
         syncQueue(api)
         loadInbox(api)
@@ -1177,7 +1178,10 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
                 // Fail closed if the server identifies the supposedly remote device as ours.
                 val accountId = state.identity?.id
                 state = ChatUi(busy = true)
-                if (accountId != null) withContext(Dispatchers.IO) { store.discardAccount(accountId) }
+                if (accountId != null) {
+                    OutboxWork.cancel(getApplication<Application>(), accountId)
+                    withContext(Dispatchers.IO) { store.discardAccount(accountId) }
+                }
             } else {
                 state = state.copy(devices = null, notice = "Session revoked.")
                 state = state.copy(devices = withContext(Dispatchers.IO) { api.loginSessions() })
@@ -1190,6 +1194,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
         if (!state.devicesOpen) return
         work { api ->
             withContext(Dispatchers.IO) { api.logoutAll() }
+            OutboxWork.cancel(getApplication<Application>(), accountId)
             state = ChatUi(busy = true, notice = "All sessions signed out.")
             withContext(Dispatchers.IO) { store.discardAccount(accountId) }
         }
@@ -1260,8 +1265,10 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
         if (!state.queueOpen || state.queueItems?.any { it.pending.sendKey == sendKey && it.pending.accountId == accountId } != true) return
         work { api ->
             val changed = withContext(Dispatchers.IO) { store.retry(accountId, sendKey, System.currentTimeMillis()) }
-            if (changed) syncQueue(api)
-            else {
+            if (changed) {
+                schedulePending(accountId)
+                syncQueue(api)
+            } else {
                 updateQueue(accountId)
                 state = state.copy(notice = "This message is no longer queued.")
             }
@@ -1478,6 +1485,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
             withContext(Dispatchers.IO) {
                 store.enqueue(PendingText.create(account.id, room.id, text, System.currentTimeMillis(), replyToId = target?.id))
             }
+            schedulePending(account.id)
             stopTyping()
             state = state.copy(composer = "", replyTarget = null)
             syncQueue(api)
@@ -1489,6 +1497,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
         pendingPicker = null
         pendingExport = null
         val accountId = state.identity?.id
+        accountId?.let { OutboxWork.cancel(getApplication<Application>(), it) }
         try {
             withContext(Dispatchers.IO) {
                 try {
@@ -1500,9 +1509,15 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
         } finally { state = ChatUi() }
     }
 
+    private suspend fun schedulePending(accountId: String) {
+        if (withContext(Dispatchers.IO) { store.pendingCount(accountId) } > 0 && state.identity?.id == accountId) {
+            OutboxWork.enqueue(getApplication<Application>(), accountId)
+        }
+    }
+
     private suspend fun syncQueue(api: VirexoApi) {
         val accountId = state.identity?.id ?: return
-        val result = withContext(Dispatchers.IO) { TextOutbox(store, api::sendQueuedText).drain(accountId) }
+        val result = withContext(Dispatchers.IO) { store.drain(accountId, api::sendQueuedText) }
         if (result.signInRequired) throw ApiFailure(401, "UNAUTHENTICATED")
         updateQueue(accountId)
         if (result.needsReview > 0) {

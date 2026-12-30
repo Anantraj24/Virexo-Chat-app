@@ -194,6 +194,21 @@ class SessionVaultTest {
         assertNull(f.api().restoreSession())
     }
 
+    @Test fun backgroundResumeRejectsMismatchedStoredAndActiveAccountWithoutNetwork() = Fixture().use { f ->
+        val active = f.login()
+        val stored = assertNotNull(f.vault.record)
+        assertNull(active.resumeSessionForAccount("different_account"))
+        assertNull(f.api().resumeSessionForAccount("different_account"))
+        assertEquals(0, f.meRequests)
+        assertEquals(0, f.refreshRequests)
+        assertEquals(stored, f.vault.record)
+        assertEquals("account_1", f.api().resumeSessionForAccount("account_1")?.id)
+        assertEquals(1, f.meRequests)
+        active.forgetSession()
+        assertNull(f.api().resumeSessionForAccount("account_1"))
+        assertEquals(1, f.meRequests)
+    }
+
     @Test fun sameProcessActivityRecoveryRechecksActiveAccount() = Fixture().use { f ->
         val api = f.login()
         assertEquals("account_1", api.resumeSession()?.id)
