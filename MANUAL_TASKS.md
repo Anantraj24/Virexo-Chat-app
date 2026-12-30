@@ -11,7 +11,7 @@ No provider credentials are needed to run the local workspace. Use approved nonp
 
 Production readiness also needs the hosting owner to verify the actual deployed commit, health, migrations and web/API compatibility. A successful Git push or local test does not prove deployment. Do not activate paid services or publish a release as part of staging.
 
-- **Android build and device:** An isolated CI lane is trying the already installed GitHub runner SDK without accepting new terms. If it cannot compile with that installation, provide a development environment with the required SDK and applicable accepted licenses. After a successful debug build, verify on an emulator or physical test device. JVM transport CI does not satisfy this gate. Keep release signing material private and do not publish the app.
+- **Android build and device:** The hosted preinstalled SDK checks passed without accepting new terms. The first build ran out of Java heap during dex merging; a bounded-memory retry is underway. A locally configured SDK is an alternative for later emulator/device checks. After a successful debug build, verify on an emulator or physical test device. JVM transport CI does not satisfy this gate. Keep release signing material private and do not publish the app.
 - **FCM/web push:** Use approved staging Firebase and web push configuration only. Verify opt-in, background delivery, account isolation, token expiry and logout on real devices before relying on notifications.
 - **TURN:** Follow the [staging relay checklist](docs/turn-staging.md) using the approved TLS hostname, server-side secret and two separate networks. The local relay path is verified; cross-network release qualification is not.
 

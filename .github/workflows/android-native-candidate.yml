@@ -51,16 +51,27 @@ jobs:
           printf '%s  %s\n' 89eb375968674c20599bd244b5291a11ad537f935fe398149b6bfd40f4a880c5 verification/android-native-candidate.patch | sha256sum -c -
           git apply --check --unidiff-zero --whitespace=error-all verification/android-native-candidate.patch
           git apply --unidiff-zero --whitespace=error-all verification/android-native-candidate.patch
-      - name: Build and check debug candidate only
+      - name: Assemble debug candidate with bounded build memory
         shell: bash
         working-directory: apps/android
         run: |
           set -euo pipefail
           ./gradlew --no-daemon --console=plain -PvirexoNative=true \
             -Pandroid.builder.sdkDownload=false \
-            :app:assembleDebug :app:lintDebug :app:testDebugUnitTest :app:assembleDebugAndroidTest
+            -Dorg.gradle.jvmargs="-Xmx3g -XX:MaxMetaspaceSize=768m" --max-workers=2 \
+            :app:assembleDebug
           apk=app/build/outputs/apk/debug/app-debug.apk
           test -s "$apk"
           sha256sum "$apk"
           stat -c 'Debug APK size: %s bytes' "$apk"
+      - name: Lint and compile test candidate
+        shell: bash
+        working-directory: apps/android
+        run: |
+          set -euo pipefail
+          ./gradlew --no-daemon --console=plain -PvirexoNative=true \
+            -Pandroid.builder.sdkDownload=false \
+            -Dorg.gradle.jvmargs="-Xmx3g -XX:MaxMetaspaceSize=768m" --max-workers=2 \
+            :app:lintDebug :app:testDebugUnitTest :app:assembleDebugAndroidTest
+          test -s app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
           echo "Instrumentation APK compiled; no emulator/device instrumentation run or APK publication was performed."

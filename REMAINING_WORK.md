@@ -17,7 +17,7 @@ Status meanings:
 
 - [x] **VERIFIED** — Recovered visible thread refresh and remote-media playback recovery from the web checkpoint; see main commits `ee3fb96` and `c2fda11`.
 - [ ] **PARTIALLY IMPLEMENTED** — The Compose/Room checkpoint was recovered in a separate local checkout, with a source export delivered to the owner. It is not integrated into main. Its initial password-login/inbox/text-chat/outbox code is preserved as a CI-only patch applied to an ephemeral hosted runner checkout, not the default app module. It is **not** an APK or proof of device behavior. Preserve newer transport changes when merging it.
-- [ ] **EXTERNALLY BLOCKED** — Native SDK/platform/build-tool and dependency gates must pass before verified app code can be pushed. An Android SDK license decision was requested. See [manual tasks](MANUAL_TASKS.md).
+- [ ] **IMPLEMENTED BUT UNVERIFIED** — Hosted preinstalled SDK/platform/build-tool checks and dependency resolution passed. Native D8 dex merging hit Java heap exhaustion; bounded-memory retry pending. No new SDK license acceptance performed. See [manual tasks](MANUAL_TASKS.md).
 - [x] **VERIFIED** — Subsequent web, transport, benchmark and Redis checkpoints are on main; the hosted workflow passed on the evidence baseline. Keep direct main pushes recoverable; no force pushes, release publication or production data operations.
 
 ## 01 — Web UX
@@ -86,7 +86,7 @@ Status meanings:
 - [ ] **IMPLEMENTED BUT UNVERIFIED** — Recovered local opt-in Compose/Room candidate: initial password login, inbox, text conversation, account-scoped foreground outbox, instrumentation and an isolated build-verification patch on main; actual app module is not integrated.
 - [ ] **MISSING** — Compiled/integrated native app, secure Keystore credential restoration, WorkManager synchronization, Socket.IO client, Android Google/email OTP & profile/device flows, native messaging/media/community screens and settings, call UI/RTC, FCM device registration/refresh and background notification/deep links. Implementation must reuse existing backend contracts.
 - [ ] **PARTIALLY IMPLEMENTED** — Notification feature parity, mentions, incoming calls, group preferences, muted chat and preview privacy/cleanup must be verified end-to-end across providers and devices.
-- [ ] **EXTERNALLY BLOCKED** — SDK Platform 36 / Build Tools 35.0.0 installation, applicable license, dependency resolution, emulator/real-device tests, then signed-in isolated workflows. No installable debug APK currently verified.
+- [ ] **PARTIALLY IMPLEMENTED** — Preinstalled SDK Platform 36 / Build Tools 35.0.0 and existing license checks passed on hosted CI. Retry native dex compilation with adequate heap, then lint, test APK compilation, emulator/real-device tests and signed-in isolated workflows. No installable debug APK currently verified.
 
 ## 09 — Direct voice and video calls
 
