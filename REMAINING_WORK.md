@@ -205,3 +205,5 @@ Native direct contact controls and blocked account list prepared and transport v
 Native contact block source integrated locally and disposable API/transport verified. Await integrated hosted gates and physical Android checks; continue durable pending-media recovery, explicit group/mention notification choices, protected account closure, and full release verification.
 
 Durable attempted-media recovery staged for isolated Android verification; unsent ticket retention and encrypted raw upload retry remain subsequent independent checkpoints.
+
+Attempted-send receipt persistence has local and isolated SDK evidence; integrated gates and real Android recovery checks remain. Unsent ticket and interrupted raw upload recovery are separate upcoming source checkpoints.

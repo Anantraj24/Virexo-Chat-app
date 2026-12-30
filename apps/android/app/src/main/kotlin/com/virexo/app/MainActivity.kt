@@ -705,6 +705,14 @@ private fun ConversationPane(ui: ChatUi, model: ChatViewModel) {
                 TextButton(onClick = { confirmRemoveMedia = true }, enabled = !ui.busy) {
                     Text(if (selected.attempt != null) "Forget retry" else "Remove attachment")
                 }
+            } else if (ui.mediaRetryUnavailable && !ui.cachedHistory) {
+                var forget by remember(room.id) { mutableStateOf(false) }
+                Text("Saved attachment retry unavailable. Refresh before choosing another attachment.", style = MaterialTheme.typography.bodySmall)
+                TextButton(onClick = { forget = true }, enabled = !ui.busy) { Text("Forget unavailable retry") }
+                if (forget) AlertDialog(onDismissRequest = { forget = false }, title = { Text("Forget local retry?") },
+                    text = { Text("This only removes the retry record. A message may already have been sent.") },
+                    confirmButton = { TextButton(onClick = { forget = false; model.forgetUnavailableMediaRetry() }) { Text("Forget") } },
+                    dismissButton = { TextButton(onClick = { forget = false }) { Text("Cancel") } })
             } else if (ui.replyTarget == null && !ui.cachedHistory) {
                 TextButton(onClick = {
                     if (model.beginMediaPicker()) {

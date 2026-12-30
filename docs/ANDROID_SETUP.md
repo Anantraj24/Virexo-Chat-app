@@ -58,3 +58,6 @@ Native private call history [isolated build 52715222798](https://github.com/Anan
 
 ## Direct contact block controls
 [Isolated native CI 52773732373](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52773732373) built and linted the debug app and compiled its instrumentation APK, with 42 guarded app checks. The private blocked-list and direct-conversation settings use account-authorized live APIs, not local permission guesses. Exercise block, cancel, unblock, old history retention, revoked session and account switching on an authorized Android device. The exact integrated real transport run passed 31/31; physical native UI and provider notification delivery are unverified.
+
+## Encrypted attempted media recovery
+[Isolated Android CI 52778386181](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52778386181) passed APK assembly, lint, 44 guarded app checks and instrumentation APK compilation. On an authorized device use synthetic attachments; interrupt a send, restart, reopen the same account and room, check ticket/key/caption recovery, retry explicitly, verify a single logical message, and test room revocation and account change. Android Keystore and no-backup storage must be verified on-device separately.

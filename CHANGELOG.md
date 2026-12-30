@@ -162,3 +162,5 @@
 - Privacy: private block/unblock settings for direct contacts, symmetric direct send/call restrictions, neutral call termination and live typing/presence/push suppression without deleting historical chats or affecting shared groups.
 
 - Native: private blocked contacts list and explicit, server-authoritative direct contact block/unblock controls.
+
+- Native: encrypted durable recovery of ambiguous attachment sends, exact idempotency keys and captions, explicit reconciliation.

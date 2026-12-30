@@ -814,3 +814,6 @@ Fresh real 31/31 Kotlin transport tests on corrected direct block base; zero XML
 
 ## Native direct contact controls — integrated gates
 Main 53c12e548471f166993c86e775ad1e9aa3b71efd passed both [web/API run 52775271243](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52775271243) and [Android run 52775271362](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52775271362). Integrated debug APK 63,933,176 bytes, SHA-256 a309556fae34f7e3aa38ccbe587129611c180a6971742deaf546ae76eaec27e3; 42 guarded app checks, lint, instrumentation APK compilation. No device execution/publication.
+
+## Native attempted media recovery
+[Isolated Android run 52778386181](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52778386181) and [regular run 52778386145](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52778386145) succeeded. Debug APK 63,949,560 bytes, SHA-256 37184f15b0926d7ac515d4b5ae8ced8351afdf28777f5f45d23a95b690866df9; 44 guarded app tests, lint, instrumentation APK compilation. Exact fresh synthetic PostgreSQL transport/codec run passed 33/33 (17 XML suites, zero failures/errors/skips), mailbox guards and lint. Integrated CI pending. Physical Keystore/restart checks and real provider behavior remain unverified.

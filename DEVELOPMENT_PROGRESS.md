@@ -618,3 +618,6 @@ Original `main`: `b0718d00850e33c9412ad7450c45e77bd5fa13d5`. This is an incremen
 - Protect the exact account/room upload ticket, stable client send key and caption with the account-specific Android Keystore and no-backup storage before the first send. Reconcile an ambiguous attempt explicitly after restart; preserve authorization, room revocation and account generation boundaries. No automatic send or persisted raw audio/file bytes in this checkpoint.
 - Exact six reviewed app files matched the earlier local 33/33 transport and codec checks. Isolated SDK workflow must pass before app integration; actual Keystore recovery on a physical device remains unverified.
 - Fresh exact actual-main synthetic PostgreSQL/Kotlin fixture passed 33/33 (17 XML suites; no failures/errors/skips), including two pure codec tests and existing transport regressions; mailbox guards and lint passed.
+
+### Durable attempted media send recovery — integrated
+- Exact reviewed six app files integrated after successful isolated Android and regular web/API CI. Persist only encrypted attempted send metadata scoped to the authenticated account and conversation, preserving its exact client idempotency key. No automatic upload or send. Revocations clear recovery data; unsafe stale room/account results are ignored.

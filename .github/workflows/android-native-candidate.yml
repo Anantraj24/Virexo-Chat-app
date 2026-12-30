@@ -74,6 +74,7 @@ jobs:
           test ! -e verification/android-native-gallery.patch
           test ! -e verification/android-native-mute.patch
           test ! -e verification/android-native-direct-block.patch
+          test ! -e verification/android-native-media-receipt.patch
       - name: Assemble native debug app with bounded build memory
         shell: bash
         working-directory: apps/android
@@ -150,9 +151,9 @@ jobs:
           python3 - <<'PYTEST'
           from pathlib import Path
           import xml.etree.ElementTree as ET
-          for name in ("MediaSelectionTest", "MediaDraftStateTest", "AttachmentTargetTest", "ImagePreviewPolicyTest", "MessageActionPolicyTest", "ConversationSearchPolicyTest", "CommunityDirectoryStateTest", "CommunityManagementStateTest", "GroupManagementStateTest", "ChannelToolsStateTest", "PushConsentTest", "HistoryCacheCodecTest", "CallOwnershipTest", "VoiceWavTest", "ForwardTextStateTest", "ReportDraftTest", "SharedMediaWindowTest"):
+          for name in ("MediaSelectionTest", "MediaDraftStateTest", "AttachmentTargetTest", "ImagePreviewPolicyTest", "MessageActionPolicyTest", "ConversationSearchPolicyTest", "CommunityDirectoryStateTest", "CommunityManagementStateTest", "GroupManagementStateTest", "ChannelToolsStateTest", "PushConsentTest", "HistoryCacheCodecTest", "CallOwnershipTest", "VoiceWavTest", "ForwardTextStateTest", "ReportDraftTest", "SharedMediaWindowTest", "PendingMediaCodecTest"):
               report = ET.parse(Path(f"app/build/test-results/testDebugUnitTest/TEST-com.virexo.app.{name}.xml")).getroot()
               assert int(report.attrib["tests"]) >= 2
               assert all(int(report.attrib.get(k, "0")) == 0 for k in ("failures", "errors", "skipped"))
-          print("Thirty-four native incremental app policy tests passed")
+          print("Thirty-six native incremental app policy tests passed")
           PYTEST
