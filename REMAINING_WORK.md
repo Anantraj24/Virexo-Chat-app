@@ -133,3 +133,5 @@ Native push backend data-only wake and independent per-account device/browser re
 Native FCM candidate staged for isolated Android compilation. Provider config must remain opt-in; actual phone delivery, token/installation lifecycle and background behavior are not verified.
 
 Native FCM optional registration/consent and generic direct-message wake client integrated after isolated Android/regular build success. Firebase provider configuration, actual device permission/lifecycle and delivered notification behavior, group/mention/call wake parity remain unverified/open.
+
+Native encrypted opt-in history cache staged for isolated Android compilation. No physical Android Keystore/restart/cache-revocation instrumentation run or APK delivery.
