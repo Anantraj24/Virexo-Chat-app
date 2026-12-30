@@ -121,3 +121,5 @@
 - Native: participant-only call history with bounded pages, call outcome details and revalidated conversation navigation.
 
 - Fix: respect desktop notification opt-out when queuing and dispatching private browser message wakes, preserving the registration.
+
+- Native: bounded upload progress and explicit active cancellation for private attachment uploads; late known drafts cleaned up, send remains explicit.

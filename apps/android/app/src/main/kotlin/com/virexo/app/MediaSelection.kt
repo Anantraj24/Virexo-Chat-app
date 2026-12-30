@@ -23,12 +23,14 @@ internal object MediaSelection {
     }
 
     /** Count actual bytes; a document provider's reported size may be absent or inaccurate. */
-    fun read(input: InputStream, declaredSize: Long?): ByteArray {
+    fun read(input: InputStream, declaredSize: Long?, checkActive: () -> Unit = {}): ByteArray {
         return input.use {
+            checkActive()
             require(declaredSize == null || declaredSize in 1..limit.toLong()) { "Choose a nonempty file up to 10 MiB." }
             val output = ByteArrayOutputStream()
             val buffer = ByteArray(32 * 1024)
             while (true) {
+                checkActive()
                 val count = it.read(buffer, 0, minOf(buffer.size, limit + 1 - output.size()))
                 if (count < 0) break
                 if (count == 0) {
@@ -38,6 +40,7 @@ internal object MediaSelection {
                 } else output.write(buffer, 0, count)
                 require(output.size() <= limit) { "Choose a file up to 10 MiB." }
             }
+            checkActive()
             require(output.size() > 0) { "Choose a nonempty file." }
             output.toByteArray()
         }

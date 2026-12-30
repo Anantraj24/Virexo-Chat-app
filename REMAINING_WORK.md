@@ -114,7 +114,7 @@ Native people directory and real direct/group creation controls integrated after
 
 Native foreground Socket.IO connection and reconnect source integrated after [isolated Android build and tests](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52672752983) passed. Real local JVM socket tests cover three clients; physical Android lifecycle and network behavior still need device verification.
 
-Native private attachment picker/upload/send retry, bounded image preview and explicit save-copy source integrated after [isolated Android build, lint and actual app unit checks](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52676706040) passed. Native runtime/physical-device, interrupted media queue persistence, upload progress/active cancel, camera, voice and playback remain open. Real Cloudinary remains externally blocked.
+Native private attachment picker/upload/send retry, bounded image preview and explicit save-copy source integrated after [isolated Android build, lint and actual app unit checks](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52676706040) passed. Native runtime/physical-device, interrupted media queue persistence, camera, voice and playback remain open. Real Cloudinary remains externally blocked.
 
 Native reactions, pin/unpin, saved-message list/removal and search source integrated after [isolated Android build, lint and app unit tests](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52679222687) passed. Actual Android runtime, native forwarding, richer profile/settings, background queue, calls and provider delivery remain open.
 
@@ -157,3 +157,5 @@ Native authenticated call history staged for isolated Android compilation; local
 Native private call-history screen integrated after successful isolated Android and regular CI; local participant history, bounded pages and outsider denial passed. Actual native UI, real audio/video, separate-device relay and incoming/background notification behaviour remain unverified. Web call-history UI remains separate.
 
 Browser generic direct-message push now respects existing desktop notification preference before enqueue and again before delivery. Group notification preferences, per-conversation mute, mentions, background call wakes and real provider verification remain open.
+
+Native bounded multipart upload progress and active cancellation integrated after isolated Android and regular CI passed. Actual local cancellation, monotonic progress, private-upload/read/send transport tests passed; native UI/device behaviour and persistent upload recovery are still unverified. Integrated hosted CI pending.

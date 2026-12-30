@@ -12,6 +12,8 @@ import java.util.UUID
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 import okhttp3.OkHttpClient
+import okhttp3.MultipartBody
+import okhttp3.RequestBody
 import okhttp3.Request
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -1348,14 +1350,17 @@ class VirexoApi(
             runCatching { Instant.parse(cursor.timestamp) }.isSuccess
 
     /** Bounded in-memory upload. Call off the UI thread; the server validates the actual file signature. */
-    fun uploadPrivateDraft(accountId: String, chatId: String, filename: String, mimeType: String, bytes: ByteArray): PrivateDraft {
+    fun uploadPrivateDraft(accountId: String, chatId: String, filename: String, mimeType: String, bytes: ByteArray, control: MediaUploadControl? = null): PrivateDraft {
         require(bytes.size in 1..mediaLimit)
         require(filename.length in 1..160 && filename == filename.trim() &&
             filename.all { it.code in 32..126 && it !in setOf('"', '\\', '/') })
         val type = supportedMimeTypes[mimeType] ?: throw IllegalArgumentException("Unsupported media type")
         val upload = Multipart(filename, mimeType, bytes.copyOf())
+        control?.checkActive()
         val response = authenticatedCall(accountId) { auth ->
-            request("POST", "/media/conversations/${pathId(chatId)}/drafts", auth = auth, multipart = upload)
+            val path = "/media/conversations/${pathId(chatId)}/drafts"
+            if (control == null) request("POST", path, auth = auth, multipart = upload)
+            else uploadWithControl(path, auth, upload, control)
         }
         val row = response.data["draft"] as? JsonObject ?: throw ApiFailure(0, "INVALID_RESPONSE")
         val id = row.required("id")
@@ -1364,6 +1369,60 @@ class VirexoApi(
             throw ApiFailure(0, "INVALID_RESPONSE")
         }
         return PrivateDraft(accountId, chatId, id, filename, type, bytes.size, row.requiredInstant("expiresAt"))
+    }
+
+    private val uploadClient: OkHttpClient by lazy {
+        OkHttpClient.Builder().followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false)
+            .connectTimeout(8, TimeUnit.SECONDS).readTimeout(15, TimeUnit.SECONDS)
+            .writeTimeout(15, TimeUnit.SECONDS).callTimeout(60, TimeUnit.SECONDS).build()
+    }
+
+    private fun uploadWithControl(path: String, auth: Session, upload: Multipart, control: MediaUploadControl): Result {
+        control.begin()
+        val payload = object : RequestBody() {
+            override fun contentType() = upload.mime.toMediaType()
+            override fun contentLength() = upload.bytes.size.toLong()
+            override fun writeTo(sink: okio.BufferedSink) {
+                var sent = 0
+                while (sent < upload.bytes.size) {
+                    control.checkActive()
+                    val count = minOf(32 * 1024, upload.bytes.size - sent)
+                    sink.write(upload.bytes, sent, count)
+                    sink.emitCompleteSegments()
+                    sent += count
+                    control.report(sent, upload.bytes.size)
+                }
+                control.checkActive()
+            }
+        }
+        val multipart = MultipartBody.Builder().setType(MultipartBody.FORM)
+            .addFormDataPart("file", upload.filename, payload).build()
+        val request = Request.Builder().url("${originKey}/api/v1$path")
+            .header("Accept", "application/json").header("Authorization", "Bearer ${auth.accessToken}")
+            .header("X-Request-ID", UUID.randomUUID().toString()).post(multipart).build()
+        val call = uploadClient.newCall(request)
+        control.bind(call)
+        try {
+            call.execute().use { response ->
+                val bytes = ByteArrayOutputStream()
+                response.body?.byteStream()?.use { input ->
+                    val buffer = ByteArray(8192)
+                    while (true) {
+                        val n = input.read(buffer)
+                        if (n < 0) break
+                        if (bytes.size() + n > 2 * 1024 * 1024) throw ApiFailure(response.code, "RESPONSE_TOO_LARGE")
+                        bytes.write(buffer, 0, n)
+                    }
+                }
+                val parsed = runCatching { Json.parseToJsonElement(bytes.toString(Charsets.UTF_8.name())).jsonObject }.getOrNull()
+                if (!response.isSuccessful) throw ApiFailure(response.code,
+                    (parsed?.get("error") as? JsonObject)?.string("code") ?: "REQUEST_FAILED")
+                return Result(parsed?.get("data") as? JsonObject ?: throw ApiFailure(response.code, "INVALID_RESPONSE"), null, response.code)
+            }
+        } catch (failure: java.io.IOException) {
+            if (control.cancelled) throw UploadCancelled()
+            throw failure
+        } finally { control.unbind(call) }
     }
 
     fun discardPrivateDraft(draft: PrivateDraft) {

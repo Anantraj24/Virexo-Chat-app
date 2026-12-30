@@ -713,3 +713,6 @@ Fresh local 10/10 targeted real disposable PostgreSQL webPushWake/pushWakeQueue 
 
 ## Native upload progress and cancellation candidate
 Integrated native history Android/regular CI 52717107659 / 52717107695 passed (63,785,178-byte APK SHA-256 d48c6f0453fc4d4821f98b63f5e32aeff52e492ee250c54177503d7021f92a8f). Exact candidate patch passed fresh forward/reverse/cmp, 24 real Kotlin transport tests (zero failures/errors/skips), two mailbox guards and targeted lint. Loopback byte progress and cancellation plus authenticated private upload/read/send exercised; candidate Android SDK build and actual device interaction remain pending.
+
+## Integrated native upload progress and cancellation
+Isolated Android 52719910654 and regular 52719910766 passed; actual debug APK 63,785,178 bytes SHA-256 c0242380abc23da2a69c507377eb264112008ed75368f20938e7f2e423a63249, lint, 34 guarded app unit checks and instrumentation APK compiled. Fresh integrated exact source local transport 24/24, zero failures/errors/skips, two mailbox guards and lint. Native device upload/cancel and persistent media queue remain unverified.

@@ -81,4 +81,50 @@ class PrivateMediaTransportTest {
             server.stop(0)
         }
     }
+    @Test fun activeUploadCancellationDoesNotClaimServerSuccessAndPrecancelNeverSends() {
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        val reached = java.util.concurrent.CountDownLatch(1)
+        val release = java.util.concurrent.CountDownLatch(1)
+        val requests = java.util.concurrent.atomic.AtomicInteger()
+        server.createContext("/api/v1/auth/login") { req ->
+            req.requestBody.use { it.readBytes() }
+            val body = """{"data":{"user":{"id":"u1","username":"fixture"},"accessToken":"fixture"}}""".toByteArray()
+            req.sendResponseHeaders(200, body.size.toLong())
+            req.responseBody.use { it.write(body) }
+        }
+        server.createContext("/api/v1/media/conversations/room/drafts") { req ->
+            requests.incrementAndGet()
+            req.requestBody.use { it.readBytes() }
+            reached.countDown()
+            release.await(5, java.util.concurrent.TimeUnit.SECONDS)
+            val body = """{"data":{"draft":{"id":"draft","conversationId":"room","filename":"file.png","type":"image","size":100000,"expiresAt":"2030-01-01T00:00:00Z"}}}""".toByteArray()
+            runCatching { req.sendResponseHeaders(201, body.size.toLong()); req.responseBody.use { it.write(body) } }
+            req.close()
+        }
+        server.start()
+        val executor = java.util.concurrent.Executors.newSingleThreadExecutor()
+        try {
+            val api = VirexoApi("http://127.0.0.1:${server.address.port}", allowLocalHttp = true)
+            api.login("fixture", "synthetic")
+            val stopped = MediaUploadControl().apply { cancel() }
+            assertFailsWith<UploadCancelled> { api.uploadPrivateDraft("u1", "room", "file.png", "image/png", byteArrayOf(1), stopped) }
+            assertEquals(0, requests.get())
+            val progress = java.util.concurrent.CopyOnWriteArrayList<Int>()
+            val control = MediaUploadControl(progress::add)
+            val result = executor.submit<Throwable?> {
+                runCatching { api.uploadPrivateDraft("u1", "room", "file.png", "image/png", ByteArray(100000), control) }.exceptionOrNull()
+            }
+            assertTrue(reached.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            control.cancel()
+            assertTrue(result.get(5, java.util.concurrent.TimeUnit.SECONDS) is UploadCancelled)
+            assertEquals(1, requests.get())
+            assertEquals(0, progress.first())
+            assertEquals(100, progress.last())
+            assertTrue(progress.zipWithNext().all { (a, b) -> a <= b })
+        } finally {
+            release.countDown()
+            executor.shutdownNow()
+            server.stop(0)
+        }
+    }
 }

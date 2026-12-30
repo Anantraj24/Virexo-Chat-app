@@ -131,7 +131,20 @@ private fun VirexoScreen(model: ChatViewModel = viewModel()) {
         }
     ) { padding ->
         Column(Modifier.padding(padding).imePadding().padding(horizontal = 16.dp).fillMaxSize()) {
-            if (ui.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (ui.mediaUploading) {
+                val percent = ui.mediaUploadProgress
+                if (percent == null) LinearProgressIndicator(Modifier.fillMaxWidth())
+                else LinearProgressIndicator(progress = { percent / 100f }, modifier = Modifier.fillMaxWidth())
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(when {
+                        ui.mediaUploadCancelling -> "Cancelling upload…"
+                        percent == null -> "Reading selected file…"
+                        percent == 100 -> "Waiting for server confirmation…"
+                        else -> "Uploading attachment: $percent%"
+                    }, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                    TextButton(onClick = model::cancelMediaUpload, enabled = !ui.mediaUploadCancelling) { Text("Cancel") }
+                }
+            } else if (ui.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
             if (ui.identity != null) Text(
                 when (ui.realtimeStatus) {
                     RealtimeStatus.OFFLINE -> "Offline"

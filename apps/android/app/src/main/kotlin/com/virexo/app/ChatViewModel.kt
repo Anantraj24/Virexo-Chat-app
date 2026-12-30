@@ -37,6 +37,8 @@ import com.virexo.transport.SyncedDraft
 import com.virexo.transport.OwnProfile
 import com.virexo.transport.PrivacyChange
 import com.virexo.transport.CallHistoryEntry
+import com.virexo.transport.MediaUploadControl
+import com.virexo.transport.UploadCancelled
 
 internal enum class RealtimeStatus { OFFLINE, CONNECTING, CONNECTED, RECONNECTING }
 
@@ -94,6 +96,9 @@ internal data class ChatUi(
     val joinedRoomId: String? = null,
     val typingUsers: Set<String> = emptySet(),
     val mediaDraft: MediaDraftState? = null,
+    val mediaUploading: Boolean = false,
+    val mediaUploadProgress: Int? = null,
+    val mediaUploadCancelling: Boolean = false,
     val imagePreview: AttachmentImagePreview? = null,
     val reactionUncertain: Set<String> = emptySet(),
     val savedOpen: Boolean = false,
@@ -143,6 +148,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
     private var lastDeliveredRoom: String? = null
     private var lastDeliveredId: String? = null
     private var pendingPicker: Pair<String, String>? = null
+    private var activeUpload: MediaUploadControl? = null
     private var pendingExport: AttachmentTarget? = null
     var state by mutableStateOf(ChatUi(
         notice = if (api == null) "This build has no API origin." else null,
@@ -273,6 +279,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
                 scheduleLiveRefresh()
             }
             is RealtimeEvent.RoomRejected -> if (state.room?.id == event.roomId) {
+                activeUpload?.cancel()
                 pendingPicker = null
                 pendingExport = null
                 state = state.copy(joinedRoomId = null, typingUsers = emptySet(), room = null, syncedDraft = null, draftSyncNotice = null, cachedHistory = false, cachedAt = null, groupState = null, threadState = null, pollState = null, searchState = null, mediaDraft = null, imagePreview = null, reactionUncertain = emptySet(),
@@ -288,6 +295,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
                     viewModelScope.launch(Dispatchers.IO) { runCatching { historyCache.invalidateRoom(account, event.roomId) } }
                 }
                 if (state.room?.id == event.roomId) {
+                    activeUpload?.cancel()
                     pendingPicker = null
                     pendingExport = null
                     state = state.copy(room = null, syncedDraft = null, draftSyncNotice = null, cachedHistory = false, cachedAt = null, groupState = null, threadState = null, pollState = null, searchState = null, mediaDraft = null, imagePreview = null, reactionUncertain = emptySet(), joinedRoomId = null, typingUsers = emptySet(),
@@ -373,6 +381,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
     }
 
     override fun onCleared() {
+        activeUpload?.cancel()
         foreground = false
         calls.foreground(false)
         calls.reset()
@@ -1788,40 +1797,71 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
             state = state.copy(notice = "Choose a file from the Android document picker.")
             return
         }
-        work { client ->
-            val draft = try {
-                withContext(Dispatchers.IO) {
-                    val resolver = getApplication<Application>().contentResolver
-                    val mime = resolver.getType(uri) ?: throw IllegalArgumentException("Unsupported file type.")
-                    var displayName: String? = null
-                    var size: Long? = null
-                    resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { cursor ->
-                        if (cursor.moveToFirst()) {
-                            val nameColumn = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                            if (nameColumn >= 0 && !cursor.isNull(nameColumn)) displayName = cursor.getString(nameColumn)
-                            val sizeColumn = cursor.getColumnIndex(OpenableColumns.SIZE)
-                            if (sizeColumn >= 0 && !cursor.isNull(sizeColumn)) size = cursor.getLong(sizeColumn).takeIf { it >= 0 }
-                        }
-                    }
-                    val filename = MediaSelection.filename(displayName, mime)
-                    val bytes = MediaSelection.read(resolver.openInputStream(uri)
-                        ?: throw IllegalArgumentException("Could not read the selected file."), size)
-                    client.uploadPrivateDraft(account, roomId, filename, mime, bytes)
-                }
-            } catch (failure: IllegalArgumentException) {
-                state = state.copy(notice = failure.message ?: "Cannot attach this file.")
-                return@work
-            }
-            if (state.identity?.id == account && state.room?.id == roomId && state.room?.canPost == true) {
-                state = state.copy(mediaDraft = MediaDraftState(draft), notice = "Attachment ready. Send when you are ready.")
-            } else {
-                // Do not expose a late upload in a different account/chat. Server cleanup also expires drafts.
-                withContext(Dispatchers.IO) {
-                    try { client.discardPrivateDraft(draft) } catch (cancelled: CancellationException) { throw cancelled }
-                    catch (_: Exception) { }
+        lateinit var control: MediaUploadControl
+        control = MediaUploadControl { progress ->
+            viewModelScope.launch {
+                if (activeUpload === control && !control.cancelled &&
+                    state.identity?.id == account && state.room?.id == roomId) {
+                    state = state.copy(mediaUploadProgress = progress)
                 }
             }
         }
+        activeUpload = control
+        state = state.copy(mediaUploading = true, mediaUploadProgress = null, mediaUploadCancelling = false)
+        work { client ->
+            try {
+                val draft = try {
+                    withContext(Dispatchers.IO) {
+                        val resolver = getApplication<Application>().contentResolver
+                        val mime = resolver.getType(uri) ?: throw IllegalArgumentException("Unsupported file type.")
+                        var displayName: String? = null
+                        var size: Long? = null
+                        resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { cursor ->
+                            if (cursor.moveToFirst()) {
+                                val nameColumn = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                                if (nameColumn >= 0 && !cursor.isNull(nameColumn)) displayName = cursor.getString(nameColumn)
+                                val sizeColumn = cursor.getColumnIndex(OpenableColumns.SIZE)
+                                if (sizeColumn >= 0 && !cursor.isNull(sizeColumn)) size = cursor.getLong(sizeColumn).takeIf { it >= 0 }
+                            }
+                        }
+                        val filename = MediaSelection.filename(displayName, mime)
+                        val bytes = MediaSelection.read(resolver.openInputStream(uri)
+                            ?: throw IllegalArgumentException("Could not read the selected file."), size, control::checkActive)
+                        client.uploadPrivateDraft(account, roomId, filename, mime, bytes, control)
+                    }
+                } catch (_: UploadCancelled) {
+                    if (state.identity?.id == account && state.room?.id == roomId)
+                        state = state.copy(notice = "Upload cancelled. No attachment was sent; any unconfirmed draft expires on the server.")
+                    return@work
+                } catch (failure: IllegalArgumentException) {
+                    state = state.copy(notice = failure.message ?: "Cannot attach this file.")
+                    return@work
+                }
+                if (!control.cancelled && state.identity?.id == account && state.room?.id == roomId && state.room?.canPost == true) {
+                    state = state.copy(mediaDraft = MediaDraftState(draft), notice = "Attachment ready. Send when you are ready.")
+                } else {
+                    // Do not expose a late upload in a different account/chat. Server cleanup also expires drafts.
+                    withContext(Dispatchers.IO) {
+                        try { client.discardPrivateDraft(draft) } catch (cancelled: CancellationException) { throw cancelled }
+                        catch (_: Exception) { }
+                    }
+                    if (control.cancelled && state.identity?.id == account && state.room?.id == roomId)
+                        state = state.copy(notice = "Upload cancelled. No attachment was sent.")
+                }
+            } finally {
+                if (activeUpload === control) {
+                    activeUpload = null
+                    state = state.copy(mediaUploading = false, mediaUploadProgress = null, mediaUploadCancelling = false)
+                }
+            }
+        }
+    }
+
+    fun cancelMediaUpload() {
+        val active = activeUpload ?: return
+        if (!state.mediaUploading || active.cancelled) return
+        state = state.copy(mediaUploadCancelling = true)
+        active.cancel()
     }
 
     fun removeMedia() {
