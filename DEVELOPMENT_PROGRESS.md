@@ -643,3 +643,7 @@ Original `main`: `b0718d00850e33c9412ad7450c45e77bd5fa13d5`. This is an incremen
 - Retains an uploaded ticket in the account/room-scoped Keystore-backed receipt store before presenting it, upgrades version-one records without discarding existing attempted retries, and permits only the same ticket's first-send transition to an immutable idempotency key and caption.
 - Never auto-sends recovered attachments; an expired unsent ticket must be removed. Cancellation, room authorization, account generation and cleanup are guarded. No raw media bytes are persisted in this checkpoint.
 - Fresh isolated PostgreSQL/Kotlin transport and codec checks passed 36/36 (18 XML reports, no failures/errors/skips); the exact six reviewed app files passed isolated native CI with APK assembly, lint, 46 guarded app checks and instrumentation APK compilation. Actual on-device restoration and Keystore behavior require authorized device tests. Raw interrupted upload recovery follows.
+
+### Encrypted interrupted raw attachment upload — candidate
+- Retains bounded raw media in account-scoped Android Keystore-backed no-backup storage before upload; explicit retry and discard only, no automatic upload or message send.
+- Exact source previously passed the combined local 32 transport and six media codec tests (38/38, 19 XML reports, zero failures/errors/skips). Candidate requires exact isolated Android SDK compilation and normal hosted regression before source integration. Actual device persistence, encryption and permission behavior remain unverified.
