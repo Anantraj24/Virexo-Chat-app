@@ -154,3 +154,5 @@
 - Backend: prevent private upload reservation/message commit lock inversion while preserving per-account pending upload budget.
 
 - Notifications: private per-conversation mute preference, server-confirmed web control and suppression of new eligible message-derived in-app and direct push notifications.
+
+- Web: prevent server-side message actions until the optimistic send has a confirmed message identifier.

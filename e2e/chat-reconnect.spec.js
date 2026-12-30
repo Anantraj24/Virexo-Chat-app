@@ -548,6 +548,8 @@ test('saves and removes a private bookmark from a real signed-in inbox', async (
   const baseURL = 'http://127.0.0.1:4178';
   const aContext = await browser.newContext({ baseURL });
   const bContext = await browser.newContext({ baseURL });
+  let releaseSend;
+  const gate = new Promise(resolve => { releaseSend = resolve; });
   try {
     const a = await signUp(aContext, 'bookmark_a');
     const b = await signUp(bContext, 'bookmark_b');
@@ -559,9 +561,16 @@ test('saves and removes a private bookmark from a real signed-in inbox', async (
     const page = await aContext.newPage();
     const errors = [];
     page.on('pageerror', (error) => errors.push(error.message));
+    await page.route('**/api/v1/messages', async route => {
+      if (route.request().method() === 'POST' && route.request().postDataJSON().conversationId === id) await gate;
+      await route.continue();
+    });
     await page.goto(`/dms/${id}`);
     await page.getByRole('textbox', { name: 'Message' }).fill('Keep this bookmarked');
     await page.getByRole('textbox', { name: 'Message' }).press('Enter');
+    await expect(page.getByText('Keep this bookmarked', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Message actions' })).toHaveCount(0);
+    releaseSend();
     await page.getByText('Keep this bookmarked', { exact: true }).hover();
     await page.locator('button[title="Message actions"], button[aria-label="Message actions"]').first().click();
     await page.getByRole('button', { name: 'Save message', exact: true }).click();
@@ -581,6 +590,7 @@ test('saves and removes a private bookmark from a real signed-in inbox', async (
     await expect(dialog.getByText('No saved messages yet.')).toBeVisible();
     expect(errors).toEqual([]);
   } finally {
+    releaseSend();
     await Promise.all([aContext.close(), bContext.close()]);
   }
 });

@@ -204,7 +204,7 @@ const MessageItem = memo(({
         </div>
 
         {/* Hover Action Menu */}
-        {message.status !== 'queued' && <div className={cn(
+        {message.status !== 'queued' && message.status !== 'sending' && <div className={cn(
           'absolute top-1 opacity-0 group-hover:opacity-100 transition-opacity z-10',
           isSelf ? '-left-8' : '-right-8'
         )}>

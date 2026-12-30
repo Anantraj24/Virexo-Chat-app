@@ -796,3 +796,6 @@ Gallery integrated Android 52758702338 and regular 52758702315 both passed. The 
 
 ## Native conversation mute candidate
 Exact guard/apply/reverse and five source-file byte comparisons passed; 30/30 fresh local real Kotlin transport checks, zero failures/errors/skips, three mailbox guards and lint. Actual SDK assembly, lint, unit and instrumentation compilation are pending isolated CI. Native UI/device and provider delivery remain unverified.
+
+## Optimistic message action regression
+Regular native mute stage 52765873541 failed the real bookmark scenario with a missing success message; 22 other Chromium checks passed. Corrected unit fixture reproduced the sending-row action defect with original code, then all 9 focused web tests passed after preventing actions until confirmation. Enhanced real browser test explicitly holds the message POST; lint, test discovery and production build passed. Full CI rerun pending.
