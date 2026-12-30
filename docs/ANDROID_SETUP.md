@@ -23,3 +23,5 @@ Use JDK 17 and an already installed Android SDK Platform 36, Build Tools 35.0.0 
 On Windows use `gradlew.bat`. The debug app is configured for an Android emulator's loopback bridge to a local Virexo API on port 5000. The release build must be explicitly configured with a verified HTTPS API origin; it must not fall back to a public production endpoint or local HTTP. No release signing credentials, cloud credentials or paid services are needed for compilation.
 
 See [the transport guide](../apps/android/README.md), [remaining work](../REMAINING_WORK.md), and [verification ledger](../FINAL_VERIFICATION.md).
+
+A reviewed Keystore/locked-startup candidate is staged for isolated hosted compilation. The locally verified SDK-free same-process recovery adds an extra account revalidation test. Actual Android encryption and activity recovery are not verified; only the instrumentation test source exists until CI compiles it and a device runs it.
