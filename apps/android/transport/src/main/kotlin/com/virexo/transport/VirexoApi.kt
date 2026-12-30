@@ -670,7 +670,7 @@ class VirexoApi(
         postText(chatId, text, sendKey, null)
 
     fun sendQueuedText(pending: PendingText): String =
-        postText(pending.chatId, pending.text, pending.sendKey, pending.accountId)
+        postText(pending.chatId, pending.text, pending.sendKey, pending.accountId, pending.replyToId)
 
     /** Use a distinct stable key per reply and bind it to the composing account. */
     fun sendReply(accountId: String, chatId: String, parentId: String, text: String, sendKey: String): String =

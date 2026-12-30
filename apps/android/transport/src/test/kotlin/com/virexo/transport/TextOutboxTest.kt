@@ -5,6 +5,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlin.test.assertFailsWith
 
 private class MemoryQueue(vararg rows: PendingText) : TextOutboxStore {
     private val queue = rows.associateBy { it.sendKey }.toMutableMap()
@@ -24,15 +25,17 @@ private class MemoryQueue(vararg rows: PendingText) : TextOutboxStore {
 class TextOutboxTest {
     @Test fun preservesKeyAfterLostResponseAndKeepsSameChatInOrderAcrossDrains() {
         var now = 1000L
-        val first = PendingText.create("owner", "room", "first", 100)
+        val first = PendingText.create("owner", "room", "first", 100, replyToId = "parent_1")
         val next = PendingText.create("owner", "room", "then", 200)
         val other = PendingText.create("guest", "room", "private", 50)
         val elsewhere = PendingText.create("owner", "other-room", "elsewhere", 250)
         val store = MemoryQueue(first, next, other, elsewhere)
         val requests = mutableListOf<String>()
+        val replyTargets = mutableListOf<String?>()
         var broken = true
         val queue = TextOutbox(store, { pending ->
             requests += pending.sendKey
+            replyTargets += pending.replyToId
             if (pending == first && broken) throw IOException("synthetic lost response")
             "server-${pending.sendKey}"
         }, clock = { now })
@@ -44,6 +47,8 @@ class TextOutboxTest {
         broken = false
         assertEquals(DrainResult(2, 0, 0, false), queue.drain("owner"))
         assertEquals(listOf(first.sendKey, elsewhere.sendKey, first.sendKey, next.sendKey), requests)
+        assertEquals(listOf("parent_1", null, "parent_1", null), replyTargets)
+        assertFailsWith<IllegalArgumentException> { first.copy(replyToId = "../bad") }
     }
 
     @Test fun distinguishesReauthenticationBackoffAndTerminalErrors() {

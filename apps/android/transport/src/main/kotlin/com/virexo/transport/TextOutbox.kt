@@ -11,18 +11,20 @@ data class PendingText(
     val createdAtMillis: Long,
     val retryAtMillis: Long,
     val attempts: Int = 0,
+    val replyToId: String? = null,
 ) {
     init {
         require(accountId.matches(Regex("[a-zA-Z0-9_-]{1,128}")))
         require(chatId.matches(Regex("[a-zA-Z0-9_-]{1,128}")))
         require(text.isNotBlank() && text.length <= 2000)
         require(sendKey.matches(Regex("[a-zA-Z0-9_-]{1,100}")))
+        require(replyToId == null || replyToId.matches(Regex("[a-zA-Z0-9_-]{1,128}")))
         require(createdAtMillis >= 0 && retryAtMillis >= createdAtMillis && attempts in 0..8)
     }
 
     companion object {
-        fun create(accountId: String, chatId: String, text: String, nowMillis: Long): PendingText =
-            PendingText(accountId, chatId, text, UUID.randomUUID().toString(), nowMillis, nowMillis)
+        fun create(accountId: String, chatId: String, text: String, nowMillis: Long, replyToId: String? = null): PendingText =
+            PendingText(accountId, chatId, text, UUID.randomUUID().toString(), nowMillis, nowMillis, replyToId = replyToId)
     }
 }
 

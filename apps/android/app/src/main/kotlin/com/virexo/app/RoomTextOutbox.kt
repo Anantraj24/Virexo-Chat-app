@@ -10,6 +10,8 @@ import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.Update
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import com.virexo.transport.DeliveryOutcome
 import com.virexo.transport.PendingText
 import com.virexo.transport.TextOutboxStore
@@ -24,8 +26,9 @@ internal data class QueuedTextRow(
     val retryAtMillis: Long,
     val attempts: Int,
     val reviewCode: String? = null,
+    val replyToId: String? = null,
 ) {
-    fun pending() = PendingText(accountId, chatId, text, sendKey, createdAtMillis, retryAtMillis, attempts)
+    fun pending() = PendingText(accountId, chatId, text, sendKey, createdAtMillis, retryAtMillis, attempts, replyToId)
 }
 
 @Dao
@@ -36,6 +39,21 @@ internal interface QueuedTextDao {
         ORDER BY createdAtMillis, sendKey LIMIT :limit
     """)
     fun pending(accountId: String, limit: Int): List<QueuedTextRow>
+
+    @Query("SELECT COUNT(*) FROM text_outbox WHERE accountId = :accountId")
+    fun count(accountId: String): Int
+
+    @Query("SELECT * FROM text_outbox WHERE accountId = :accountId ORDER BY createdAtMillis, sendKey LIMIT :limit")
+    fun snapshot(accountId: String, limit: Int): List<QueuedTextRow>
+
+    @Query("""
+        UPDATE text_outbox SET attempts = 0, retryAtMillis = MAX(createdAtMillis, :now), reviewCode = NULL
+        WHERE accountId = :accountId AND sendKey = :sendKey
+    """)
+    fun resetRetry(accountId: String, sendKey: String, now: Long): Int
+
+    @Query("DELETE FROM text_outbox WHERE accountId = :accountId AND sendKey = :sendKey")
+    fun discardOne(accountId: String, sendKey: String): Int
 
     @Query("SELECT * FROM text_outbox WHERE accountId = :accountId AND sendKey = :sendKey")
     fun get(accountId: String, sendKey: String): QueuedTextRow?
@@ -53,25 +71,42 @@ internal interface QueuedTextDao {
     fun deleteAccount(accountId: String): Int
 }
 
-@Database(entities = [QueuedTextRow::class], version = 1, exportSchema = false)
+@Database(entities = [QueuedTextRow::class], version = 2, exportSchema = false)
 internal abstract class OutboxDatabase : RoomDatabase() {
     abstract fun rows(): QueuedTextDao
 }
 
+internal data class QueueItem(val pending: PendingText, val reviewCode: String?)
+
 internal class RoomTextOutbox(context: Context, databaseName: String = "virexo-outbox.db") : TextOutboxStore {
     private val db = Room.databaseBuilder(
         context.applicationContext, OutboxDatabase::class.java, databaseName,
-    ).build()
+    ).addMigrations(object : Migration(1, 2) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE text_outbox ADD COLUMN replyToId TEXT")
+        }
+    }).build()
     private val rows = db.rows()
 
     fun enqueue(entry: PendingText) = rows.insert(
         QueuedTextRow(
             entry.accountId, entry.chatId, entry.text, entry.sendKey,
-            entry.createdAtMillis, entry.retryAtMillis, entry.attempts,
+            entry.createdAtMillis, entry.retryAtMillis, entry.attempts, replyToId = entry.replyToId,
         ),
     )
 
     fun discardAccount(accountId: String) { rows.deleteAccount(accountId) }
+
+    fun count(accountId: String): Int = rows.count(accountId)
+
+    fun snapshot(accountId: String, limit: Int = 100): List<QueueItem> =
+        rows.snapshot(accountId, limit).map { QueueItem(it.pending(), it.reviewCode) }
+
+    fun retry(accountId: String, sendKey: String, now: Long): Boolean =
+        rows.resetRetry(accountId, sendKey, now) == 1
+
+    fun discard(accountId: String, sendKey: String): Boolean =
+        rows.discardOne(accountId, sendKey) == 1
 
     fun close() = db.close()
 

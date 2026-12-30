@@ -185,3 +185,5 @@ See [Android setup](docs/ANDROID_SETUP.md) for JDK 17, API 36 and Build Tools 35
 ```
 
 Use only test credentials and a disposable local API. The Room test uses a unique synthetic database and the Keystore test a unique test key and private no-backup file; they verify persistence, tamper failure and cleanup when executed. The debug app expects the emulator loopback bridge on port 5000. No actual device runtime, production account, published APK or new license acceptance has been verified here. Repeat sign-in, cold restart, expired/remote-revoked session, offline locked startup and explicit local forget in a rendered native journey before release.
+
+The queued-reply migration instrumentation test constructs the exact version-1 synthetic Room table, upgrades to v2 without deleting legacy rows and checks nullable reply parent, review status and account-isolated retry/discard. Compile success alone is not a migration test pass.

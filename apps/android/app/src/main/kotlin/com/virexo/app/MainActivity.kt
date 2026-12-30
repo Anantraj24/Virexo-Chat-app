@@ -41,8 +41,9 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun VirexoScreen(model: ChatViewModel = viewModel()) {
     val ui = model.state
-    BackHandler(enabled = !ui.busy && (ui.room != null || ui.devicesOpen || ui.emailCodeMode)) {
+    BackHandler(enabled = !ui.busy && (ui.room != null || ui.devicesOpen || ui.emailCodeMode || ui.queueOpen)) {
         when {
+            ui.queueOpen -> model.closeQueue()
             ui.devicesOpen -> model.closeDevices()
             ui.emailCodeMode -> model.cancelEmailCode()
             else -> model.backToInbox()
@@ -51,13 +52,14 @@ private fun VirexoScreen(model: ChatViewModel = viewModel()) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(if (ui.devicesOpen) "Linked devices" else ui.room?.name ?: "Virexo") },
+                title = { Text(if (ui.queueOpen) "Pending messages" else if (ui.devicesOpen) "Linked devices" else ui.room?.name ?: "Virexo") },
                 navigationIcon = {
-                    if (ui.devicesOpen) TextButton(onClick = model::closeDevices, enabled = !ui.busy) { Text("Chats") }
+                    if (ui.queueOpen) TextButton(onClick = model::closeQueue, enabled = !ui.busy) { Text("Back") }
+                    else if (ui.devicesOpen) TextButton(onClick = model::closeDevices, enabled = !ui.busy) { Text("Chats") }
                     else if (ui.room != null) TextButton(onClick = model::backToInbox, enabled = !ui.busy) { Text("Chats") }
                 },
                 actions = {
-                    if (ui.identity != null && ui.room == null && !ui.devicesOpen) {
+                    if (ui.identity != null && ui.room == null && !ui.devicesOpen && !ui.queueOpen) {
                         TextButton(onClick = model::logout, enabled = !ui.busy) { Text("Sign out") }
                     }
                 },
@@ -72,13 +74,17 @@ private fun VirexoScreen(model: ChatViewModel = viewModel()) {
                 ui.identity == null -> if (ui.emailCodeMode) {
                     EmailCodeScreen(ui, model::requestCode, model::verifyCode, model::cancelEmailCode)
                 } else LoginScreen(ui.busy, model::login, model::openEmailCode)
+                ui.queueOpen -> PendingMessagesScreen(ui, model::refresh, model::retryQueued, model::discardQueued)
                 ui.devicesOpen -> DevicesScreen(ui, model::openDevices, model::revokeDevice, model::logoutAll)
                 ui.room == null -> {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text("Chats", style = MaterialTheme.typography.titleLarge)
                         TextButton(onClick = model::refresh, enabled = !ui.busy) { Text("Refresh") }
                     }
-                    TextButton(onClick = model::openDevices, enabled = !ui.busy) { Text("Linked devices") }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        TextButton(onClick = model::openDevices, enabled = !ui.busy) { Text("Linked devices") }
+                        TextButton(onClick = model::openQueue, enabled = !ui.busy) { Text("Queue (${ui.queuedCount})") }
+                    }
                     if (ui.chats.isEmpty() && !ui.busy) Text("No conversations yet.")
                     LazyColumn {
                         items(ui.chats, key = { it.id }) { chat ->
@@ -98,13 +104,37 @@ private fun VirexoScreen(model: ChatViewModel = viewModel()) {
                                 Column(Modifier.padding(12.dp)) {
                                     Text(if (message.senderId == ui.identity.id) "You" else "Member",
                                         style = MaterialTheme.typography.labelMedium)
+                                    if (!message.deleted && message.replyToId != null) {
+                                        val parent = ui.messages.firstOrNull { it.id == message.replyToId }
+                                        Text(if (parent?.deleted == true) "Reply to deleted message" else
+                                            "Reply to: ${parent?.content?.take(80)?.takeIf(String::isNotBlank) ?: "earlier message"}",
+                                            style = MaterialTheme.typography.labelMedium)
+                                    }
                                     Text(if (message.deleted) "Message deleted" else message.content)
+                                    if (!message.deleted && message.edited) Text("Edited", style = MaterialTheme.typography.labelSmall)
+                                    if (!message.deleted && message.senderId == ui.identity.id) {
+                                        message.status?.let { status ->
+                                            Text(status.replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.labelSmall)
+                                        }
+                                    }
+                                    if (!message.deleted && !ui.room.announcementOnly) {
+                                        TextButton(onClick = { model.chooseReply(message.id) }, enabled = !ui.busy) { Text("Reply") }
+                                    }
                                 }
                             }
                         }
                     }
                     if (ui.queuedCount > 0) {
-                        Text("Messages queued. Refresh to retry.", modifier = Modifier.padding(top = 8.dp))
+                        TextButton(onClick = model::openQueue, enabled = !ui.busy) {
+                            Text("${ui.queuedCount} pending or needs review")
+                        }
+                    }
+                    ui.replyTarget?.let { target ->
+                        Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text(if (target.deleted) "Original message deleted. Cancel reply." else "Replying to: ${target.content.take(80)}",
+                                modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                            TextButton(onClick = model::cancelReply, enabled = !ui.busy) { Text("Cancel") }
+                        }
                     }
                     Row(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
                         OutlinedTextField(
@@ -113,7 +143,7 @@ private fun VirexoScreen(model: ChatViewModel = viewModel()) {
                         )
                         TextButton(
                             onClick = model::send,
-                            enabled = !ui.busy && !ui.room.announcementOnly && ui.composer.isNotBlank(),
+                            enabled = !ui.busy && !ui.room.announcementOnly && ui.composer.isNotBlank() && ui.replyTarget?.deleted != true,
                         ) { Text("Send") }
                     }
                 }
@@ -269,6 +299,55 @@ private fun LockedSignInScreen(busy: Boolean, retry: () -> Unit, forget: () -> U
             text = { Text("This removes saved credentials on this device only. Pending messages stay locked to their original account and may retry if you sign back in.") },
             confirmButton = { TextButton(onClick = { confirmForget = false; forget() }) { Text("Forget sign-in") } },
             dismissButton = { TextButton(onClick = { confirmForget = false }) { Text("Cancel") } },
+        )
+    }
+}
+
+@Composable
+private fun PendingMessagesScreen(
+    ui: ChatUi,
+    refresh: () -> Unit,
+    retry: (String) -> Unit,
+    discard: (String) -> Unit,
+) {
+    var selected by remember { mutableStateOf<QueueItem?>(null) }
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Messages on this device", style = MaterialTheme.typography.titleLarge)
+        Text("Retry keeps the same send reference, including replies. Removing a queued item does not delete any server copy.")
+        TextButton(onClick = refresh, enabled = !ui.busy) { Text("Retry due messages") }
+        val entries = ui.queueItems
+        if (!ui.busy && entries == null) Text("Queue not loaded. Try again.")
+        else if (!ui.busy && entries.isNullOrEmpty()) Text("No pending messages.")
+        if (entries != null && ui.queuedCount > entries.size) Text("Showing the oldest ${entries.size} of ${ui.queuedCount}.")
+        LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(entries.orEmpty(), key = { it.pending.sendKey }) { entry ->
+                val item = entry.pending
+                OutlinedCard(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(ui.chats.firstOrNull { it.id == item.chatId }?.name ?: "Conversation",
+                            style = MaterialTheme.typography.titleMedium)
+                        Text(item.text)
+                        if (item.replyToId != null) Text("Reply to an earlier message")
+                        Text(if (entry.reviewCode != null) "Needs review: ${entry.reviewCode}"
+                            else if (item.attempts > 0) "Waiting to retry" else "Queued")
+                        Row {
+                            TextButton(onClick = { retry(item.sendKey) }, enabled = !ui.busy) { Text("Retry") }
+                            TextButton(onClick = { selected = entry }, enabled = !ui.busy) { Text("Remove locally") }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    val target = selected
+    if (target != null) {
+        AlertDialog(
+            onDismissRequest = { selected = null },
+            title = { Text("Remove queued message?") },
+            text = { Text("The local queued copy will be removed. If the server already received it, that copy remains.") },
+            confirmButton = { TextButton(onClick = { selected = null; discard(target.pending.sendKey) },
+                enabled = !ui.busy) { Text("Remove locally") } },
+            dismissButton = { TextButton(onClick = { selected = null }) { Text("Cancel") } },
         )
     }
 }

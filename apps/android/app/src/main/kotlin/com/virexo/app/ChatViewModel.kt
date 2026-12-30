@@ -21,7 +21,7 @@ import kotlinx.coroutines.withContext
 import com.virexo.transport.PendingText
 import com.virexo.transport.TextOutbox
 
-data class ChatUi(
+internal data class ChatUi(
     val identity: Identity? = null,
     val chats: List<Chat> = emptyList(),
     val room: Chat? = null,
@@ -36,6 +36,9 @@ data class ChatUi(
     val devicesOpen: Boolean = false,
     val devices: List<LoginSession>? = null,
     val restoreLocked: Boolean = false,
+    val replyTarget: ChatMessage? = null,
+    val queueOpen: Boolean = false,
+    val queueItems: List<QueueItem>? = null,
 )
 /** One process, one transport and protected vault. Activity recreation must not race refreshes. */
 private object AppSessionClient {
@@ -53,7 +56,7 @@ private object AppSessionClient {
     }
 }
 
-class ChatViewModel(application: Application) : AndroidViewModel(application) {
+internal class ChatViewModel(application: Application) : AndroidViewModel(application) {
     private val store = AppSessionClient.outbox(application)
     private var emailAttempt: EmailCodeRequest? = null
     private val api = AppSessionClient.get(application)
@@ -202,18 +205,19 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     fun refresh() = work { api ->
         syncQueue(api)
+        if (state.queueOpen) return@work
         val room = state.room
         if (room == null) loadInbox(api) else loadRoom(api, room)
     }
 
     fun open(room: Chat) = work { api ->
-        state = state.copy(room = room, messages = emptyList(), composer = "")
+        state = state.copy(room = room, messages = emptyList(), composer = "", replyTarget = null)
         loadRoom(api, room)
     }
 
     fun backToInbox() {
         if (state.busy) return
-        state = state.copy(room = null, messages = emptyList(), composer = "", notice = null)
+        state = state.copy(room = null, messages = emptyList(), composer = "", replyTarget = null, notice = null)
         refresh()
     }
 
@@ -221,15 +225,65 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         if (!state.busy) state = state.copy(composer = text.take(2000))
     }
 
+    fun chooseReply(messageId: String) {
+        if (state.busy || state.room == null || state.room?.announcementOnly == true) return
+        val message = state.messages.firstOrNull { it.id == messageId && !it.deleted } ?: return
+        state = state.copy(replyTarget = message)
+    }
+
+    fun cancelReply() {
+        if (!state.busy) state = state.copy(replyTarget = null)
+    }
+
+    fun openQueue() {
+        val accountId = state.identity?.id ?: return
+        work {
+            state = state.copy(queueOpen = true, queueItems = null)
+            updateQueue(accountId)
+        }
+    }
+
+    fun closeQueue() {
+        if (state.busy) return
+        state = state.copy(queueOpen = false, queueItems = null, notice = null)
+        refresh()
+    }
+
+    fun retryQueued(sendKey: String) {
+        val accountId = state.identity?.id ?: return
+        if (!state.queueOpen || state.queueItems?.any { it.pending.sendKey == sendKey && it.pending.accountId == accountId } != true) return
+        work { api ->
+            val changed = withContext(Dispatchers.IO) { store.retry(accountId, sendKey, System.currentTimeMillis()) }
+            if (changed) syncQueue(api)
+            else {
+                updateQueue(accountId)
+                state = state.copy(notice = "This message is no longer queued.")
+            }
+        }
+    }
+
+    fun discardQueued(sendKey: String) {
+        val accountId = state.identity?.id ?: return
+        if (!state.queueOpen || state.queueItems?.any { it.pending.sendKey == sendKey && it.pending.accountId == accountId } != true) return
+        work {
+            val changed = withContext(Dispatchers.IO) { store.discard(accountId, sendKey) }
+            updateQueue(accountId)
+            state = state.copy(notice = if (changed) "Removed from this device's queue. A server copy, if any, was not deleted."
+                else "This message is no longer queued.")
+        }
+    }
+
     fun send() {
         val room = state.room ?: return
         val account = state.identity ?: return
         val text = state.composer.trim().takeIf(String::isNotEmpty) ?: return
+        val target = state.replyTarget
+        if (target?.deleted == true) return
         work { api ->
             withContext(Dispatchers.IO) {
-                store.enqueue(PendingText.create(account.id, room.id, text, System.currentTimeMillis()))
+                store.enqueue(PendingText.create(account.id, room.id, text, System.currentTimeMillis(), replyToId = target?.id))
             }
-            state = state.copy(composer = "")
+            state = state.copy(composer = "", replyTarget = null)
             syncQueue(api)
             loadRoom(api, room)
         }
@@ -250,16 +304,20 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     private suspend fun syncQueue(api: VirexoApi) {
         val accountId = state.identity?.id ?: return
-        val (result, remaining) = withContext(Dispatchers.IO) {
-            val result = TextOutbox(store, api::sendQueuedText).drain(accountId)
-            result to store.pending(accountId, 50).size
-        }
+        val result = withContext(Dispatchers.IO) { TextOutbox(store, api::sendQueuedText).drain(accountId) }
         if (result.signInRequired) throw ApiFailure(401, "UNAUTHENTICATED")
-        state = state.copy(
-            queuedCount = remaining,
-            notice = if (result.needsReview > 0) "A queued message was rejected. Check the conversation before sending it again."
-                else state.notice,
-        )
+        updateQueue(accountId)
+        if (result.needsReview > 0) {
+            state = state.copy(notice = "A queued message needs review. Open the queue to retry the same message or remove it locally.")
+        }
+    }
+
+    private suspend fun updateQueue(accountId: String) {
+        val showing = state.queueOpen
+        val (count, items) = withContext(Dispatchers.IO) {
+            store.count(accountId) to if (showing) store.snapshot(accountId) else null
+        }
+        if (state.identity?.id == accountId) state = state.copy(queuedCount = count, queueItems = items)
     }
 
     private suspend fun loadInbox(api: VirexoApi) {
@@ -269,7 +327,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     private suspend fun loadRoom(api: VirexoApi, room: Chat) {
         val messages = withContext(Dispatchers.IO) { api.recentMessages(room.id) }
-        state = state.copy(room = room, messages = messages)
+        val target = state.replyTarget
+        val updatedTarget = target?.let { selected -> messages.firstOrNull { it.id == selected.id } ?: selected }
+        state = state.copy(room = room, messages = messages, replyTarget = updatedTarget)
     }
 
     private fun work(action: suspend (VirexoApi) -> Unit) {
@@ -302,7 +362,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         else -> ChatUi(notice = "Sign-in did not succeed. Check your credentials.")
                     }
                     403, 404 -> state.copy(
-                        room = null, messages = emptyList(), composer = "",
+                        room = null, messages = emptyList(), composer = "", replyTarget = null,
                         notice = "This action or conversation is not available. Refresh the inbox.",
                     )
                     429 -> state.copy(notice = "Too many attempts. Wait before trying again.")

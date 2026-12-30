@@ -1,7 +1,7 @@
 # Virexo 2.0 remaining work and release gates
 
 **Release verdict: PARTIALLY COMPLETE — not release-ready.** Updated Dec 30, 2026 (IST).
-Evidence baseline: [ee8ec4057d7b5f0b74efc38f864b410ae60288a8](https://github.com/Anantraj24/Virexo-Chat-app/commit/ee8ec4057d7b5f0b74efc38f864b410ae60288a8).
+Evidence baseline: [72882010ee22d00ac2383dcbe1ccf91d56a968e5](https://github.com/Anantraj24/Virexo-Chat-app/commit/72882010ee22d00ac2383dcbe1ccf91d56a968e5).
 The original ten phases remain in scope. This checklist separates source
 implementation, isolated test evidence, physical-device verification and live
 provider/deployment verification. It is not a percentage estimate.
@@ -48,7 +48,7 @@ Status meanings:
 
 - [x] **VERIFIED** — Atomic text sends, duplicate retry protection, stable history cursor, web retry, receipt ordering/privacy, joined-room typing and reconnect recovery on local API and browsers.
 - [x] **VERIFIED** — Kotlin transport history uses timestamp/ID cursor; same-account and peer Socket.IO sessions saw all three retried Kotlin writes (including one reply) exactly once.
-- [x] **VERIFIED** — Local Kotlin reply reference, sender-only editing, deletion for everyone, read acknowledgement, wrong-account and deleted-parent rejection; independent Socket.IO sessions each saw one edit/delete, and peer history returned the expected state. Native UI and offline reply persistence are not verified.
+- [x] **VERIFIED** — Local Kotlin reply reference, sender-only editing, deletion for everyone, read acknowledgement, wrong-account and deleted-parent rejection; independent Socket.IO sessions each saw one edit/delete, and peer history returned the expected state. Native reply and queue review source compiled with an additive Room migration; actual device persistence and mutation UI runtime remain unverified.
 - [x] **VERIFIED** — Kotlin reactions (explicit toggle/remove), pins, and account-private saved message pagination and removal tested with the real disposable API, outsider denials, same-account refresh, and live peer events. Android UI and device cache are not verified.
 - [x] **VERIFIED** — Kotlin scoped/global message search, public user search and private conversation search with paired timestamp/ID cursor. Search now masks another member’s private receipt timestamps; scope and deletion checks verified locally.
 - [x] **VERIFIED** — New direct-chat setup enforces receiver admission preference, including shared community channel membership, existing pair access and concurrent duplicate prevention. Partial privacy changes merge under lock. Local mobile Settings-to-sender journey and Kotlin direct-chat request verified. Individual blocking and native UI remain open.
@@ -58,7 +58,7 @@ Status meanings:
 ## 05 — Offline and multi-device sync
 
 - [x] **VERIFIED** — Browser IndexedDB outbox across reconnect/restart, off-room replay, three browser sessions, missed edits/deletions, account-bound drafts, guarded cold startup and private cached history boundary. Saved-message revalidation removes remotely deleted items, and stale responses cannot undo removal.
-- [x] **VERIFIED** — SDK-free Kotlin queued text policy and duplicate send IDs tested against the same local API.
+- [x] **VERIFIED** — SDK-free Kotlin queued text/reply policy and duplicate send IDs tested against the same local API. Native reply/review source passed isolated assembly and lint, integrated CI pending; Room migration instrumentation is not executed.
 - [ ] **PARTIALLY IMPLEMENTED** — Full native persisted history, durable background work and device verification of encrypted app-level credential restoration (SDK-free vault contract/revocation verified; native candidate compiled), native account isolation/revocation and complete browser/native bookmark, receipt, draft and reaction parity.
 - [ ] **EXTERNALLY BLOCKED** — Run three independently authenticated sessions including the compiled Android app through actual disconnect/restart/reconnect/edit/delete and retry. Cold private browser history remains intentionally locked and other devices' offline queues cannot be forcibly erased by the server.
 
@@ -83,7 +83,7 @@ Status meanings:
 
 - [x] **VERIFIED** — Kotlin/JVM transport sign-in, refresh/logout, inbox, stable history, idempotent text outbox policy, and session-bound Android installation registry using disposable API tests.
 - [x] **VERIFIED** — Generic wake queue, browser subscription enrollment/revocation and synthetic delivery contracts. No actual browser-provider or Android device receipt.
-- [ ] **IMPLEMENTED BUT UNVERIFIED** — Integrated opt-in Compose/Room app: password and email-code sign-in, linked devices, inbox, text conversation, account-scoped foreground outbox, Keystore-backed encrypted credential storage and server-verified locked startup. Exact candidate debug build/lint/tests passed; device UI, Keystore and Room instrumentation runtime are unverified, repeat CI pending.
+- [ ] **IMPLEMENTED BUT UNVERIFIED** — Integrated opt-in Compose/Room app: password and email-code sign-in, linked devices, inbox, text conversation, account-scoped foreground outbox with queued reply parent and review controls, Keystore-backed encrypted credential storage and server-verified locked startup. Exact candidate debug build/lint/tests passed; device UI, Keystore and Room instrumentation runtime are unverified, repeat CI pending.
 - [ ] **MISSING** — WorkManager synchronization, Socket.IO client, Android Google, profile and remaining device flows (password/email-code and linked-device UI integrated; device runtime not verified), native messaging/media/community screens and settings, call UI/RTC, FCM device registration/refresh and background notification/deep links. Implementation must reuse existing backend contracts.
 - [ ] **PARTIALLY IMPLEMENTED** — Notification feature parity, mentions, incoming calls, group preferences, muted chat and preview privacy/cleanup must be verified end-to-end across providers and devices.
 - [ ] **PARTIALLY IMPLEMENTED** — Preinstalled SDK Platform 36 / Build Tools 35.0.0, debug assembly, lint and test APK compilation passed for the exact candidate; repeated successfully on integrated main; now run emulator/real-device and signed-in isolated workflows. Debug binary built but not published or delivered. Hosted runner has no accessible KVM or preinstalled system images; emulator instrumentation needs a suitable environment.

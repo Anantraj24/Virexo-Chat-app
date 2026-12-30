@@ -30,11 +30,11 @@ After checking `authMethods().emailCode`, call `requestEmailCode(email)` to obta
 
 ## Durable outbox adapter contract
 
-The JVM module contains the replay policy, **not an Android database**. A Room adapter must store each pending text once using `PendingText.create`, partition by account, return the oldest unresolved rows (including delayed retries), and update/delete rows with an atomic compare-and-set against the expected record. An explicit sign-out must never send the previous account's rows under a different account. Do not log message content or persist credentials here.
+The JVM module contains the replay policy, **not an Android database**. The Room adapter stores each pending text/reply once using `PendingText.create`, partitions by account, returns the oldest unresolved rows (including delayed retries), and updates/deletes rows with an atomic compare-and-set against the expected record. An explicit sign-out must never send the previous account's rows under a different account. Do not log message content or persist credentials here.
 
 Use one WorkManager job per signed-in account, with a connected-network constraint. Invoke `TextOutbox(store, api::sendQueuedText).drain(accountId)` off the main thread. On recovery, retry the stored key rather than constructing a new draft. Retryable errors back off (1–60 seconds) and eventually require explicit review; authorization expiry stops a drain, and terminal rejection is not retried silently. Use transport acknowledgement, not time spent queued, as evidence that the server stored a message. In one drain, a deferred message holds later entries for its room while other rooms may progress.
 
-The opt-in app implements a Room foreground outbox; the Room instrumentation APK compiled but was not executed. Credential encryption, WorkManager, notification triggers, process restart and device testing are separate milestones.
+The opt-in app implements a Room foreground outbox with nullable reply parent (additive v1→v2 migration), account-specific review, manual retry using the same key and explicit local deletion. The migration and Room instrumentation APK compiled but was not executed. Credential encryption, WorkManager, notification triggers, process restart and device testing are separate milestones.
 
 ## Message interactions
 

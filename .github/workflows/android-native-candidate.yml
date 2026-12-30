@@ -49,6 +49,7 @@ jobs:
           test ! -e verification/android-native-candidate.patch
           test ! -e verification/android-auth-ui-candidate.patch
           test ! -e verification/android-keystore-candidate.patch
+          test ! -e verification/android-queued-reply-candidate.patch
       - name: Assemble native debug app with bounded build memory
         shell: bash
         working-directory: apps/android

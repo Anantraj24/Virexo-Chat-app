@@ -1,5 +1,7 @@
 # Changelog
 
+- Preserve stable queued reply targets, add a backward-compatible Room outbox migration, and expose account-bound pending/review messages with exact-key retry and confirmed local-only discard. Candidate compile/lint verified; device migration execution pending.
+
 - Integrate Android Keystore-backed AES-GCM credential storage, locked startup, same-process recovery and retry/local forget; add native encryption and tamper instrumentation test source. Build/lint verified, device runtime pending.
 
 - Add an opt-in SDK-free trusted credential-vault contract with origin-bound, server-confirmed session recovery, durable rotation handling and revocation/forget cleanup; no plaintext disk implementation.
