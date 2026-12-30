@@ -30,7 +30,7 @@ import {
   getMessagesAroundRules,
 } from '../middleware/messageValidators.js';
 import { authenticate } from '../middleware/auth.js';
-import { authLimiter } from '../middleware/rateLimiter.js';
+import { messageWriteLimiter } from '../middleware/rateLimiter.js';
 
 const router = express.Router();
 
@@ -39,7 +39,7 @@ router.get('/saved', requireSavedMessages, getSavedMessages);
 router.put('/:id/save', requireSavedMessages, saveMessage);
 router.delete('/:id/save', requireSavedMessages, removeSavedMessage);
 
-router.post('/', authLimiter, createMessageRules, createMessage);
+router.post('/', messageWriteLimiter, createMessageRules, createMessage);
 
 router.get('/conversation/:conversationId', getMessageHistoryRules, getMessageHistory);
 router.get('/conversation/:conversationId/threads/:messageId', getCommunityThread);

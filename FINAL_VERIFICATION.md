@@ -634,3 +634,6 @@ A signed-in user can create a private or public space. Private entries are absen
 ## Integrated Android message tools
 - Isolated [native CI 52679222687](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52679222687) passed APK 11,604,078 bytes SHA-256 b5ef29ecca97065ffab9e9ce42e30c10049d864aca1bb5c501d8019442849f80, lint, 20 actual app unit tests and compiled instrumentation APK. [Regular CI 52679222604](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52679222604) passed all steps. Exact reviewed source integrated; no published/delivered APK or Android device execution.
 - Integrated local regression: 18 actual Kotlin/Socket.IO tests passed, zero failures/errors/skips; two mailbox guards and lint passed.
+
+## Account-scoped authenticated operation rate limits
+- Exact reviewed patch 02656258b7b451862e0f6c61aab7691ec2cc128fcf25ee9ff3a4ba4bd63ef16f integrated after 30 targeted disposable database tests, four repeated focused tests, lint and generated client import. Full local suite interrupted; integrated CI pending. Account buckets separate normal actions from auth quota and keep Redis failure closed. Global 300 requests/5 minutes/IP remains a shared-NAT constraint; no live load claim.

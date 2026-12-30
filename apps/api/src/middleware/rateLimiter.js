@@ -2,6 +2,7 @@ import { rateLimit } from 'express-rate-limit';
 import { env } from '../config/env.js';
 import { rateLimitStore } from '../config/rateLimitRedis.js';
 import { createApiErrorResponse } from '@virexo/shared';
+import { UnauthorizedError } from '../utils/errors.js';
 
 export const authLimiter = rateLimit({
   store: rateLimitStore('auth'),
@@ -58,4 +59,58 @@ export const apiLimiter = rateLimit({
       })
     );
   },
+});
+
+// These middleware instances belong after authenticate(). Sharing the IP-only
+// login quota with message sends can lock multiple legitimate users out.
+export function createAccountRateLimiter({ scope, windowMs, max, message, skip = () => env.isTest }) {
+  return rateLimit({
+    store: rateLimitStore(scope),
+    passOnStoreError: false,
+    windowMs,
+    max,
+    standardHeaders: true,
+    legacyHeaders: false,
+    skip,
+    keyGenerator: (req) => {
+      const id = req.user?.id;
+      if (typeof id !== 'string' || !id) {
+        throw new UnauthorizedError('Authentication required.', 'NO_TOKEN');
+      }
+      return `account:${id}`;
+    },
+    handler: (req, res) => res.status(429).json(createApiErrorResponse({
+      requestId: req.id,
+      code: 'TOO_MANY_REQUESTS',
+      message,
+    })),
+  });
+}
+
+export const messageWriteLimiter = createAccountRateLimiter({
+  scope: 'message-write',
+  windowMs: 60 * 1000,
+  max: 60,
+  message: 'Too many messages. Please wait a minute before retrying.',
+});
+
+export const communityMutationLimiter = createAccountRateLimiter({
+  scope: 'community-mutation',
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  message: 'Too many community actions. Please try again later.',
+});
+
+export const pollVoteLimiter = createAccountRateLimiter({
+  scope: 'poll-vote',
+  windowMs: 60 * 1000,
+  max: 30,
+  message: 'Too many vote changes. Please wait a minute before retrying.',
+});
+
+export const mediaUploadLimiter = createAccountRateLimiter({
+  scope: 'media-upload',
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  message: 'Too many uploads. Please try again later.',
 });

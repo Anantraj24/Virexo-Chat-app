@@ -1,7 +1,7 @@
 import express from 'express';
 import { closeCommunityPoll, createCommunityPoll, listCommunityPolls, requireCommunityPolls, voteCommunityPoll } from '../controllers/communityPollController.js';
 import { acceptGroupInvite, issueGroupInvite, requireGroupInvites, revokeGroupInvite } from '../controllers/groupInviteController.js';
-import { authLimiter } from '../middleware/rateLimiter.js';
+import { communityMutationLimiter, pollVoteLimiter } from '../middleware/rateLimiter.js';
 import { listConversationMedia } from '../controllers/conversationMediaController.js';
 import { getDraft, putDraft, requireDraftSync } from '../controllers/conversationDraftController.js';
 import {
@@ -38,9 +38,9 @@ router.use(authenticate);
 router.post('/direct', createDirectRules, createOrGetDirect);
 router.post('/group', createGroupRules, createGroup);
 
-router.post('/invitations/accept', requireGroupInvites, authLimiter, acceptGroupInvite);
-router.post('/:id/invitations', requireGroupInvites, authLimiter, issueGroupInvite);
-router.delete('/:id/invitations/:inviteId', requireGroupInvites, authLimiter, revokeGroupInvite);
+router.post('/invitations/accept', requireGroupInvites, communityMutationLimiter, acceptGroupInvite);
+router.post('/:id/invitations', requireGroupInvites, communityMutationLimiter, issueGroupInvite);
+router.delete('/:id/invitations/:inviteId', requireGroupInvites, communityMutationLimiter, revokeGroupInvite);
 
 // List conversations with cursor pagination
 router.get('/', listConversationsRules, listConversations);
@@ -48,9 +48,9 @@ router.get('/', listConversationsRules, listConversations);
 // Conversation details & group management
 router.get('/:id', getConversationById);
 router.get('/:id/polls', requireCommunityPolls, listCommunityPolls);
-router.post('/:id/polls', requireCommunityPolls, authLimiter, createCommunityPoll);
-router.put('/:id/polls/:pollId/vote', requireCommunityPolls, voteCommunityPoll);
-router.post('/:id/polls/:pollId/close', requireCommunityPolls, authLimiter, closeCommunityPoll);
+router.post('/:id/polls', requireCommunityPolls, communityMutationLimiter, createCommunityPoll);
+router.put('/:id/polls/:pollId/vote', requireCommunityPolls, pollVoteLimiter, voteCommunityPoll);
+router.post('/:id/polls/:pollId/close', requireCommunityPolls, communityMutationLimiter, closeCommunityPoll);
 router.get('/:id/presence', getDirectPresence);
 router.get('/:id/media', listConversationMedia);
 router.get('/:id/draft', requireDraftSync, getDraft);
