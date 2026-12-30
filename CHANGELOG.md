@@ -1,5 +1,7 @@
 # Changelog
 
+- Integrate the compile/lint-verified native Compose/Room app with opt-in Gradle settings and direct hosted Android verification. Device runtime and release remain open.
+
 - Add account-bound Kotlin community and channel discovery, admission, private invitations and moderation transport with actual local permission verification.
 
 - Serialize group member/owner lifecycle changes, prevent group leave on direct pairs, preserve idempotent role notifications and add typed Kotlin group management.

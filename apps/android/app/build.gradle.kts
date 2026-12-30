@@ -1,0 +1,51 @@
+plugins {
+    id("com.android.application") version "8.13.0"
+    id("org.jetbrains.kotlin.android") version "2.2.21"
+    id("org.jetbrains.kotlin.plugin.compose") version "2.2.21"
+    id("org.jetbrains.kotlin.kapt") version "2.2.21"
+}
+
+android {
+    namespace = "com.virexo.app"
+    compileSdk = 36
+    buildToolsVersion = "35.0.0"
+
+    defaultConfig {
+        applicationId = "com.virexo.app"
+        minSdk = 26
+        targetSdk = 36
+        versionCode = 1
+        versionName = "2.0-dev"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        val base = providers.gradleProperty("virexoApiUrl").orNull.orEmpty()
+        require(base.isEmpty() || Regex("^https://[a-zA-Z0-9.-]+(:[0-9]{1,5})?/?$").matches(base))
+        buildConfigField("String", "API_ORIGIN", "\"$base\"")
+    }
+
+    buildTypes {
+        debug {
+            buildConfigField("String", "API_ORIGIN", "\"http://10.0.2.2:5000\"")
+        }
+    }
+    buildFeatures { compose = true; buildConfig = true }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+}
+
+kotlin { compilerOptions.jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) }
+
+dependencies {
+    implementation(project(":transport"))
+    implementation("androidx.room:room-runtime:2.7.2")
+    kapt("androidx.room:room-compiler:2.7.2")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    implementation(platform("androidx.compose:compose-bom:2025.10.01"))
+    implementation("androidx.activity:activity-compose:1.11.0")
+    implementation("androidx.compose.material3:material3")
+    implementation("androidx.compose.foundation:foundation")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:2.9.4")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.9.4")
+}
