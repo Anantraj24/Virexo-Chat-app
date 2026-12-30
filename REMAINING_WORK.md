@@ -223,3 +223,5 @@ Interrupted raw attachment upload recovery has reviewed source and local transpo
 Encrypted unsent ticket retention passed integrated web/API and native CI. Interrupted raw upload recovery has guarded exact source, passing isolated SDK and local transport/codec evidence; integrated checks and device process-death/Keystore verification are required. No claim of streaming, native image compression or real Cloudinary delivery.
 
 Account closure API and web source is opt-in and disabled by default. Current-password and bound-session checks, typed confirmation, ownership protection, anonymization and the failure path have synthetic evidence. Native closure and on-device cleanup, provider cleanup/retention, operator staging and owner approval for production enablement remain release gates.
+
+Native account closure has reviewed exact source and synthetic local transport evidence; isolated SDK and integrated CI remain required. No production enablement; physical account cleanup and external media/retention checks remain.
