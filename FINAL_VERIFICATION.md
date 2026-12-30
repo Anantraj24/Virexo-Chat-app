@@ -772,3 +772,6 @@ Corrected isolated Android 52746314602 and regular 52746314690 passed; APK 63,86
 
 ## Historical notification visibility
 Fresh exact nine-file integration tested with disposable PostgreSQL: 35/35 real API tests, 10/10 targeted web state and UI tests, targeted lint including updated E2E, and production build passed. API list/count/read mutations checked for deleted targets, membership removal/rejoin, equal-timestamp page boundaries and invalid inputs. Web tested stale response and account switch, generic desktop preview, duplicate event and permission denial. Real hosted Chromium group-mention/reread revocation regression pending. No actual external notification delivery or production data access.
+
+## Native signup and password recovery candidate
+Integrated native report Android 52749231321 and regular 52749231338 passed. APK 63,867,640 bytes SHA-256 2779857e746a0c139a2636ed4d554e3111f58aaa23f048f345a332cb3ff374cb. Native account-access candidate: nine exact source/script files applied and reverse-checked; fresh disposable API/Kotlin checks 28/28 with three synthetic mailbox guard checks and targeted lint. Synthetic signup and single-use reset checked against two prior sessions, old credential denied and new sign-in successful. No external email provider, real account or device UI tested; isolated SDK verification pending.

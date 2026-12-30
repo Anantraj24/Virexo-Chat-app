@@ -183,3 +183,5 @@ Native private report submission and personal report history candidate staged fo
 Native private report submission and personal status integrated after corrected isolated SDK and regular checks passed; fresh real transport tests passed. Physical UI, account blocking/deletion, and moderation remain open; integrated CI pending.
 
 Historical in-app notification visibility is locally verified for recipient and live membership, deleted targets, safe paging, and stale browser state. Hosted Chromium review, group/mention/call provider wakes, per-chat mute and physical notification delivery remain separate.
+
+Native account signup and reset candidate passed fresh real transport tests on the actual integrated notification-history source. Await isolated SDK verification and subsequent integration; real provider email delivery and device interaction remain separate.

@@ -1,0 +1,364 @@
+diff --git a/apps/android/app/src/main/kotlin/com/virexo/app/ChatViewModel.kt b/apps/android/app/src/main/kotlin/com/virexo/app/ChatViewModel.kt
+index 1290594..aa37f03 100644
+--- a/apps/android/app/src/main/kotlin/com/virexo/app/ChatViewModel.kt
++++ b/apps/android/app/src/main/kotlin/com/virexo/app/ChatViewModel.kt
+@@ -14,0 +15 @@ import com.virexo.transport.ApiFailure
++import com.virexo.transport.AccountAccessInput
+@@ -74,0 +76 @@ internal data class ChatUi(
++    val accountAccessMode: AccountAccessMode? = null,
+@@ -740,0 +743,55 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
++    fun openAccountAccess(mode: AccountAccessMode) {
++        if (state.identity != null || state.busy || state.restoreLocked || state.emailCodeMode ||
++            state.googleAttempt != null || state.accountAccessMode != null) return
++        state = state.copy(accountAccessMode = mode, notice = null)
++    }
++
++    fun closeAccountAccess() {
++        if (!state.busy) state = state.copy(accountAccessMode = null, notice = null)
++    }
++
++    fun signUp(username: String, email: String, password: String) {
++        if (state.identity != null || state.accountAccessMode != AccountAccessMode.SIGN_UP ||
++            state.restoreLocked || state.busy || !AccountAccessInput.validPassword(password)) return
++        val name = AccountAccessInput.username(username) ?: return
++        val address = AccountAccessInput.email(email) ?: return
++        work { client ->
++            try {
++                val identity = withContext(Dispatchers.IO) { client.signUp(name, address, password) }
++                signedIn(client, identity)
++                if (state.identity?.id == identity.id) state = state.copy(
++                    notice = "Account created. Check your email for verification before using email-code sign-in.")
++            } catch (failure: ApiFailure) {
++                when (failure.code) {
++                    "EMAIL_TAKEN" -> state = state.copy(notice = "This email already has an account. Sign in or recover it.")
++                    "USERNAME_TAKEN" -> state = state.copy(notice = "That username is already taken.")
++                    else -> throw failure
++                }
++            }
++        }
++    }
++
++    fun requestPasswordReset(email: String) {
++        if (state.identity != null || state.accountAccessMode != AccountAccessMode.RECOVER || state.busy || state.restoreLocked) return
++        val address = AccountAccessInput.email(email) ?: return
++        work { client ->
++            withContext(Dispatchers.IO) { client.requestPasswordReset(address) }
++            state = state.copy(notice = "If the account is eligible, check your email for a reset link.")
++        }
++    }
++
++    fun resetPassword(link: String, password: String) {
++        if (state.identity != null || state.accountAccessMode != AccountAccessMode.RECOVER ||
++            state.busy || state.restoreLocked || !AccountAccessInput.validPassword(password)) return
++        val token = AccountAccessInput.resetToken(link) ?: return
++        work { client ->
++            try {
++                withContext(Dispatchers.IO) { client.resetPassword(token, password) }
++                state = state.copy(accountAccessMode = null, notice = "Password reset. Sign in with your new password.")
++            } catch (failure: ApiFailure) {
++                if (failure.code == "INVALID_RESET_TOKEN") state = state.copy(notice = "Reset link invalid or expired. Request another link.")
++                else throw failure
++            }
++        }
++    }
++
+@@ -742 +799 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
+-        if (state.identity != null || state.emailCodeMode || state.restoreLocked || state.googleAttempt != null) return
++        if (state.identity != null || state.emailCodeMode || state.restoreLocked || state.googleAttempt != null || state.accountAccessMode != null) return
+@@ -750 +807 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
+-        if (state.identity != null || state.emailCodeMode || state.restoreLocked || state.googleAttempt != null) return
++        if (state.identity != null || state.emailCodeMode || state.restoreLocked || state.googleAttempt != null || state.accountAccessMode != null) return
+diff --git a/apps/android/app/src/main/kotlin/com/virexo/app/MainActivity.kt b/apps/android/app/src/main/kotlin/com/virexo/app/MainActivity.kt
+index 9d6208c..36f506f 100644
+--- a/apps/android/app/src/main/kotlin/com/virexo/app/MainActivity.kt
++++ b/apps/android/app/src/main/kotlin/com/virexo/app/MainActivity.kt
+@@ -79,2 +79,2 @@ private fun VirexoScreen(model: ChatViewModel = viewModel()) {
+-    LaunchedEffect(ui.identity, ui.restoreLocked, ui.busy, ui.googleCapabilitiesChecked) {
+-        if (ui.identity == null && !ui.restoreLocked && !ui.busy && !ui.googleCapabilitiesChecked) model.refreshGoogleAvailability()
++    LaunchedEffect(ui.identity, ui.restoreLocked, ui.busy, ui.googleCapabilitiesChecked, ui.accountAccessMode) {
++        if (ui.identity == null && !ui.restoreLocked && !ui.busy && !ui.googleCapabilitiesChecked && ui.accountAccessMode == null) model.refreshGoogleAvailability()
+@@ -82 +82 @@ private fun VirexoScreen(model: ChatViewModel = viewModel()) {
+-    BackHandler(enabled = !ui.busy && (ui.room != null || ui.callHistoryOpen || ui.profileOpen || ui.cacheSettingsOpen || ui.pushSettingsOpen || ui.googleSettingsOpen || ui.devicesOpen || ui.emailCodeMode || ui.queueOpen || ui.savedOpen || ui.communityState != null || ui.directoryMode != null)) {
++    BackHandler(enabled = !ui.busy && (ui.room != null || ui.callHistoryOpen || ui.profileOpen || ui.cacheSettingsOpen || ui.pushSettingsOpen || ui.googleSettingsOpen || ui.devicesOpen || ui.emailCodeMode || ui.accountAccessMode != null || ui.queueOpen || ui.savedOpen || ui.communityState != null || ui.directoryMode != null)) {
+@@ -98,0 +99 @@ private fun VirexoScreen(model: ChatViewModel = viewModel()) {
++            ui.accountAccessMode != null -> model.closeAccountAccess()
+@@ -174,0 +176 @@ private fun VirexoScreen(model: ChatViewModel = viewModel()) {
++                ui.identity == null && ui.accountAccessMode != null -> NativeAccountAccess(ui.accountAccessMode, ui.busy, model)
+@@ -177 +179,2 @@ private fun VirexoScreen(model: ChatViewModel = viewModel()) {
+-                } else LoginScreen(ui.busy || ui.googleAttempt != null, model::login, model::openEmailCode, ui.googleAvailable, model::startGoogleLogin)
++                } else LoginScreen(ui.busy || ui.googleAttempt != null, model::login, model::openEmailCode, ui.googleAvailable, model::startGoogleLogin,
++                    { model.openAccountAccess(AccountAccessMode.SIGN_UP) }, { model.openAccountAccess(AccountAccessMode.RECOVER) })
+@@ -816 +819 @@ private fun LoginScreen(busy: Boolean, login: (String, String) -> Unit, openEmai
+-    googleAvailable: Boolean, openGoogle: () -> Unit) {
++    googleAvailable: Boolean, openGoogle: () -> Unit, openSignUp: () -> Unit, openRecovery: () -> Unit) {
+@@ -829,0 +833,2 @@ private fun LoginScreen(busy: Boolean, login: (String, String) -> Unit, openEmai
++        TextButton(onClick = openSignUp, enabled = !busy) { Text("Create account") }
++        TextButton(onClick = openRecovery, enabled = !busy) { Text("Forgot password?") }
+diff --git a/apps/android/app/src/main/kotlin/com/virexo/app/NativeAccountAccess.kt b/apps/android/app/src/main/kotlin/com/virexo/app/NativeAccountAccess.kt
+new file mode 100644
+index 0000000..3070085
+--- /dev/null
++++ b/apps/android/app/src/main/kotlin/com/virexo/app/NativeAccountAccess.kt
+@@ -0,0 +1,60 @@
++package com.virexo.app
++
++import androidx.compose.foundation.layout.*
++import androidx.compose.foundation.rememberScrollState
++import androidx.compose.foundation.verticalScroll
++import androidx.compose.foundation.text.KeyboardOptions
++import androidx.compose.material3.*
++import androidx.compose.runtime.*
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.text.input.KeyboardType
++import androidx.compose.ui.text.input.PasswordVisualTransformation
++import androidx.compose.ui.unit.dp
++import com.virexo.transport.AccountAccessInput
++
++internal enum class AccountAccessMode { SIGN_UP, RECOVER }
++
++@Composable
++internal fun NativeAccountAccess(mode: AccountAccessMode, busy: Boolean, model: ChatViewModel) {
++    var username by remember(mode) { mutableStateOf("") }
++    var email by remember(mode) { mutableStateOf("") }
++    var password by remember(mode) { mutableStateOf("") }
++    var confirmation by remember(mode) { mutableStateOf("") }
++    var token by remember(mode) { mutableStateOf("") }
++    val validPassword = AccountAccessInput.validPassword(password) && password == confirmation
++    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 16.dp),
++        verticalArrangement = Arrangement.spacedBy(10.dp)) {
++        Text(if (mode == AccountAccessMode.SIGN_UP) "Create account" else "Recover account", style = MaterialTheme.typography.headlineMedium)
++        if (mode == AccountAccessMode.SIGN_UP) {
++            OutlinedTextField(username, { username = it.take(30) }, Modifier.fillMaxWidth(), label = { Text("Username") },
++                singleLine = true, enabled = !busy)
++        }
++        OutlinedTextField(email, { email = it.take(254) }, Modifier.fillMaxWidth(), label = { Text("Email address") },
++            singleLine = true, enabled = !busy, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email))
++        if (mode == AccountAccessMode.RECOVER) {
++            Text("If your account is eligible, we can request an email reset link. Open it in your browser or paste the link below.")
++            Button(onClick = { model.requestPasswordReset(email) }, enabled = !busy && AccountAccessInput.email(email) != null) {
++                Text("Request reset link")
++            }
++            HorizontalDivider()
++            OutlinedTextField(token, { token = it.take(2048) }, Modifier.fillMaxWidth(), label = { Text("Reset link or token") },
++                visualTransformation = PasswordVisualTransformation(), singleLine = true, enabled = !busy)
++        }
++        OutlinedTextField(password, { password = it.take(72) }, Modifier.fillMaxWidth(),
++            label = { Text(if (mode == AccountAccessMode.SIGN_UP) "Password" else "New password") },
++            visualTransformation = PasswordVisualTransformation(), singleLine = true, enabled = !busy,
++            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
++        OutlinedTextField(confirmation, { confirmation = it.take(72) }, Modifier.fillMaxWidth(), label = { Text("Confirm password") },
++            visualTransformation = PasswordVisualTransformation(), singleLine = true, enabled = !busy,
++            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
++        Text("Use at least 8 characters and a number, up to 72 UTF-8 bytes.", style = MaterialTheme.typography.bodySmall)
++        if (mode == AccountAccessMode.SIGN_UP) {
++            Button(onClick = { model.signUp(username, email, password); password = ""; confirmation = "" },
++                enabled = !busy && AccountAccessInput.username(username) != null && AccountAccessInput.email(email) != null && validPassword) { Text("Create account") }
++        } else {
++            Button(onClick = { model.resetPassword(token, password); password = ""; confirmation = ""; token = "" },
++                enabled = !busy && AccountAccessInput.resetToken(token) != null && validPassword) { Text("Reset password") }
++        }
++        TextButton(onClick = model::closeAccountAccess, enabled = !busy) { Text("Back to sign in") }
++    }
++}
+diff --git a/apps/android/transport/src/main/kotlin/com/virexo/transport/AccountAccessInput.kt b/apps/android/transport/src/main/kotlin/com/virexo/transport/AccountAccessInput.kt
+new file mode 100644
+index 0000000..55c8f6e
+--- /dev/null
++++ b/apps/android/transport/src/main/kotlin/com/virexo/transport/AccountAccessInput.kt
+@@ -0,0 +1,26 @@
++package com.virexo.transport
++
++import java.net.URI
++import java.util.Locale
++
++object AccountAccessInput {
++    fun username(value: String): String? = value.trim().lowercase(Locale.ROOT)
++        .takeIf { it.matches(Regex("[a-z0-9_]{3,30}")) }
++
++    fun email(value: String): String? = value.trim().lowercase(Locale.ROOT)
++        .takeIf { it.length <= 254 && it.matches(Regex("[^\\s@]+@[^\\s@]+[.][^\\s@]+")) }
++
++    // Bcrypt uses at most 72 input bytes; don't silently accept truncated passwords.
++    fun validPassword(value: String): Boolean =
++        value.length >= 8 && value.any { it in '0'..'9' } && value.toByteArray(Charsets.UTF_8).size <= 72
++
++    fun resetToken(value: String): String? {
++        val input = value.trim()
++        if (input.matches(Regex("[a-f0-9]{64}"))) return input
++        if (input.length > 2048) return null
++        val url = runCatching { URI(input) }.getOrNull() ?: return null
++        if (url.scheme !in setOf("http", "https") || url.host == null || url.rawUserInfo != null ||
++            url.path != "/reset-password" || url.rawFragment != null) return null
++        return url.rawQuery?.takeIf { it.matches(Regex("token=[a-f0-9]{64}")) }?.substringAfter("token=")
++    }
++}
+diff --git a/apps/android/transport/src/main/kotlin/com/virexo/transport/VirexoApi.kt b/apps/android/transport/src/main/kotlin/com/virexo/transport/VirexoApi.kt
+index 7955f2a..1c72c84 100644
+--- a/apps/android/transport/src/main/kotlin/com/virexo/transport/VirexoApi.kt
++++ b/apps/android/transport/src/main/kotlin/com/virexo/transport/VirexoApi.kt
+@@ -137,0 +138,43 @@ class VirexoApi(
++    @Synchronized
++    fun signUp(username: String, email: String, password: String): Identity {
++        if (session != null) throw ApiFailure(401, "SESSION_CHANGED")
++        val name = requireNotNull(AccountAccessInput.username(username))
++        val address = requireNotNull(AccountAccessInput.email(email))
++        require(AccountAccessInput.validPassword(password))
++        pendingEmailCode = null
++        pendingGoogle = null
++        val result = request("POST", "/auth/signup", buildJsonObject {
++            put("username", name)
++            put("email", address)
++            put("password", password)
++        })
++        val row = result.data["user"] as? JsonObject ?: throw ApiFailure(0, "INVALID_RESPONSE")
++        val identity = Identity(row.requiredCommunityId("id"), row.required("username"), row.string("displayName").orEmpty())
++        if (identity.username != name || row.required("email") != address || result.refreshCookie == null)
++            throw ApiFailure(0, "SIGN_UP_UNCONFIRMED")
++        installNewSession(Session(identity.id, result.data.required("accessToken"), result.refreshCookie, UUID.randomUUID()))
++        return identity
++    }
++
++    @Synchronized
++    fun requestPasswordReset(email: String) {
++        if (session != null) throw ApiFailure(401, "SESSION_CHANGED")
++        val address = requireNotNull(AccountAccessInput.email(email))
++        val data = request("POST", "/auth/forgot-password", buildJsonObject { put("email", address) }).data
++        if (data.required("message").isBlank()) throw ApiFailure(0, "INVALID_RESPONSE")
++    }
++
++    @Synchronized
++    fun resetPassword(tokenOrLink: String, newPassword: String) {
++        if (session != null) throw ApiFailure(401, "SESSION_CHANGED")
++        val token = requireNotNull(AccountAccessInput.resetToken(tokenOrLink))
++        require(AccountAccessInput.validPassword(newPassword))
++        val data = request("POST", "/auth/reset-password", buildJsonObject {
++            put("token", token)
++            put("password", newPassword)
++        }).data
++        if (data.required("message").isBlank()) throw ApiFailure(0, "INVALID_RESPONSE")
++        pendingEmailCode = null
++        pendingGoogle = null
++    }
++
+diff --git a/apps/android/transport/src/test/kotlin/com/virexo/transport/AccountAccessTransportTest.kt b/apps/android/transport/src/test/kotlin/com/virexo/transport/AccountAccessTransportTest.kt
+new file mode 100644
+index 0000000..d488c3b
+--- /dev/null
++++ b/apps/android/transport/src/test/kotlin/com/virexo/transport/AccountAccessTransportTest.kt
+@@ -0,0 +1,56 @@
++package com.virexo.transport
++
++import java.nio.file.Files
++import java.nio.file.Path
++import org.junit.Assume.assumeTrue
++import kotlin.test.*
++
++class AccountAccessTransportTest {
++    @Test fun nativeAccountAccessInputValidatesWithoutTruncatingPasswordsOrFetchingLinks() {
++        val token = "a".repeat(64)
++        assertEquals("valid_user", AccountAccessInput.username(" Valid_User "))
++        assertNull(AccountAccessInput.username("wrong name"))
++        assertEquals("user@example.test", AccountAccessInput.email(" USER@EXAMPLE.TEST "))
++        assertFalse(AccountAccessInput.validPassword("lettersOnly"))
++        assertFalse(AccountAccessInput.validPassword("😀".repeat(19) + "1"))
++        assertTrue(AccountAccessInput.validPassword("example9"))
++        assertEquals(token, AccountAccessInput.resetToken("https://example.test/reset-password?token=$token"))
++        assertEquals(token, AccountAccessInput.resetToken(token))
++        assertNull(AccountAccessInput.resetToken("https://example.test/reset-password?token=$token&other=1"))
++        assertNull(AccountAccessInput.resetToken("https://example.test/unrelated?token=$token"))
++    }
++
++    @Test fun signsUpAndResetsViaActualDisposableApiAndSyntheticMailer() {
++        val origin = System.getenv("VIREXO_ANDROID_TEST_ORIGIN")
++        assumeTrue("Disposable API only", origin != null)
++        val local = requireNotNull(origin)
++        require(local.matches(Regex("http://127\\.0\\.0\\.1:[0-9]{1,5}")))
++        val email = requireNotNull(System.getenv("VIREXO_ANDROID_TEST_SIGNUP_EMAIL"))
++        val mailbox = Path.of(requireNotNull(System.getenv("VIREXO_ANDROID_TEST_RESET_MAILBOX")))
++        val username = email.substringBefore('@')
++        val initialPassword = "SyntheticAccount123!"
++        val replacementPassword = "SyntheticNew456!"
++        val owner = VirexoApi(local, allowLocalHttp = true)
++        val sibling = VirexoApi(local, allowLocalHttp = true)
++        val reset = VirexoApi(local, allowLocalHttp = true)
++        try {
++            val identity = owner.signUp(username, email, initialPassword)
++            assertEquals(username, identity.username)
++            assertEquals(identity.id, sibling.login(username, initialPassword).id)
++            assertEquals("SESSION_CHANGED", assertFailsWith<ApiFailure> { owner.requestPasswordReset(email) }.code)
++            reset.requestPasswordReset(email)
++            val deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(15)
++            while (!Files.exists(mailbox) && System.nanoTime() < deadline) Thread.sleep(50)
++            assertTrue(Files.exists(mailbox), "Synthetic reset delivery must be observed")
++            val token = Files.readString(mailbox)
++            reset.resetPassword("http://localhost:5173/reset-password?token=$token", replacementPassword)
++            assertEquals(401, assertFailsWith<ApiFailure> { owner.ownProfile(identity.id) }.status)
++            assertEquals(401, assertFailsWith<ApiFailure> { sibling.ownProfile(identity.id) }.status)
++            assertEquals("INVALID_RESET_TOKEN", assertFailsWith<ApiFailure> { reset.resetPassword(token, initialPassword) }.code)
++            assertFailsWith<ApiFailure> { reset.login(username, initialPassword) }
++            assertEquals(identity.id, reset.login(username, replacementPassword).id)
++        } finally {
++            listOf(owner, sibling, reset).forEach { runCatching { it.logout() } }
++        }
++    }
++}
+diff --git a/scripts/fixtures/syntheticEmailMailbox.mjs b/scripts/fixtures/syntheticEmailMailbox.mjs
+index 9e45d1d..0c76393 100644
+--- a/scripts/fixtures/syntheticEmailMailbox.mjs
++++ b/scripts/fixtures/syntheticEmailMailbox.mjs
+@@ -15,0 +16 @@ export function installSyntheticEmailMailbox({ nodeEnv, databaseUrl, addresses }
++  const resetPaths = new Map(addresses.map((email, index) => [email, join(directory, `reset-${index}.txt`)]));
+@@ -29,0 +31,11 @@ export function installSyntheticEmailMailbox({ nodeEnv, databaseUrl, addresses }
++      } else if (payload.subject === 'Reset your Virexo password') {
++        const line = payload.textContent.split('\n').find(value => value.startsWith('http://localhost:5173/reset-password?token='));
++        const link = line ? new URL(line) : null;
++        const token = link?.searchParams.get('token');
++        if (!link || link.origin !== 'http://localhost:5173' || link.pathname !== '/reset-password' ||
++          !/^[a-f0-9]{64}$/.test(token ?? '') || link.search !== `?token=${token}` || link.hash) {
++          throw new Error('Synthetic mailbox denied malformed reset message.');
++        }
++        const path = resetPaths.get(recipient);
++        await writeFile(path + '.tmp', token, { mode: 0o600 });
++        await rename(path + '.tmp', path);
+@@ -44,0 +57,4 @@ export function installSyntheticEmailMailbox({ nodeEnv, databaseUrl, addresses }
++    resetPathFor(email) {
++      if (!resetPaths.has(email)) throw new Error('Synthetic mailbox denied recipient.');
++      return resetPaths.get(email);
++    },
+diff --git a/scripts/fixtures/syntheticEmailMailbox.test.mjs b/scripts/fixtures/syntheticEmailMailbox.test.mjs
+index 86b15e1..58acb59 100644
+--- a/scripts/fixtures/syntheticEmailMailbox.test.mjs
++++ b/scripts/fixtures/syntheticEmailMailbox.test.mjs
+@@ -36,0 +37,20 @@ test('captures only synthetic addresses and restores fetch and removes the captu
++
++test('captures only a canonical synthetic reset token and removes it at cleanup', async () => {
++  const mailbox = installSyntheticEmailMailbox(local);
++  const path = mailbox.resetPathFor(address);
++  const token = 'a'.repeat(64);
++  const send = (recipient, link) => globalThis.fetch('https://api.brevo.com/v3/smtp/email', {
++    method: 'POST',
++    body: JSON.stringify({ to: [{ email: recipient }], subject: 'Reset your Virexo password', textContent: link }),
++  });
++  try {
++    await assert.rejects(send('unrelated@example.test', `http://localhost:5173/reset-password?token=${token}`));
++    await assert.rejects(send(address, `https://unrelated.example.test/reset-password?token=${token}`));
++    await assert.rejects(access(path));
++    assert.equal((await send(address, `http://localhost:5173/reset-password?token=${token}`)).status, 201);
++    assert.equal(await readFile(path, 'utf8'), token);
++  } finally {
++    mailbox.close();
++  }
++  await assert.rejects(access(path));
++});
+diff --git a/scripts/verify-android-transport.mjs b/scripts/verify-android-transport.mjs
+index b1ec46a..42b5ee8 100644
+--- a/scripts/verify-android-transport.mjs
++++ b/scripts/verify-android-transport.mjs
+@@ -34,0 +35 @@ const outsiderEmail = `native_outsider_${fixtureId}@example.test`;
++const signupEmail = `native_signup_${fixtureId}@example.test`;
+@@ -38 +39 @@ const mailbox = installSyntheticEmailMailbox({
+-  addresses: [ownerEmail, peerEmail, outsiderEmail],
++  addresses: [ownerEmail, peerEmail, outsiderEmail, signupEmail],
+@@ -163,0 +165,2 @@ try {
++      VIREXO_ANDROID_TEST_SIGNUP_EMAIL: signupEmail,
++      VIREXO_ANDROID_TEST_RESET_MAILBOX: mailbox.resetPathFor(signupEmail),

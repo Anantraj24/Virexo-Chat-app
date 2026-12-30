@@ -1,0 +1,167 @@
+name: Verify isolated native account access candidate
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'verification/android-native-account.patch'
+      - '.github/workflows/android-native-account-candidate.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-native-account-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  native-account-candidate:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Require preinstalled and licensed SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -x "${JAVA_HOME_17_X64:?Runner JDK 17 missing}/bin/java"
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          if [[ -z "$sdk" || ! -f "$sdk/platforms/android-36/android.jar" ||
+                ! -x "$sdk/build-tools/35.0.0/aapt2" || ! -s "$sdk/licenses/android-sdk-license" ]]; then
+            echo "::error::Preinstalled API 36, Build Tools 35.0.0 and existing SDK license are required. No SDK installation or license acceptance will be attempted."
+            exit 1
+          fi
+          echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME_17_X64/bin" >> "$GITHUB_PATH"
+          echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$sdk" >> "$GITHUB_ENV"
+          echo "Preinstalled SDK prerequisites detected; no license acceptance performed."
+      - name: Apply reviewed native account access candidate in disposable checkout
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f apps/android/app/build.gradle.kts
+          test -f apps/android/gradle.properties
+          test ! -e verification/android-native-candidate.patch
+          test ! -e verification/android-auth-ui-candidate.patch
+          test ! -e verification/android-keystore-candidate.patch
+          test ! -e verification/android-queued-reply-candidate.patch
+          test ! -e verification/android-history-candidate.patch
+          test ! -e verification/android-people-directory-candidate.patch
+          test ! -e verification/android-realtime-candidate.patch
+          test "$(git hash-object apps/android/app/src/main/kotlin/com/virexo/app/AttachmentTarget.kt)" = 6518ce8089f548ee6da0306c9e79e0485e8e8b31
+          test ! -e verification/android-media-complete-candidate.patch
+          test ! -e verification/android-message-tools-candidate.patch
+          test ! -e verification/android-community-tools-candidate.patch
+          test ! -e verification/android-background-outbox-candidate.patch
+          test ! -e verification/android-google-native-candidate.patch
+          test ! -e verification/android-fcm-candidate.patch
+          test ! -e verification/android-history-cache-candidate.patch
+          test ! -e verification/android-direct-calls-candidate.patch
+          test ! -e verification/android-synced-draft-candidate.patch
+          test ! -e verification/android-profile-privacy-candidate.patch
+          test ! -e verification/android-call-history-candidate.patch
+          test ! -e verification/android-media-progress-candidate.patch
+          test ! -e verification/android-camera-capture-candidate.patch
+          test ! -e verification/android-private-playback-candidate.patch
+          test ! -e verification/android-voice-recording-candidate.patch
+          test ! -e verification/android-text-forward-candidate.patch
+          test ! -e verification/android-native-report.patch
+          test "$(git hash-object apps/android/app/src/main/kotlin/com/virexo/app/ChatViewModel.kt)" = 129059430847a8ececdc37664a496f9602efcbc7
+          test "$(git hash-object apps/android/app/src/main/kotlin/com/virexo/app/MainActivity.kt)" = 9d6208cf3de75b19369357c029e0aabe387a0863
+          test "$(git hash-object apps/android/transport/src/main/kotlin/com/virexo/transport/VirexoApi.kt)" = 7955f2ae49fa7351720b1be9052edf16c63d884b
+          test "$(git hash-object scripts/verify-android-transport.mjs)" = b1ec46a4756ec2b4a97556dfcef9f496f0963833
+          test "$(git hash-object scripts/fixtures/syntheticEmailMailbox.mjs)" = 9e45d1d590a57133d1e5a57d468fbd619adf475c
+          test "$(git hash-object scripts/fixtures/syntheticEmailMailbox.test.mjs)" = 86b15e169f35c1bd3548fe287a250fa48d651732
+          test ! -e apps/android/app/src/main/kotlin/com/virexo/app/NativeAccountAccess.kt
+          test ! -e apps/android/transport/src/main/kotlin/com/virexo/transport/AccountAccessInput.kt
+          test ! -e apps/android/transport/src/test/kotlin/com/virexo/transport/AccountAccessTransportTest.kt
+          printf '%s  %s\n' a1ec944392ec96ad61e7c95314e6d34d1ec5d7b6e19dc82275d1f1fd176a4b8a verification/android-native-account.patch | sha256sum -c -
+          git apply --check --unidiff-zero --whitespace=error-all verification/android-native-account.patch
+          git apply --unidiff-zero --whitespace=error-all verification/android-native-account.patch
+      - name: Assemble native debug app with bounded build memory
+        shell: bash
+        working-directory: apps/android
+        run: |
+          set -euo pipefail
+          ./gradlew --no-daemon --console=plain -PvirexoNative=true \
+            -Pandroid.builder.sdkDownload=false \
+            -Dorg.gradle.jvmargs="-Xmx3g -XX:MaxMetaspaceSize=768m" --max-workers=2 \
+            :app:assembleDebug
+          apk=app/build/outputs/apk/debug/app-debug.apk
+          test -s "$apk"
+          sha256sum "$apk"
+          stat -c 'Debug APK size: %s bytes' "$apk"
+      - name: Lint and compile native test app
+        shell: bash
+        working-directory: apps/android
+        run: |
+          set -euo pipefail
+          ./gradlew --no-daemon --console=plain -PvirexoNative=true \
+            -Pandroid.builder.sdkDownload=false \
+            -Dorg.gradle.jvmargs="-Xmx3g -XX:MaxMetaspaceSize=768m" --max-workers=2 \
+            :app:lintDebug :app:testDebugUnitTest :app:assembleDebugAndroidTest
+          test -s app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          echo "Instrumentation APK compiled; no emulator/device instrumentation run or APK publication was performed."
+
+      - name: Confirm actual auth input unit tests
+        shell: bash
+        working-directory: apps/android
+        run: |
+          set -euo pipefail
+          python3 - <<'PYTEST'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          path = Path("app/build/test-results/testDebugUnitTest/TEST-com.virexo.app.EmailCodeInputTest.xml")
+          report = ET.parse(path).getroot()
+          assert int(report.attrib["tests"]) >= 3, "Expected auth input/cooldown unit tests"
+          assert all(int(report.attrib.get(k, "0")) == 0 for k in ("failures", "errors", "skipped"))
+          print("Native auth input unit tests passed")
+          PYTEST
+
+      - name: Confirm actual history window app tests
+        shell: bash
+        working-directory: apps/android
+        run: |
+          set -euo pipefail
+          python3 - <<'PYTEST'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          report = ET.parse(Path("app/build/test-results/testDebugUnitTest/TEST-com.virexo.app.HistoryWindowTest.xml")).getroot()
+          assert int(report.attrib["tests"]) == 2
+          assert all(int(report.attrib.get(k, "0")) == 0 for k in ("failures", "errors", "skipped"))
+          print("Two history window app unit tests passed")
+          PYTEST
+
+      - name: Confirm actual people selection app tests
+        shell: bash
+        working-directory: apps/android
+        run: |
+          set -euo pipefail
+          python3 - <<'PYTEST'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          report = ET.parse(Path("app/build/test-results/testDebugUnitTest/TEST-com.virexo.app.PeopleSelectionTest.xml")).getroot()
+          assert int(report.attrib["tests"]) >= 3, "Expected people selection unit tests"
+          assert all(int(report.attrib.get(k, "0")) == 0 for k in ("failures", "errors", "skipped"))
+          print("Native people selection unit tests passed")
+          PYTEST
+
+      - name: Confirm actual media and message-tools app tests
+        shell: bash
+        working-directory: apps/android
+        run: |
+          set -euo pipefail
+          python3 - <<'PYTEST'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          for name in ("MediaSelectionTest", "MediaDraftStateTest", "AttachmentTargetTest", "ImagePreviewPolicyTest", "MessageActionPolicyTest", "ConversationSearchPolicyTest", "CommunityDirectoryStateTest", "CommunityManagementStateTest", "GroupManagementStateTest", "ChannelToolsStateTest", "PushConsentTest", "HistoryCacheCodecTest", "CallOwnershipTest", "VoiceWavTest", "ForwardTextStateTest", "ReportDraftTest"):
+              report = ET.parse(Path(f"app/build/test-results/testDebugUnitTest/TEST-com.virexo.app.{name}.xml")).getroot()
+              assert int(report.attrib["tests"]) >= 2
+              assert all(int(report.attrib.get(k, "0")) == 0 for k in ("failures", "errors", "skipped"))
+          print("Thirty-two native incremental app policy tests passed")
+          PYTEST
