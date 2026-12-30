@@ -775,3 +775,6 @@ Fresh exact nine-file integration tested with disposable PostgreSQL: 35/35 real 
 
 ## Native signup and password recovery candidate
 Integrated native report Android 52749231321 and regular 52749231338 passed. APK 63,867,640 bytes SHA-256 2779857e746a0c139a2636ed4d554e3111f58aaa23f048f345a332cb3ff374cb. Native account-access candidate: nine exact source/script files applied and reverse-checked; fresh disposable API/Kotlin checks 28/28 with three synthetic mailbox guard checks and targeted lint. Synthetic signup and single-use reset checked against two prior sessions, old credential denied and new sign-in successful. No external email provider, real account or device UI tested; isolated SDK verification pending.
+
+## Account candidate regular CI correction
+Isolated native Android 52752597327 passed (63,884,024-byte debug APK, SHA-256 7a30122b2765bfb0832ee205d68719413c447e6d4cbb0ca963289aaf1caaa05d, 40 guarded unit checks, lint and compiled test APK). Regular 52752597362 failed two 768px workspace mock-based cases. The fixture omitted the validated notification list fields; add the real response shape and explicitly await successful loading, with failure-state absence and original assertions intact. Targeted lint/workspace-config test discovery passed, fresh hosted browser CI required. No physical Android testing.

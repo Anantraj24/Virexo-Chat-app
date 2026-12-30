@@ -30,7 +30,8 @@ test.beforeEach(async ({ page }) => {
           createdAt: '2026-10-03T10:00:00.000Z', attachments: [],
         }], pagination: { hasNextPage: false },
       }
-      : path.endsWith('/notifications') ? { notifications: [], pagination: {} } : {};
+      : path.endsWith('/notifications') ? { notifications: [], unreadCount: 0, pagination: { hasNextPage: false, nextCursor: null, nextCursorId: null } }
+      : path.endsWith('/notifications/unread-count') ? { unreadCount: 0 } : {};
     await route.fulfill({ headers, json: { success: true, data } });
   });
   await page.route('**/socket.io/**', (route) => route.abort());
@@ -47,8 +48,12 @@ for (const [width, height] of [[360, 800], [390, 844], [768, 1024], [1440, 900]]
       const inbox = page.getByRole('navigation', { name: 'Conversations' });
       await expect(inbox.getByRole('link', { name: /Neel Singh/ })).toBeVisible();
       await expect(page.getByText(/Matthew Anderson/)).toHaveCount(0);
+      const notificationsLoaded = page.waitForResponse(response =>
+        response.request().method() === 'GET' && new URL(response.url()).pathname.endsWith('/api/v1/notifications'));
       await page.getByRole('button', { name: 'Notifications' }).click();
+      expect((await notificationsLoaded).status()).toBe(200);
       await expect(page.getByText('No notifications')).toBeVisible();
+      await expect(page.getByText('Could not load notifications.')).toHaveCount(0);
       await page.keyboard.press('Escape');
       await expect(page.getByRole('region', { name: 'Recent notifications' })).toHaveCount(0);
       await inbox.getByRole('link', { name: /Neel Singh/ }).click();
