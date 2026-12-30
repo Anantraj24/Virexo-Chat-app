@@ -637,3 +637,7 @@ A signed-in user can create a private or public space. Private entries are absen
 
 ## Account-scoped authenticated operation rate limits
 - Exact reviewed patch 02656258b7b451862e0f6c61aab7691ec2cc128fcf25ee9ff3a4ba4bd63ef16f integrated after 30 targeted disposable database tests, four repeated focused tests, lint and generated client import. Full local suite interrupted; integrated CI pending. Account buckets separate normal actions from auth quota and keep Redis failure closed. Global 300 requests/5 minutes/IP remains a shared-NAT constraint; no live load claim.
+
+## Native community tools candidate
+- Account-rate correction [regular CI 52682954582](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52682954582) passed on main fcbb8ec. Shared-NAT staging capacity remains unverified.
+- Exact isolated native community patch 74bbd16619539a583ffda1d94df3b439b2ce77aa219f092ee40695eb5f5fcf77 passes 18 local real disposable Kotlin/Socket.IO tests including 26 replies and 21 polls, 25 SDK-free app policy tests, forward/reverse source compatibility, workflow YAML/bash syntax and diff review. Android candidate build/policy execution pending. No provider or physical device evidence.
