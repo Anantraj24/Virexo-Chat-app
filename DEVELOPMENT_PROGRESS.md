@@ -625,3 +625,8 @@ Original `main`: `b0718d00850e33c9412ad7450c45e77bd5fa13d5`. This is an incremen
 ### Opt-in group and mention push preferences
 - Add account-wide explicit none/mentions/all setting, default none. Group and mention wakes revalidate active member/session, joined-at, read state, visibility, mute, deletion/edit and current preference before enqueue and dispatch. Generic provider payloads contain no message text. Group delivery is bounded per message; direct block behavior remains independent.
 - Web settings expose the choice and explain consent; targeted actual-main synthetic PostgreSQL 50/50 across nine suites, changed-file lint and local installed Vite production build passed. Added real-browser regression for the hosted gate. Actual FCM/Web Push delivery remains externally unverified.
+
+### Native explicit group/mention notification choice — candidate
+- Account-wide none/mentions/all choices with explicit consent, server-confirmed update, foreground invalidation and strict account scope. Group/mention selection is separate from native push registration and direct conversation mute.
+- Previously verified 32 real local Kotlin transport checks on synthetic PostgreSQL and same-account sessions. Candidate patch and constrained SDK workflow staged only after ordinary group notification CI passes. Native UI and physical push delivery remain unverified.
+- Fresh actual group-source synthetic PostgreSQL/Kotlin transport run passed 32/32, 17 XML suites with zero failures/errors/skips, mailbox guards and targeted lint. Exact guarded patch and forward/reverse checks passed.

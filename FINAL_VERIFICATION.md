@@ -822,3 +822,7 @@ Main 53c12e548471f166993c86e775ad1e9aa3b71efd passed both [web/API run 527752712
 Actual media-integrated server checkpoint passed 50/50 disposable PostgreSQL API tests across nine suites, covering explicit opt-in modes, account and membership scope, mute, read state, direct contact privacy and push provider doubles. Changed-file lint and local installed Vite production build passed. Browser regression included for CI; no real push delivery, production or physical-device claim.
 
 Group notification hosted run 52784253935 stopped at the new settings browser regression: two distinct Notifications buttons matched the unscoped test locator. This is a selector ambiguity, not a verified product failure. Scoped the regression to the settings main landmark, keeping all preference persistence and response assertions unchanged. Fresh real local Chromium with disposable PostgreSQL passed 1/1 (10.4s); changed-file lint passed. The full hosted rerun is required.
+
+
+## Native attempted media recovery — integrated gates
+Main e976a80990c421da28f6c2d7fb265d53d7844ff0 passed [Android CI 52781035528](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52781035528) and [web/API CI 52781035495](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52781035495). Integrated debug APK 63,949,560 bytes, SHA-256 f14d531621e9c9756c1f3b0123dd62a5ff731f1311d7f02112ea55ac88b708b7, 44 guarded app checks, lint and instrumentation APK compiled. No device run or published APK.

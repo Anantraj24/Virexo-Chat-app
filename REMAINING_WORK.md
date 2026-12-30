@@ -209,3 +209,5 @@ Durable attempted-media recovery staged for isolated Android verification; unsen
 Attempted-send receipt persistence has local and isolated SDK evidence; integrated gates and real Android recovery checks remain. Unsent ticket and interrupted raw upload recovery are separate upcoming source checkpoints.
 
 Group/mention push settings implemented locally for API/web, 50 PostgreSQL checks passed. Native account choice and actual provider delivery remain separate.
+
+Native group/mention push choice staged for isolated SDK verification; physical-device screens and actual provider delivery remain open.
