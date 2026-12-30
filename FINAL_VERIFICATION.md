@@ -760,3 +760,6 @@ Isolated Android 52739131954 and regular 52739131932 passed. APK 63,851,256 byte
 
 ## Personal report status API and web
 Integrated native forwarding CI 52740734291 and 52740734247 passed (APK SHA-256 ab8a8c0c4eed1655945609f93603752576beced867f43be56513c48d31de92ff, 63,851,256 bytes), 38 guarded app unit tests, lint and instrumentation compilation; device execution not performed. New personal report history: 15/15 actual disposable PostgreSQL tests, two UI tests, targeted lint and production build passed. Actual hosted Chromium status/outsider isolation and regular full CI pending; no production report data accessed.
+
+## Native report candidate
+Exact nine source files applied and byte-compared in fresh disposable checkout; 26/26 real local transport tests passed with no failures/errors/skips, plus two mailbox guards and lint. Earlier two pure app draft scope fixtures passed. Actual Android compile, UI/device operation and integrated CI not yet verified.
