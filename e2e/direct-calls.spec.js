@@ -117,6 +117,18 @@ test('two Chromium profiles exchange synthetic video and audio, respect permissi
     for (const page of [first, second]) {
       expect(await page.evaluate(() => window.localCallTracks.map((track) => track.readyState))).toEqual(['ended', 'ended']);
     }
+    await Promise.all([first.goto('/'), second.goto('/')]);
+    for (const [page, direction] of [[first, 'Outgoing'], [second, 'Incoming'], [other, null]]) {
+      await page.getByRole('button', { name: 'Call history' }).click();
+      const history = page.getByRole('dialog', { name: 'Call history' });
+      if (direction) {
+        await expect(history.getByText(`${direction} video call`)).toBeVisible();
+      } else {
+        await expect(history.getByText('No completed calls yet.')).toBeVisible();
+      }
+      await history.getByRole('button', { name: 'Close' }).click();
+      await expect(history).not.toBeVisible();
+    }
     expect(errors).toEqual([]);
   } finally { await Promise.all([caller, recipient, outsider].map((context) => context.close())); }
 });

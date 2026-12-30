@@ -125,3 +125,5 @@
 - Native: bounded upload progress and explicit active cancellation for private attachment uploads; late known drafts cleaned up, send remains explicit.
 
 - Native: explicit camera capture with narrow FileProvider cache, account/room checks, cleanup and explicit private media send.
+
+- Web: flag-gated private paginated direct-call history with direction, outcome, duration, explicit refresh and denial cleanup.

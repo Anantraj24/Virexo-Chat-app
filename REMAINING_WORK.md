@@ -154,10 +154,12 @@ Private bounded call-history API is implemented and locally tested; regular host
 
 Native authenticated call history staged for isolated Android compilation; local transport tests passed. Actual device rendering, separate-device calls, real media and background/missed-call notification integration remain open.
 
-Native private call-history screen integrated after successful isolated Android and regular CI; local participant history, bounded pages and outsider denial passed. Actual native UI, real audio/video, separate-device relay and incoming/background notification behaviour remain unverified. Web call-history UI remains separate.
+Native private call-history screen integrated after successful isolated Android and regular CI; local participant history, bounded pages and outsider denial passed. Actual native UI, real audio/video, separate-device relay and incoming/background notification behaviour remain unverified. Web call-history UI is now integrated as documented below.
 
 Browser generic direct-message push now respects existing desktop notification preference before enqueue and again before delivery. Group notification preferences, per-conversation mute, mentions, background call wakes and real provider verification remain open.
 
 Native bounded multipart upload progress and active cancellation integrated after isolated Android and regular CI passed. Actual local cancellation, monotonic progress, private-upload/read/send transport tests passed; native UI/device behaviour and persistent upload recovery are still unverified. Integrated hosted CI pending.
 
-Native scoped camera capture integrated after isolated Android and regular CI passed. Camera-specific instrumentation APK compiled; actual camera capture, permission denial, cleanup lifecycle and device upload still require physical or emulator verification. Web history candidate hosted Chromium checks passed and its source integration remains separate.
+Native scoped camera capture integrated after isolated Android and regular CI passed. Camera-specific instrumentation APK compiled; actual camera capture, permission denial, cleanup lifecycle and device upload still require physical or emulator verification. Web history candidate hosted Chromium checks passed and the reviewed source is now integrated.
+
+Private web call history integrated after successful isolated hosted Chromium verification; explicit refresh and pagination, terminal call outcomes, participant-only access and outsider isolation verified in isolated local services. Integrated CI pending. Cross-network and real provider/device calls remain open.

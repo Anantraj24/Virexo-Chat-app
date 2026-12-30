@@ -19,6 +19,7 @@ import { GroupSettingsModal } from '../components/GroupSettingsModal';
 import { ConversationList } from '../components/chat/ConversationList';
 import { NotificationBell } from '../components/notifications/NotificationBell';
 import { CallPanel } from '../components/calls/CallPanel.jsx';
+import { CallHistoryDialog } from '../components/calls/CallHistoryDialog.jsx';
 import { useDirectCalls } from '../hooks/useDirectCalls.js';
 import { useGlobalSocket } from '../hooks/useGlobalSocket';
 import { useBackgroundTextOutbox } from '../hooks/useBackgroundTextOutbox';
@@ -58,7 +59,11 @@ export function AppLayout() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
   const [modal, setModal] = useState(null);
+  const [historyAccount, setHistoryAccount] = useState(null);
   const [searchUsed, setSearchUsed] = useState(false);
+  useEffect(() => {
+    if (!online || historyAccount !== user?.id || modal) setHistoryAccount(null);
+  }, [online, user?.id, historyAccount, modal]);
   const openSearch = useCallback(() => {
     setSearchUsed(true);
     setModal('search');
@@ -163,6 +168,8 @@ export function AppLayout() {
             <button type="button" disabled={!online} className="mx-4 min-h-11 text-sm underline"
               onClick={() => setModal('invite')}>Join with an invite</button>
           )}
+          {calls && <button type="button" disabled={!online} className="mx-4 min-h-11 text-sm underline"
+            onClick={() => { setModal(null); setHistoryAccount(user.id); }}>Call history</button>}
           <ConversationList conversations={conversations} currentUserId={user?.id} loading={loading} error={error} onRetry={load} onNewChat={() => setModal('dm')} onNewGroup={() => setModal('group')} />
         </aside>
         <main className="vx-main">
@@ -175,6 +182,8 @@ export function AppLayout() {
         </main>
       </div>
       {calls && <CallPanel controller={calls} />}
+      {calls && online && historyAccount && historyAccount === user?.id && <CallHistoryDialog key={historyAccount}
+        onClose={() => setHistoryAccount(null)} />}
       {searchUsed && (
         <Suspense fallback={modal === 'search' ? <div role="status" className="fixed bottom-5 right-5 z-40 rounded-lg border bg-zinc-950 p-3 text-white">Opening search…</div> : null}>
           <SearchModal isOpen={modal === 'search'} onClose={() => setModal(null)} conversations={conversations} currentUserId={user?.id} />

@@ -726,3 +726,6 @@ Isolated Android 52722443033 passed actual SDK debug assembly (63,802,104-byte A
 
 ## Isolated web history candidate
 Hosted 52722443022 passed 324 API tests (one skipped), 115 web tests including four new call history checks, 11 workspace and seven browser tests, and one Chromium synthetic call with participant history and outsider isolation. Actual web candidate integration and a fresh integrated CI run are separate.
+
+## Integrated web private call history
+Isolated hosted candidate 52722443022 passed full API/web tests, workspace/browser smoke and real synthetic-media Chromium call with both participants' history and unrelated-account isolation. Exact fresh source patch passed four targeted web regressions, targeted lint and production build. Integrated hosted CI pending. No production call history, physical media, or network relay claims.
