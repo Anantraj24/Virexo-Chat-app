@@ -720,3 +720,9 @@ Isolated Android 52719910654 and regular 52719910766 passed; actual debug APK 63
 ## Camera and web history candidate verification
 Native camera exact candidate passed forward/reverse/byte checks on the integrated upload source; actual camera and Android runtime are not tested. Web private history exact candidate passed four targeted jsdom tests, targeted lint and production build. Local Chromium launch failed before assertions because the executable was missing; the pinned browser download was blocked. The dedicated hosted job will exercise the existing synthetic-media Chromium flow and both participants' private history, outsider empty history. Neither candidate is runtime-integrated by this checkpoint.
 Fresh camera candidate: 24/24 real Kotlin transport tests (zero failures/errors/skips), two guards and lint. Integrated upload Android CI 52721179881 passed 63,785,178-byte APK assembly SHA-256 1bd2a7294d8055c3786f4ef9a9ce1ab165bb3a42b3dd98f4d1b95e64b0cc002f, lint, app unit guard checks and instrumentation compilation.
+
+## Integrated native camera capture
+Isolated Android 52722443033 passed actual SDK debug assembly (63,802,104-byte APK SHA-256 e906f649c999b5e0e65bb101986b77550a58c420ca3e49a492fd963e7f056aec), lint, 34 guarded app unit checks and instrumentation APK compilation; regular 52722443232 passed. Exact integrated local transport 24/24 tests, zero failures/errors/skips, two mailbox guards and lint. FileProvider/camera instrumentation compiled, not run; no physical photo capture, permission, lifecycle or media transmission claim.
+
+## Isolated web history candidate
+Hosted 52722443022 passed 324 API tests (one skipped), 115 web tests including four new call history checks, 11 workspace and seven browser tests, and one Chromium synthetic call with participant history and outsider isolation. Actual web candidate integration and a fresh integrated CI run are separate.

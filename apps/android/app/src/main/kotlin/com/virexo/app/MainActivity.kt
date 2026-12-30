@@ -21,6 +21,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.input.KeyboardType
@@ -484,6 +486,19 @@ private fun ConversationPane(ui: ChatUi, model: ChatViewModel) {
     val list = rememberLazyListState()
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { model.selectMedia(it) }
     val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { model.exportAttachment(it) }
+    val context = LocalContext.current
+    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { model.finishCameraCapture(it) }
+    fun requestCapture() {
+        model.beginCameraCapture(account.id, room.id)?.let { uri ->
+            try { camera.launch(uri) }
+            catch (_: android.content.ActivityNotFoundException) { model.finishCameraCapture(false) }
+            catch (_: SecurityException) { model.finishCameraCapture(false) }
+        }
+    }
+    val cameraPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) requestCapture() else model.cameraPermissionDenied(account.id, room.id)
+    }
+
     var confirmRemoveMedia by remember(room.id, account.id) { mutableStateOf(false) }
     var editing by remember { mutableStateOf<com.virexo.transport.ChatMessage?>(null) }
     var deleting by remember { mutableStateOf<com.virexo.transport.ChatMessage?>(null) }
@@ -642,6 +657,11 @@ private fun ConversationPane(ui: ChatUi, model: ChatViewModel) {
                         catch (_: android.content.ActivityNotFoundException) { model.selectMedia(null) }
                     }
                 }, enabled = !ui.busy) { Text("Attach a file (10 MiB max)") }
+                TextButton(onClick = {
+                    if (ContextCompat.checkSelfPermission(context, android.Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED)
+                        requestCapture()
+                    else cameraPermission.launch(android.Manifest.permission.CAMERA)
+                }, enabled = !ui.busy) { Text("Take photo") }
             }
             if (selected == null && ui.replyTarget == null && !ui.cachedHistory) {
                 var draftToolsOpen by remember(room.id) { mutableStateOf(false) }

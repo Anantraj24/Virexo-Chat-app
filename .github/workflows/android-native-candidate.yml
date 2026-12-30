@@ -65,6 +65,7 @@ jobs:
           test ! -e verification/android-profile-privacy-candidate.patch
           test ! -e verification/android-call-history-candidate.patch
           test ! -e verification/android-media-progress-candidate.patch
+          test ! -e verification/android-camera-capture-candidate.patch
       - name: Assemble native debug app with bounded build memory
         shell: bash
         working-directory: apps/android

@@ -129,6 +129,8 @@ internal object AppSessionClient {
 internal class ChatViewModel(application: Application) : AndroidViewModel(application) {
     private val store = AppSessionClient.outbox(application)
     private val historyCache = NativeHistoryCache(application)
+    private val cameraStore = CameraCaptureStore(application).also { it.clearStale() }
+    private var pendingCamera: CameraCapture? = null
     private var emailAttempt: EmailCodeRequest? = null
     private var googleLinkPassword: String? = null
     private val api = AppSessionClient.get(application)
@@ -280,6 +282,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
             }
             is RealtimeEvent.RoomRejected -> if (state.room?.id == event.roomId) {
                 activeUpload?.cancel()
+                discardCameraCapture()
                 pendingPicker = null
                 pendingExport = null
                 state = state.copy(joinedRoomId = null, typingUsers = emptySet(), room = null, syncedDraft = null, draftSyncNotice = null, cachedHistory = false, cachedAt = null, groupState = null, threadState = null, pollState = null, searchState = null, mediaDraft = null, imagePreview = null, reactionUncertain = emptySet(),
@@ -296,6 +299,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
                 }
                 if (state.room?.id == event.roomId) {
                     activeUpload?.cancel()
+                    discardCameraCapture()
                     pendingPicker = null
                     pendingExport = null
                     state = state.copy(room = null, syncedDraft = null, draftSyncNotice = null, cachedHistory = false, cachedAt = null, groupState = null, threadState = null, pollState = null, searchState = null, mediaDraft = null, imagePreview = null, reactionUncertain = emptySet(), joinedRoomId = null, typingUsers = emptySet(),
@@ -382,6 +386,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
 
     override fun onCleared() {
         activeUpload?.cancel()
+        discardCameraCapture()
         foreground = false
         calls.foreground(false)
         calls.reset()
@@ -1577,6 +1582,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
             state = state.copy(notice = "Send or remove the selected attachment before leaving this chat.")
             return
         }
+        discardCameraCapture()
         pendingPicker = null
         pendingExport = null
         stopTyping()
@@ -1783,18 +1789,55 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
         return true
     }
 
-    fun selectMedia(uri: Uri?) {
+    fun beginCameraCapture(expectedAccount: String, expectedRoom: String): Uri? {
+        if (state.identity?.id != expectedAccount || state.room?.id != expectedRoom || pendingCamera != null ||
+            !beginMediaPicker()) return null
+        return try {
+            cameraStore.create(expectedAccount, expectedRoom).also { pendingCamera = it }.uri
+        } catch (_: Exception) {
+            pendingPicker = null
+            state = state.copy(notice = "Could not prepare a private camera file.")
+            null
+        }
+    }
+
+    fun cameraPermissionDenied(expectedAccount: String, expectedRoom: String) {
+        if (state.identity?.id == expectedAccount && state.room?.id == expectedRoom)
+            state = state.copy(notice = "Camera permission denied. You can still attach an existing file.")
+    }
+
+    private fun discardCameraCapture() {
+        pendingCamera?.let(cameraStore::remove)
+        pendingCamera = null
+    }
+
+    fun finishCameraCapture(taken: Boolean) {
+        val capture = pendingCamera ?: return
+        pendingCamera = null
+        if (!taken || !capture.matches(state.identity?.id, state.room?.id)) {
+            pendingPicker = null
+            cameraStore.remove(capture)
+            return
+        }
+        selectMediaInternal(capture.uri) { cameraStore.remove(capture) }
+    }
+
+    fun selectMedia(uri: Uri?) = selectMediaInternal(uri)
+
+    private fun selectMediaInternal(uri: Uri?, cleanup: () -> Unit = {}) {
         val scope = pendingPicker
         pendingPicker = null
-        if (uri == null || scope == null) return
+        if (uri == null || scope == null) { cleanup(); return }
         val (account, roomId) = scope
-        if (state.identity?.id != account || state.room?.id != roomId || state.room?.canPost != true) return
+        if (state.identity?.id != account || state.room?.id != roomId || state.room?.canPost != true) { cleanup(); return }
         if (state.busy || state.mediaDraft != null || state.replyTarget != null) {
             state = state.copy(notice = "The chat changed while choosing a file. Choose it again.")
+            cleanup()
             return
         }
         if (uri.scheme != "content") {
             state = state.copy(notice = "Choose a file from the Android document picker.")
+            cleanup()
             return
         }
         lateinit var control: MediaUploadControl
@@ -1849,6 +1892,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
                         state = state.copy(notice = "Upload cancelled. No attachment was sent.")
                 }
             } finally {
+                cleanup()
                 if (activeUpload === control) {
                     activeUpload = null
                     state = state.copy(mediaUploading = false, mediaUploadProgress = null, mediaUploadCancelling = false)
@@ -1935,6 +1979,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
     }
 
     fun logout() = work { api ->
+        discardCameraCapture()
         pendingPicker = null
         pendingExport = null
         calls.hangup()
@@ -2217,7 +2262,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
                     savedCursor = if (state.savedOpen) null else state.savedCursor)
             } finally {
                 state = state.copy(busy = false)
-                if (state.identity == null) { pendingPicker = null; pendingExport = null; googleLinkPassword = null; calls.reset(); stopRealtime() }
+                if (state.identity == null) { discardCameraCapture(); pendingPicker = null; pendingExport = null; googleLinkPassword = null; calls.reset(); stopRealtime() }
                 else if (foreground) {
                     beginRealtime()
                     scheduleLiveRefresh()
