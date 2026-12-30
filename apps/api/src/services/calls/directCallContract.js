@@ -1,5 +1,5 @@
 const RING_MS = 30_000;
-const ACTIVE_MS = 4 * 60 * 60 * 1000;
+export const ACTIVE_MS = 4 * 60 * 60 * 1000;
 const kinds = new Set(['audio', 'video']);
 
 export function newDirectCall({ conversationId, callerId, calleeId, callerDeviceId, kind, now }) {

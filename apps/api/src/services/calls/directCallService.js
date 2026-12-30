@@ -1,4 +1,4 @@
-import { callView, expireCall, newDirectCall } from './directCallContract.js';
+import { ACTIVE_MS, callView, expireCall, expiresAt, newDirectCall } from './directCallContract.js';
 import { maySignalCall, nextCallTransition } from './callState.js';
 
 const codes = new Set(['accept', 'cancel', 'decline', 'busy', 'hangup']);
@@ -65,6 +65,55 @@ export function createDirectCallService(prisma, { clock = Date.now } = {}) {
       const now = clock();
       const row = rows.map(unpack).find((call) => !expireCall(call, now));
       return row ? callView(row, actor, now) : null;
+    },
+
+    async history({ actor, before = null, limit = 20 }) {
+      if (!actor?.userId || !actor.deviceId || !Number.isInteger(limit) || limit < 1 || limit > 50) return null;
+      const now = clock();
+      // Only completed or timed-out calls belonging to this account. Do not return live sessions.
+      const scope = {
+        AND: [
+          { OR: [{ callerId: actor.userId }, { calleeId: actor.userId }] },
+          { OR: [
+            { state: 'ended' },
+            { state: 'ringing', ringExpiresAt: { lte: new Date(now) } },
+            { state: 'active', acceptedAt: { lte: new Date(now - ACTIVE_MS) } },
+          ] },
+        ],
+      };
+      let boundary = null;
+      if (before) {
+        boundary = await prisma.directCall.findFirst({ where: { ...scope, id: before }, select: { id: true, createdAt: true } });
+        if (!boundary) return null;
+      }
+      const rows = await prisma.directCall.findMany({
+        where: boundary ? { AND: [scope, { OR: [
+          { createdAt: { lt: boundary.createdAt } },
+          { createdAt: boundary.createdAt, id: { lt: boundary.id } },
+        ] }] } : scope,
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        take: limit + 1,
+        include: {
+          caller: { select: { id: true, username: true, displayName: true } },
+          callee: { select: { id: true, username: true, displayName: true } },
+        },
+      });
+      const calls = rows.slice(0, limit).map(row => {
+        const call = unpack(row);
+        const expired = expireCall(call, now);
+        // A lazy timeout has a deterministic deadline; do not persist history reads or report
+        // the time the page happened to be opened as the end of the call.
+        const visible = callView(expired ? { ...call, ...expired, endedAt: expiresAt(call) } : call, actor, now);
+        const incoming = row.calleeId === actor.userId;
+        const peer = incoming ? row.caller : row.callee;
+        return {
+          id: visible.id, conversationId: visible.conversationId, kind: visible.kind,
+          direction: incoming ? 'incoming' : 'outgoing',
+          peer, createdAt: visible.createdAt, acceptedAt: visible.acceptedAt, endedAt: visible.endedAt,
+          reason: visible.reason, missed: incoming && visible.acceptedAt == null && visible.reason === 'timeout',
+        };
+      });
+      return { calls, next: rows.length > limit ? calls.at(-1).id : null };
     },
 
     async signalTarget({ callId, actor, kind }) {

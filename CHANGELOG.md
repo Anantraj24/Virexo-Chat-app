@@ -115,3 +115,5 @@
 - Native: explicit synchronized drafts with account/room scope, version conflict protection, refresh/save/load and confirmed clear.
 
 - Native: own-profile editing and individual online/last-seen/read receipt/new-DM privacy controls with account-scoped API validation.
+
+- API: authenticated participant-only paginated call history with stable cursor and deterministic elapsed-call timeout reporting.

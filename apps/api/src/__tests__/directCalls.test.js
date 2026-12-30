@@ -165,3 +165,48 @@ it('reports a misconfigured relay as a safe unavailable result', async () => {
     expect(response.body.error.code).toBe('CALL_RELAY_UNAVAILABLE');
   } finally { [env.CALL_TURN_URLS, env.CALL_TURN_SECRET] = saved; }
 });
+
+it('returns private completed and missed call history with stable scoped pagination', async () => {
+  const { caller, callee, room } = await pair();
+  const sibling = await bind(callee);
+  const outsider = await createTestUser().then(bind);
+  const unrelated = await createTestUser().then(bind);
+  const otherRoom = await createConversation([{ userId: outsider.user.id }, { userId: unrelated.user.id }], 'direct');
+  const time = Date.now() - 120_000;
+  const make = (id, extras = {}) => ({
+    id, conversationId: room.id, callerId: caller.user.id, calleeId: callee.user.id,
+    callerDeviceId: caller.familyId, calleeDeviceId: callee.familyId, kind: 'audio', state: 'ended',
+    createdAt: new Date(time), ringExpiresAt: new Date(time + 30_000),
+    acceptedAt: new Date(time + 1_000), endedAt: new Date(time + 5_000), reason: 'hangup',
+    ...extras,
+  });
+  await prisma.directCall.createMany({ data: [
+    make('history_a'),
+    make('history_b', { kind: 'video' }),
+    make('history_missed', { state: 'ringing', acceptedAt: null, endedAt: null, reason: null, calleeDeviceId: null }),
+    make('history_live', { state: 'ringing', createdAt: new Date(), ringExpiresAt: new Date(Date.now() + 30_000),
+      acceptedAt: null, endedAt: null, reason: null, calleeDeviceId: null }),
+    make('history_other', { conversationId: otherRoom.id, callerId: outsider.user.id, calleeId: unrelated.user.id,
+      callerDeviceId: outsider.familyId, calleeDeviceId: unrelated.familyId }),
+  ] });
+  const first = await as(callee, 'get', '/history?limit=2').expect(200).expect('Cache-Control', 'private, no-store');
+  expect(first.body.data.calls.map(call => call.id)).toEqual(['history_missed', 'history_b']);
+  expect(first.body.data.calls[0]).toMatchObject({ missed: true, direction: 'incoming', acceptedAt: null,
+    endedAt: time + 30_000, reason: 'timeout', peer: { id: caller.user.id } });
+  expect(JSON.stringify(first.body)).not.toContain(caller.familyId);
+  expect(JSON.stringify(first.body)).not.toContain(callee.familyId);
+  expect(JSON.stringify(first.body)).not.toContain('history_live');
+  expect(first.body.data.next).toBe('history_b');
+  const second = await as(sibling, 'get', '/history?limit=2&before=history_b').expect(200);
+  expect(second.body.data.calls.map(call => call.id)).toEqual(['history_a']);
+  expect(second.body.data.next).toBeNull();
+  expect((await as(caller, 'get', '/history').expect(200)).body.data.calls[0]).toMatchObject({ direction: 'outgoing', missed: false });
+  expect((await as(outsider, 'get', '/history').expect(200)).body.data.calls.map(call => call.id)).toEqual(['history_other']);
+  await as(outsider, 'get', '/history?before=history_b').expect(404);
+  await as(caller, 'get', '/history?before=history_live').expect(404);
+  await as(caller, 'get', '/history?limit=51').expect(400);
+  await as(caller, 'get', '/history?limit=2&limit=3').expect(400);
+  expect(await prisma.directCall.findUnique({ where: { id: 'history_missed' } })).toMatchObject({ state: 'ringing', endedAt: null });
+  await prisma.refreshToken.deleteMany({ where: { familyId: callee.familyId } });
+  await as(callee, 'get', '/history').expect(401);
+});

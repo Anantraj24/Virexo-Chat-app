@@ -698,3 +698,6 @@ A signed-in user can create a private or public space. Private entries are absen
 ## Native profile and privacy
 - Integrated draft Android and regular CI 52709008617 / 52709008630 passed (63,736,026-byte APK SHA-256 7b86c40dc1ccfe7ede2703bb8d6e603429fa91f82490bfef3f1cefc3a9c02984).
 - Isolated native profile 52710953361 passed debug assembly, lint, 34 guarded app unit checks and instrumentation APK compilation (63,768,794 bytes SHA-256 5aab690c66859fd59be145e03a06d204fac624e2bb856bdbcaa53b53672380de); regular 52710953369 passed. Exact integrated local actual 23/23 Kotlin tests, two guard tests/lint. Same-account reads, field updates, duplicate username and wrong-account rejection verified against real isolated API; native physical UI not run.
+
+## Private call history endpoint
+Fresh local disposable PostgreSQL two-suite regression 11/11 passed (directCalls and callSignals), targeted lint passed; exact reviewed patch and unchanged API dependency/schema base confirmed. Bounded participant-only history, timeline/cursor ordering, timeout and wrong-account denial checked. No production data, live calls or device UI tested.

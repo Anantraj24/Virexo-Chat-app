@@ -68,6 +68,19 @@ router.get('/active', async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
+router.get('/history', async (req, res, next) => {
+  try {
+    const { before, limit: rawLimit = '20' } = req.query;
+    if ((before !== undefined && !validId(before))
+      || typeof rawLimit !== 'string' || !/^(?:[1-9]|[1-4][0-9]|50)$/.test(rawLimit)) {
+      throw new BadRequestError('Invalid call history page.', 'INVALID_CALL_HISTORY');
+    }
+    const page = await calls.history({ actor: actor(req), before: before ?? null, limit: Number(rawLimit) });
+    if (!page) throw unavailable();
+    res.json(createApiResponse(true, page));
+  } catch (error) { next(error); }
+});
+
 router.get('/:id', async (req, res, next) => {
   try {
     if (!validId(req.params.id)) throw unavailable();
