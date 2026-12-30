@@ -221,3 +221,5 @@ Native group/mention notification preference integrated checks succeeded. Encryp
 Interrupted raw attachment upload recovery has reviewed source and local transport/codec evidence; isolated native SDK and integrated gates plus physical device verification remain required.
 
 Encrypted unsent ticket retention passed integrated web/API and native CI. Interrupted raw upload recovery has guarded exact source, passing isolated SDK and local transport/codec evidence; integrated checks and device process-death/Keystore verification are required. No claim of streaming, native image compression or real Cloudinary delivery.
+
+Account closure API and web source is opt-in and disabled by default. Current-password and bound-session checks, typed confirmation, ownership protection, anonymization and the failure path have synthetic evidence. Native closure and on-device cleanup, provider cleanup/retention, operator staging and owner approval for production enablement remain release gates.

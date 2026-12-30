@@ -172,3 +172,5 @@
 - Preserve uploaded but unsent attachment tickets in the encrypted room receipt store; restore without auto-sending, reject expired unsent tickets, transition only the original ticket to an immutable explicit attempt, and retain version-one decoding compatibility.
 
 - Add bounded Android Keystore-encrypted raw attachment retention, explicit interrupted-upload retry/discard, protected account/room generation checks, cleanup after durable ticket transition, and codec/compiled instrumentation coverage.
+
+- Add an opt-in account-closure API and web confirmation screen, current password and device-bound reauthentication, ownership protection and private state cleanup; preserve shared history via an anonymized tombstone. Guard concurrent account/member writes and prevent automatic retry on reauthentication failures.

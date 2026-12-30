@@ -1,3 +1,4 @@
+import { lockActiveAccounts } from '../services/activeAccountLocks.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { createApiResponse } from '@virexo/shared';
 import prisma from '../config/prisma.js';
@@ -44,9 +45,11 @@ export async function issueCommunityInvite(req, res, next) {
     const issuerId = req.user.id;
     const code = randomBytes(32).toString('base64url');
     const invite = await prisma.$transaction(async (tx) => {
+      const candidate = await tx.user.findUnique({ where: { username }, select: { id: true } });
+      if (!candidate || !await lockActiveAccounts(tx, [issuerId, candidate.id])) throw invalid();
       await requirePrivateOwner(tx, communityId, issuerId);
       const recipient = await tx.user.findFirst({
-        where: { username, accountStatus: 'active', communitySpaces: { none: { communityId } }, communityBans: { none: { communityId } } }, select: { id: true },
+        where: { id: candidate.id, username, accountStatus: 'active', communitySpaces: { none: { communityId } }, communityBans: { none: { communityId } } }, select: { id: true },
       });
       if (!recipient) throw invalid();
       const recipientId = recipient.id;
@@ -67,6 +70,7 @@ export async function acceptCommunityInvite(req, res, next) {
     if (typeof code !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(code)) throw invalid();
     const userId = req.user.id;
     const community = await prisma.$transaction(async (tx) => {
+      if (!await lockActiveAccounts(tx, [userId])) throw invalid();
       const usable = { recipientId: userId, codeHash: hash(code), acceptedAt: null, revokedAt: null, expiresAt: { gt: new Date() } };
       const invite = await tx.communityInvite.findFirst({ where: usable, select: { id: true, communityId: true, issuerId: true } });
       if (!invite) throw invalid();

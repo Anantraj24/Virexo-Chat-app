@@ -25,6 +25,7 @@ export async function authenticate(req, res, next) {
       throw new UnauthorizedError('User session no longer exists', 'USER_NOT_FOUND');
     }
 
+    if (user.accountStatus === 'closed') throw new UnauthorizedError('User session no longer exists', 'SESSION_REVOKED');
     if (user.accountStatus === 'suspended') {
       throw new ForbiddenError('Your account has been suspended', 'ACCOUNT_SUSPENDED');
     }

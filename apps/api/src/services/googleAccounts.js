@@ -20,7 +20,7 @@ export async function linkGoogleAccount({ userId, subject, password }) {
   try {
     const linked = await withAccountSessionLock(userId, async (tx) => {
       const user = await tx.user.findUnique({ where: { id: userId }, select: { accountStatus: true, passwordHash: true } });
-      if (!user || user.accountStatus === 'suspended' || user.passwordHash !== initial.passwordHash) throw invalid();
+      if (!user || user.accountStatus !== 'active' || user.passwordHash !== initial.passwordHash) throw invalid();
 
       const byUser = await tx.googleIdentity.findUnique({ where: { userId }, select: { subject: true } });
       if (byUser?.subject === subject) return true;
@@ -49,7 +49,7 @@ export async function unlinkGoogleAccount({ userId, familyId, password }) {
     const user = await tx.user.findUnique({
       where: { id: userId }, select: { accountStatus: true, passwordHash: true },
     });
-    if (!user || user.accountStatus === 'suspended' || user.passwordHash !== initial.passwordHash) throw denied();
+    if (!user || user.accountStatus !== 'active' || user.passwordHash !== initial.passwordHash) throw denied();
     const session = await tx.refreshToken.findFirst({
       where: { userId, familyId, expiresAt: { gt: new Date() } }, select: { id: true },
     });
@@ -71,7 +71,7 @@ export async function createGoogleLoginSession(subject) {
     const user = await tx.user.findUnique({ where: { id: link.userId }, select: accountFields });
     if (existing?.userId !== link.userId || !user) throw invalid();
     const { accountStatus, ...safeUser } = user;
-    if (accountStatus === 'suspended') throw invalid();
+    if (accountStatus !== 'active') throw invalid();
     const familyId = randomUUID();
     const expires = Math.floor(Date.now() / 1000) + 24 * 60 * 60;
     const expiresAt = new Date(expires * 1000);

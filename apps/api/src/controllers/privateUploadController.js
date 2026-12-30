@@ -51,7 +51,7 @@ export async function createPrivateDraft(req, res, next) {
     const draft = await prisma.$transaction(async (tx) => {
       // Serialize the per-account draft budget without blocking message foreign-key
       // key-share reads. Message writes lock the room before referencing the user.
-      const activeUser = await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${ownerId} FOR NO KEY UPDATE`;
+      const activeUser = await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${ownerId} AND "accountStatus" = 'active' FOR NO KEY UPDATE`;
       if (!activeUser.length) throw new NotFoundError('This account is not available.', 'USER_NOT_FOUND');
       const member = await tx.conversationMember.findUnique({
         where: { userId_conversationId: { userId: ownerId, conversationId } },

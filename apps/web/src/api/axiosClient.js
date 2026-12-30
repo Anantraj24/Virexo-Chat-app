@@ -52,8 +52,8 @@ function processQueue(error, token = null) {
 }
 
 apiClient.interceptors.response.use(
-  // Success: unwrap response.data (existing behavior)
-  (response) => response.data,
+  // Keep data unwrapping by default; destructive no-content requests can verify status.
+  (response) => response.config?.returnResponseStatus ? response.status : response.data,
 
   async (error) => {
     const originalRequest = error.config;

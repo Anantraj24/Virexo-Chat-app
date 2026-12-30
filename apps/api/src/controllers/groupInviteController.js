@@ -1,3 +1,4 @@
+import { lockActiveAccounts } from '../services/activeAccountLocks.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { createApiResponse } from '@virexo/shared';
 import prisma from '../config/prisma.js';
@@ -41,6 +42,7 @@ export async function issueGroupInvite(req, res, next) {
     const code = randomBytes(32).toString('base64url');
     const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
     const invite = await prisma.$transaction(async (db) => {
+      if (!await lockActiveAccounts(db, [inviterId, recipientId])) throw unavailable();
       await requireManager(db, conversationId, inviterId);
       const recipient = await db.user.findFirst({ where: { id: recipientId, accountStatus: 'active' }, select: { id: true } });
       const member = await db.conversationMember.findUnique({
@@ -83,6 +85,7 @@ export async function acceptGroupInvite(req, res, next) {
     const recipientId = req.user.id;
     const now = new Date();
     const conversationId = await prisma.$transaction(async (db) => {
+      if (!await lockActiveAccounts(db, [recipientId])) throw unavailable();
       const usable = { codeHash: codeHash(code), recipientId, expiresAt: { gt: now }, acceptedAt: null, revokedAt: null };
       const invite = await db.groupInvite.findFirst({ where: usable, select: { conversationId: true, inviterId: true } });
       if (!invite) throw unavailable();

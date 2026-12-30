@@ -114,10 +114,11 @@ export const updateUserStatus = async (req, res, next) => {
     const previousStatus = targetUser.accountStatus;
 
     // Update user status
-    await prisma.user.update({
-      where: { id },
+    const changed = await prisma.user.updateMany({
+      where: { id, accountStatus: { not: 'closed' } },
       data: { accountStatus }
     });
+    if (changed.count !== 1) throw new NotFoundError('User not found');
 
     // If suspending, disconnect socket and clear refresh tokens
     if (accountStatus === 'suspended') {

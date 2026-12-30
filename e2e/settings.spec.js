@@ -96,3 +96,41 @@ test('group push requires an explicit saved preference and persists across setti
   await open();
   await expect(mode).toHaveValue('none');
 });
+
+test('closes only a confirmed synthetic account without automatically replaying a bad password', async ({ page }) => {
+  const api = 'http://127.0.0.1:5000/api/v1';
+  const username = `closure_${randomUUID().slice(0, 8)}`;
+  const email = `${username}@example.test`;
+  const password = 'SyntheticPassword123!';
+  const created = await page.request.post(`${api}/auth/signup`, { data: { username, email, password } });
+  expect(created.status()).toBe(201);
+  await page.goto('/settings');
+  await page.getByRole('button', { name: 'Privacy & Security' }).click();
+  await page.getByRole('button', { name: 'Review account closure' }).click();
+  const confirmation = page.getByLabel('Type CLOSE ACCOUNT');
+  const passwordField = page.getByLabel('Current Virexo password');
+  const submit = page.getByRole('button', { name: 'Close account permanently' });
+  let closureRequests = 0;
+  let refreshRequests = 0;
+  page.on('request', request => {
+    if (request.url() === `${api}/auth/close-account`) closureRequests++;
+    if (request.url() === `${api}/auth/refresh`) refreshRequests++;
+  });
+  await expect(submit).toBeDisabled();
+  await confirmation.fill('CLOSE ACCOUNT');
+  await passwordField.fill('IncorrectFixturePassword');
+  await submit.click();
+  await expect(page.getByRole('alert')).toContainText('No account was closed');
+  await expect(passwordField).toHaveValue('');
+  expect(closureRequests).toBe(1);
+  expect(refreshRequests).toBe(0);
+  await confirmation.fill('CLOSE ACCOUNT');
+  await passwordField.fill(password);
+  const response = page.waitForResponse(item => item.url() === `${api}/auth/close-account` && item.request().method() === 'POST');
+  await submit.click();
+  expect((await response).status()).toBe(204);
+  await expect(page).toHaveURL(/\/login$/);
+  expect(closureRequests).toBe(2);
+  const login = await page.request.post(`${api}/auth/login`, { data: { identifier: email, password } });
+  expect(login.status()).toBe(401);
+});

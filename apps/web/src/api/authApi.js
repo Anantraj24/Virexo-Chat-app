@@ -26,6 +26,14 @@ export const logoutRequest = () =>
 export const logoutAllRequest = () =>
   apiClient.post(`${AUTH_BASE}/logout-all`);
 
+export const closeAccountRequest = ({ confirmation, password, accessToken }) =>
+  apiClient.post(`${AUTH_BASE}/close-account`, { confirmation, password }, {
+    headers: { Authorization: `Bearer ${accessToken}` }, skipAuthRefresh: true, returnResponseStatus: true,
+  });
+
+export const checkClosureSessionRequest = (accessToken) =>
+  apiClient.get(`${AUTH_BASE}/me`, { headers: { Authorization: `Bearer ${accessToken}` }, skipAuthRefresh: true });
+
 export const listLoginSessionsRequest = (signal) =>
   apiClient.get(`${AUTH_BASE}/sessions`, { signal });
 

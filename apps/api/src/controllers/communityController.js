@@ -54,9 +54,15 @@ export async function createCommunity(req, res, next) {
     if (!name || name.length > 100 || description === null || description.length > 500 || !['private', 'public'].includes(visibility)) {
       throw new BadRequestError('Provide a name and valid community visibility.', 'INVALID_COMMUNITY');
     }
-    const created = await prisma.communitySpace.create({
-      data: { name, description, visibility, members: { create: { userId: req.user.id, role: 'owner' } } },
-      select: selection(req.user.id),
+    const userId = req.user.id;
+    const created = await prisma.$transaction(async tx => {
+      const active = await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${userId}
+        AND "accountStatus" = 'active' FOR KEY SHARE`;
+      if (!active.length) throw notAvailable();
+      return tx.communitySpace.create({
+        data: { name, description, visibility, members: { create: { userId, role: 'owner' } } },
+        select: selection(userId),
+      });
     });
     res.status(201).json(createApiResponse(true, { community: compact(created) }));
   } catch (error) { next(error); }

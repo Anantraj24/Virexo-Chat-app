@@ -1,4 +1,5 @@
 import express from 'express';
+import { env } from '../config/env.js';
 import {
   beginGoogleLink, beginGoogleLogin, finishGoogleLink, finishGoogleLogin, requireGoogleSignIn, disconnectGoogle, getGoogleLinkStatus,
   requireGoogleAndroidSignIn, beginGoogleAndroidLogin, finishGoogleAndroidLogin, beginGoogleAndroidLink, finishGoogleAndroidLink,
@@ -13,6 +14,7 @@ import {
   refresh,
   logout,
   logoutAll,
+  closeAccount,
   getLoginSessions,
   revokeLoginSession,
   getMe,
@@ -53,6 +55,11 @@ router.post('/email-code/verify', requireEmailLogin, authLimiter, completeEmailL
 router.post('/refresh', authLimiter, refresh);
 router.post('/logout', logout);
 router.post('/logout-all', authenticate, logoutAll);
+router.post('/close-account', (req, res, next) => {
+  if (env.ACCOUNT_CLOSURE_ENABLED) return next();
+  res.setHeader('Cache-Control', 'no-store');
+  return res.status(404).json({ success: false, message: 'Not found.' });
+}, authLimiter, authenticate, closeAccount);
 router.get('/me', authenticate, getMe);
 router.get('/sessions', apiLimiter, authenticate, getLoginSessions);
 router.delete('/sessions/:id', apiLimiter, authenticate, revokeLoginSession);

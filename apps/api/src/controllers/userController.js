@@ -53,7 +53,7 @@ export async function updateProfile(req, res, next) {
     if (avatarUrl !== undefined) dataToUpdate.avatarUrl = avatarUrl;
 
     const updatedUser = await prisma.user.update({
-      where: { id: userId },
+      where: { id: userId, accountStatus: { not: 'closed' } },
       data: dataToUpdate
     });
 
@@ -82,7 +82,7 @@ export async function updatePrivacy(req, res, next) {
     const updatedUser = await prisma.$transaction(async tx => {
       // Merge partial preferences under the same row lock used for new direct chats.
       const [user] = await tx.$queryRaw`
-        SELECT "id", "privacySettings" FROM "User" WHERE "id" = ${userId} FOR NO KEY UPDATE
+        SELECT "id", "privacySettings" FROM "User" WHERE "id" = ${userId} AND "accountStatus" != 'closed' FOR NO KEY UPDATE
       `;
       if (!user) throw new NotFoundError('User profile not found', 'USER_NOT_FOUND');
 
@@ -113,7 +113,7 @@ export async function updateNotifications(req, res, next) {
     // Merge partial updates under the account lock. Older clients that do
     // not send groupPushMode must not overwrite an explicit newer choice.
     const updatedUser = await withAccountSessionLock(userId, async tx => {
-      const user = await tx.user.findUnique({ where: { id: userId }, select: { notificationSettings: true } });
+      const user = await tx.user.findUnique({ where: { id: userId, accountStatus: { not: 'closed' } }, select: { notificationSettings: true } });
       if (!user) return null;
       let current = user.notificationSettings;
       if (typeof current === 'string') {
@@ -169,6 +169,7 @@ export async function searchUsers(req, res, next) {
     
     const users = await prisma.user.findMany({
       where: {
+        accountStatus: { not: 'closed' },
         OR: [
           { username: { contains: q, mode: 'insensitive' } },
           { displayName: { contains: q, mode: 'insensitive' } }
@@ -202,7 +203,7 @@ export async function getUserById(req, res, next) {
       user = await prisma.user.findUnique({ where: { username: id.toLowerCase() }, select: publicProfileSelect });
     }
 
-    if (!user) {
+    if (!user || user.accountStatus === 'closed') {
       throw new NotFoundError('User not found', 'USER_NOT_FOUND');
     }
 

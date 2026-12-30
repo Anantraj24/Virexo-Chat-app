@@ -32,7 +32,7 @@ export function createAuthenticatedRefreshSession(userId, expectedPasswordHash, 
       select: { passwordHash: true, accountStatus: true },
     });
     // Password verification happened before the lock; a reset may have changed the account.
-    if (user.accountStatus === 'suspended' || user.passwordHash !== expectedPasswordHash) return false;
+    if (user.accountStatus !== 'active' || user.passwordHash !== expectedPasswordHash) return false;
 
     await storeRefreshSession(tx, userId, { token, familyId, expiresAt });
     return true;
@@ -48,9 +48,9 @@ export async function rotateRefreshSession({ userId, familyId, exp }, rawToken) 
     });
     const family = { userId, familyId };
 
-    if (user.accountStatus === 'suspended') {
+    if (user.accountStatus !== 'active') {
       await clearRevokedSessions(tx, family);
-      return { error: 'ACCOUNT_SUSPENDED' };
+      return { error: user.accountStatus === 'suspended' ? 'ACCOUNT_SUSPENDED' : 'INVALID_REFRESH_TOKEN' };
     }
 
     const existing = await tx.refreshToken.findFirst({ where: { ...family, hash } });
@@ -130,7 +130,9 @@ export async function listRefreshSessions(userId, currentHash, currentFamilyId) 
 
 // Access credentials issued before session binding remain valid until their original expiry.
 export async function isAccessSessionActive(userId, familyId) {
-  if (familyId === undefined) return true;
+  if (familyId === undefined) return Boolean(await prisma.user.findFirst({
+    where: { id: userId, accountStatus: { not: 'closed' } }, select: { id: true }
+  }));
   if (typeof familyId !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(familyId)) {
     return false;
   }

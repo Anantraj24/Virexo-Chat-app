@@ -1,3 +1,4 @@
+import { lockActiveAccounts } from '../services/activeAccountLocks.js';
 import { createApiResponse } from '@virexo/shared';
 import prisma from '../config/prisma.js';
 import { AppError, BadRequestError, ForbiddenError, NotFoundError } from '../utils/errors.js';
@@ -49,6 +50,7 @@ export async function createChannel(req, res, next) {
       throw new BadRequestError('Provide a valid channel name, description and posting mode.', 'INVALID_COMMUNITY_CHANNEL');
     }
     const channel = await prisma.$transaction(async (tx) => {
+      if (!await lockActiveAccounts(tx, [userId])) throw unavailable();
       // Serialize creation and keep lock order consistent with community join.
       const [space] = await tx.$queryRaw`SELECT id FROM "CommunitySpace" WHERE id = ${id} FOR NO KEY UPDATE`;
       if (!space) throw unavailable();
@@ -74,6 +76,7 @@ export async function joinChannel(req, res, next) {
     const { id, channelId } = req.params;
     const userId = req.user.id;
     const channel = await prisma.$transaction(async (tx) => {
+      if (!await lockActiveAccounts(tx, [userId])) throw unavailable();
       await requireMembership(tx, id, userId);
       const match = await tx.conversation.findFirst({
         where: { id: channelId, communityId: id }, select: channelFields,

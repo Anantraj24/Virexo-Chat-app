@@ -15,6 +15,7 @@ import { SignOutQueueDialog } from '../components/settings/SignOutQueueDialog';
 import { clearAccountOutbox, countAccountOutbox } from '../lib/messageOutbox';
 import { clearAccountPrivateHistory } from '../lib/privateHistoryCache';
 import { GoogleAccount } from '../components/settings/GoogleAccount';
+import { CloseAccount } from '../components/settings/CloseAccount';
 import {
   updateProfileRequest,
   updatePrivacyRequest,
@@ -597,6 +598,7 @@ export function SettingsPage() {
       {activeTab === 'privacy' && user?.id && <BlockedContacts key={`blocked:${user.id}`} accountId={user.id} />}
 
       {activeTab === 'privacy' && user?.id && <GoogleAccount key={user.id} accountId={user.id} />}
+      {activeTab === 'privacy' && user?.id && <CloseAccount key={`closure:${user.id}`} accountId={user.id} />}
 
       {activeTab === 'notifications' && import.meta.env.VITE_WEB_PUSH_ENABLED === 'true' && user?.id && <BrowserPush key={user.id} accountId={user.id} />}
 

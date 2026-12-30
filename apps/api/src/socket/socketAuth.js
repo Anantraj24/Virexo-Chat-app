@@ -28,7 +28,7 @@ export async function socketAuthMiddleware(socket, next) {
       where: { id: payload.userId }
     });
     
-    if (!user) {
+    if (!user || user.accountStatus === 'closed') {
       return next(new Error('Authentication failed: User no longer exists'));
     }
 

@@ -1,3 +1,4 @@
+import { lockActiveAccounts } from '../services/activeAccountLocks.js';
 import { createApiResponse, SOCKET_EVENTS } from '@virexo/shared';
 import prisma from '../config/prisma.js';
 import { getIO } from '../socket/socketServer.js';
@@ -30,6 +31,7 @@ export async function banCommunityMember(req, res, next) {
     const { id, userId } = req.params;
     if (!validId(userId) || userId === req.user.id) throw new BadRequestError('Select another community member.', 'INVALID_COMMUNITY_MEMBER');
     const revoked = await prisma.$transaction(async (tx) => {
+      if (!await lockActiveAccounts(tx, [req.user.id, userId])) throw hidden();
       await requireOwner(tx, id, req.user.id);
       const [member] = await tx.$queryRaw`
         SELECT role FROM "CommunitySpaceMember" WHERE "communityId" = ${id} AND "userId" = ${userId} FOR UPDATE

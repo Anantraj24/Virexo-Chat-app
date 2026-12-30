@@ -1,0 +1,19 @@
+# Account closure contract (pre-release)
+
+The server capability `GET /api/v1/auth/methods` advertises `accountClosure: true` only when `ACCOUNT_CLOSURE_ENABLED=true`. Keep it **off** until the web/Android confirmation and local data cleanup flows, deployment readiness, and operator review are verified. No new provider or database migration is needed for the backend. A disabled instance rejects closure requests.
+
+`POST /api/v1/auth/close-account` accepts an active, device-bound bearer session and exactly:
+
+```json
+{ "confirmation": "CLOSE ACCOUNT", "password": "<current account password>" }
+```
+
+The caller must intentionally type the phrase and re-enter their current password; a Google credential, legacy unbound bearer or emailed code is not a substitute. Accounts with a lost password must first use the existing recovery process. Never include the password in analytics, logs or persisted client state. Return 204 with the refresh cookie cleared only after the transaction commits. If the network outcome is uncertain, do not guess that it succeeded; recheck the session first. Both clients should clear this account's locally stored sessions, drafts, cached history, attachments and push state on confirmed closure as well as authoritative revocation.
+
+A closed account is an irreversible, anonymized tombstone, not full data erasure. Existing sent messages, shared/claimed attachments, voting/reaction attribution, call history and moderation records can remain with a closed-account label. Copies previously exported, mentioned profile details inside any message, legacy external profile images, previously delivered provider notifications, operational logs or backups are not automatically erased by this endpoint. The old profile is hidden from the public profile and both people-search endpoints. Peers can read the existing direct history but cannot send new direct messages to the closed account. Internal database identity remains for referential integrity. Old username/email can be registered to a **new** account, not restored to this identity.
+
+The closure transaction revokes all sessions and provider registrations, clears account identity/authentication metadata, resets access defaults, ends open calls, removes private drafts, bookmarks, received notifications, invitations and memberships as documented in source, and removes unclaimed upload drafts. Direct memberships are retained for peer history and two-member routing. Claimed, shared media is not erased. Deleting an unclaimed cloud draft queues the existing storage deletion worker; it does not call or confirm the provider. Live socket revocation has end-to-end local test coverage, but distributed production fanout and provider cleanup still require staging verification. A provider delivery already in flight cannot be recalled.
+
+Platform administrators and owners of any group, community or channel receive `409 ACCOUNT_CLOSURE_OWNERSHIP` with **no changes**. Resolve ownership using existing supported operations where possible. Some ownership changes (community owner in particular) are not yet available as a self-service workflow; leave the gate in place and contact the operator rather than orphaning a group or manipulating production data manually.
+
+Closure and login/device-session changes serialize on the account row. Group and community membership management lock active account rows before room/membership rows; closure acquires community memberships before channel memberships. Already admitted work can finish before the commit. Account and membership locking prevents new owner creation/promotion wrapping a successful closure; room sends, forwarding and upload reservation recheck the actor inside the transaction, and direct messages lock the receiving account before the room. The existing worker/backups and retention policies still apply. Never test closure against real production accounts.

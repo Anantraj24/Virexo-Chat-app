@@ -14,6 +14,7 @@ import { createApiErrorResponse, createApiResponse } from '@virexo/shared';
 import { env } from '../config/env.js';
 import { logger } from '../utils/logger.js';
 import { deliverEmailLoginCode, emailLoginAvailable, issueEmailLoginCode, verifyEmailLoginCode } from '../services/emailLoginService.js';
+import { closeOwnAccount } from '../services/accountClosure.js';
 import { disconnectRevokedSession } from '../socket/socketServer.js';
 import { sendVerificationEmail } from '../services/emailService.js';
 import { issuePasswordReset, deliverPasswordReset } from '../services/passwordRecoveryService.js';
@@ -179,9 +180,24 @@ export async function login(req, res, next) {
   }
 }
 
+export async function closeAccount(req, res, next) {
+  res.setHeader('Cache-Control', 'no-store');
+  try {
+    const { confirmation, password } = req.body ?? {};
+    if (confirmation !== 'CLOSE ACCOUNT' || typeof password !== 'string' || !password || password.length > 128 ||
+        Object.keys(req.body).length !== 2) {
+      throw new BadRequestError('Enter CLOSE ACCOUNT and your current password.', 'ACCOUNT_CLOSURE_CONFIRMATION');
+    }
+    await closeOwnAccount({ userId: req.user.id, familyId: req.sessionFamilyId, password });
+    clearRefreshTokenCookie(res);
+    disconnectRevokedSession(req.user.id);
+    res.status(204).end();
+  } catch (error) { next(error); }
+}
+
 export function getAuthMethods(_req, res) {
   res.setHeader('Cache-Control', 'no-store');
-  return res.json(createApiResponse(true, { emailCode: emailLoginAvailable(), ...(googleSignInAvailable() && { google: true }), ...(googleAndroidSignInAvailable() && { googleAndroid: true }) }));
+  return res.json(createApiResponse(true, { emailCode: emailLoginAvailable(), ...(env.ACCOUNT_CLOSURE_ENABLED && { accountClosure: true }), ...(googleSignInAvailable() && { google: true }), ...(googleAndroidSignInAvailable() && { googleAndroid: true }) }));
 }
 
 export function requireEmailLogin(req, res, next) {

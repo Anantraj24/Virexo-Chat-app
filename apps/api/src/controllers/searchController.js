@@ -109,6 +109,7 @@ export async function searchUsers(req, res, next) {
 
     const users = await prisma.user.findMany({
       where: {
+        accountStatus: { not: 'closed' },
         OR: [
           { username: { contains: q, mode: 'insensitive' } },
           { displayName: { contains: q, mode: 'insensitive' } }

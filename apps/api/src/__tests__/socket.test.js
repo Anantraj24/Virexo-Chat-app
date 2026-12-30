@@ -168,13 +168,11 @@ describe('Socket.IO Real-Time Foundation Integration Tests', () => {
     expect(await sender.timeout(2000).emitWithAck(SOCKET_EVENTS.JOIN_CONVERSATION, conversationId))
       .toMatchObject({ success: true, conversationId });
     sender.emit(SOCKET_EVENTS.TYPING_START, { conversationId });
-    await wait(150);
-    expect(received).toEqual([true]);
+    await expect.poll(() => received, { timeout: 2000 }).toEqual([true]);
 
     expect(await sender.timeout(2000).emitWithAck(SOCKET_EVENTS.LEAVE_CONVERSATION, { conversationId }))
       .toMatchObject({ success: true });
-    await wait(150);
-    expect(received).toEqual([true, false]);
+    await expect.poll(() => received, { timeout: 2000 }).toEqual([true, false]);
   });
 
   it('should broadcast typing indicator and handle auto-stop', async () => {

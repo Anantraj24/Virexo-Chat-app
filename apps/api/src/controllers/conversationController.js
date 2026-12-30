@@ -1,3 +1,5 @@
+import { lockActiveAccounts } from '../services/activeAccountLocks.js';
+import { Prisma } from '@prisma/client';
 import prisma from '../config/prisma.js';
 import { BadRequestError, NotFoundError, ForbiddenError } from '../utils/errors.js';
 import { createApiResponse, mayRemoveGroupMember, SOCKET_EVENTS } from '@virexo/shared';
@@ -136,35 +138,25 @@ export async function createGroup(req, res, next) {
       ...new Set(memberIds.map((id) => id.toString())),
     ].filter((id) => id !== currentUserId);
 
-    // Verify all member IDs exist
-    if (uniqueMemberIds.length > 0) {
-      const users = await prisma.user.findMany({
-        where: { id: { in: uniqueMemberIds }, accountStatus: 'active' }
-      });
-      if (users.length !== uniqueMemberIds.length) {
-        throw new BadRequestError('One or more member IDs are invalid', 'INVALID_MEMBER_IDS');
+    const conversation = await prisma.$transaction(async tx => {
+      // Check participants under account locks to prevent creation racing closure.
+      const ids = [currentUserId, ...uniqueMemberIds];
+      const active = await tx.$queryRaw`SELECT id FROM "User"
+        WHERE id IN (${Prisma.join(ids)}) AND "accountStatus" = 'active' ORDER BY id FOR KEY SHARE`;
+      if (!active.some(row => row.id === currentUserId)) {
+        throw new ForbiddenError('Account unavailable.', 'SESSION_REVOKED');
       }
-    }
-
-    const membersData = [
-      { userId: currentUserId, role: 'owner' },
-      ...uniqueMemberIds.map((id) => ({
-        userId: id,
-        role: 'member'
-      }))
-    ];
-
-    const conversation = await prisma.conversation.create({
-      data: {
-        type: 'group',
-        name,
-        description,
-        isPrivate: true,
-        members: {
-          create: membersData
-        }
-      },
-      include: conversationInclude
+      if (active.length !== ids.length) throw new BadRequestError('One or more member IDs are invalid', 'INVALID_MEMBER_IDS');
+      return tx.conversation.create({
+        data: {
+          type: 'group', name, description, isPrivate: true,
+          members: { create: [
+            { userId: currentUserId, role: 'owner' },
+            ...uniqueMemberIds.map(userId => ({ userId, role: 'member' })),
+          ] },
+        },
+        include: conversationInclude,
+      });
     });
 
     res.status(201).json(createApiResponse(true, { conversation: serializeConversation(conversation, currentUserId) }));
@@ -364,6 +356,7 @@ export async function addMembers(req, res, next) {
     const currentUserId = req.user.id || req.user.id;
 
     const { conversation: updatedConversation, newMemberIds } = await prisma.$transaction(async db => {
+      if (!await lockActiveAccounts(db, [currentUserId, ...memberIds])) throw new BadRequestError('An account is unavailable.', 'INVALID_USER_IDS');
       const room = await lockGroup(db, id, 'CANNOT_ADD_TO_DIRECT');
       const [manager] = await db.$queryRaw`
         SELECT role FROM "ConversationMember" WHERE "conversationId" = ${id} AND "userId" = ${currentUserId} FOR SHARE
@@ -442,6 +435,7 @@ export async function removeMember(req, res, next) {
     const isSelf = userId === currentUserId;
 
     await prisma.$transaction(async (db) => {
+      if (!await lockActiveAccounts(db, [currentUserId, userId])) throw new BadRequestError('An account is unavailable.', 'TARGET_NOT_MEMBER');
       const room = await lockGroup(db, id);
       const locked = await db.$queryRaw`
         SELECT "userId", role FROM "ConversationMember"
@@ -506,6 +500,7 @@ export async function updateMemberRole(req, res, next) {
     }
 
     const { conversation: updatedConversation, changed } = await prisma.$transaction(async (db) => {
+      if (!await lockActiveAccounts(db, [currentUserId, userId])) throw new BadRequestError('An account is unavailable.', 'TARGET_NOT_MEMBER');
       await lockGroup(db, id);
       const locked = await db.$queryRaw`
         SELECT "userId", role FROM "ConversationMember"
@@ -601,6 +596,7 @@ export async function transferOwnership(req, res, next) {
 
     if (newOwnerId === currentUserId) throw new BadRequestError('You are already the owner of this group', 'ALREADY_OWNER');
     const updatedConversation = await prisma.$transaction(async db => {
+      if (!await lockActiveAccounts(db, [currentUserId, newOwnerId])) throw new BadRequestError('An account is unavailable.', 'TARGET_NOT_MEMBER');
       await lockGroup(db, id);
       const members = await db.$queryRaw`
         SELECT "userId", role FROM "ConversationMember"

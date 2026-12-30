@@ -18,6 +18,7 @@ export const env = {
   JWT_ACCESS_SECRET: process.env.JWT_ACCESS_SECRET || 'development_access_token_secret_32chars_min',
   JWT_REFRESH_SECRET: process.env.JWT_REFRESH_SECRET || 'development_refresh_token_secret_32chars_min',
   EMAIL_PROVIDER: process.env.EMAIL_PROVIDER || 'console',
+  ACCOUNT_CLOSURE_ENABLED: process.env.ACCOUNT_CLOSURE_ENABLED === 'true',
   SAVED_MESSAGES_ENABLED: process.env.SAVED_MESSAGES_ENABLED === 'true',
   CALL_TURN_URLS: process.env.CALL_TURN_URLS || '',
   CALL_TURN_SECRET: process.env.CALL_TURN_SECRET || '',

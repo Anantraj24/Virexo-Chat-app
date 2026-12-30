@@ -4,8 +4,8 @@ export const sessionAccountRoom = (userId) => `bound-sessions:${userId}`;
 export const sessionFamilyRoom = (userId, familyId) => `bound-session:${userId}:${familyId}`;
 
 export function trackBoundSocket(socket) {
-  if (socket.sessionFamilyId === undefined) return;
-  socket.join([sessionAccountRoom(socket.userId), sessionFamilyRoom(socket.userId, socket.sessionFamilyId)]);
+  socket.join(sessionAccountRoom(socket.userId));
+  if (socket.sessionFamilyId !== undefined) socket.join(sessionFamilyRoom(socket.userId, socket.sessionFamilyId));
 
   async function active() {
     try {

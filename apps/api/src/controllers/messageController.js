@@ -9,7 +9,7 @@ import { getIO } from '../socket/socketServer.js';
 import { deleteResource } from '../services/cloudinary.js';
 import { deleteMessageAttachments } from '../services/privateMediaCleanup.js';
 import { claimPrivateDrafts, isPrivateAttachment, privateMediaEnabled } from '../services/privateAttachmentService.js';
-import { denyBlockedDirectPost } from '../services/directContactBlocks.js';
+import { denyBlockedDirectPost, lockDirectRecipient } from '../services/directContactBlocks.js';
 import { queueDirectWake, queueDirectBrowserWake, queueGroupWake, queueGroupBrowserWake } from '../services/push/pushWakeQueue.js';
 import { triggerNotification } from './notificationController.js';
 
@@ -89,6 +89,10 @@ export async function createMessage(req, res, next) {
     }
 
     const { message, isExisting } = await prisma.$transaction(async (tx) => {
+      const active = await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${currentUserId}
+        AND "accountStatus" = 'active' FOR KEY SHARE`;
+      if (!active.length) throw new ForbiddenError('Account unavailable.', 'SESSION_REVOKED');
+      await lockDirectRecipient(tx, conversationId, currentUserId);
       // Serialize creates within a conversation, including the inbox pointer update.
       const threads = await tx.$queryRaw`SELECT "id", "type", "announcementOnly" FROM "Conversation" WHERE "id" = ${conversationId} FOR UPDATE`;
       if (!threads.length) throw new NotFoundError('Conversation not found', 'CONVERSATION_NOT_FOUND');
@@ -857,6 +861,10 @@ export async function forwardMessage(req, res, next) {
     }
 
     const { message: forwardedMessage, isExisting, direct } = await prisma.$transaction(async (tx) => {
+      const active = await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${currentUserId}
+        AND "accountStatus" = 'active' FOR KEY SHARE`;
+      if (!active.length) throw new ForbiddenError('Account unavailable.', 'SESSION_REVOKED');
+      await lockDirectRecipient(tx, conversationId, currentUserId);
       const rooms = await tx.$queryRaw`SELECT "id", "type", "announcementOnly" FROM "Conversation" WHERE "id" = ${conversationId} FOR UPDATE`;
       if (!rooms.length) throw new NotFoundError('Target conversation not found', 'CONVERSATION_NOT_FOUND');
       const member = await tx.conversationMember.findUnique({
