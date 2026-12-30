@@ -820,3 +820,5 @@ Main 53c12e548471f166993c86e775ad1e9aa3b71efd passed both [web/API run 527752712
 
 ## Group and mention push preference
 Actual media-integrated server checkpoint passed 50/50 disposable PostgreSQL API tests across nine suites, covering explicit opt-in modes, account and membership scope, mute, read state, direct contact privacy and push provider doubles. Changed-file lint and local installed Vite production build passed. Browser regression included for CI; no real push delivery, production or physical-device claim.
+
+Group notification hosted run 52784253935 stopped at the new settings browser regression: two distinct Notifications buttons matched the unscoped test locator. This is a selector ambiguity, not a verified product failure. Scoped the regression to the settings main landmark, keeping all preference persistence and response assertions unchanged. Fresh real local Chromium with disposable PostgreSQL passed 1/1 (10.4s); changed-file lint passed. The full hosted rerun is required.

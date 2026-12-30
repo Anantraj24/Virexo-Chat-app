@@ -75,7 +75,7 @@ test('group push requires an explicit saved preference and persists across setti
   expect(seeded.status()).toBe(201);
   const open = async () => {
     await page.goto('/settings');
-    await page.getByRole('button', { name: 'Notifications', exact: true }).click();
+    await page.getByRole('main').getByRole('button', { name: 'Notifications', exact: true }).click();
   };
   await open();
   const mode = page.getByRole('combobox', { name: 'Group and channel push alerts' });
