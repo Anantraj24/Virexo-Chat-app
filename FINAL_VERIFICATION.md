@@ -680,3 +680,6 @@ A signed-in user can create a private or public space. Private entries are absen
 ## Integrated encrypted native history
 - FCM integrated Android and regular CI 52700685960 / 52700685983 passed.
 - Isolated Android CI 52701920176 assembled a 15,176,445-byte APK (SHA-256 f38ed00bae0348411b8a833665276ff399af3aee76d43fbaa72ec5ce02c20eb5), lint, 32 guarded app unit checks, instrumentation APK compilation; regular 52701920214 passed. Exact fresh integrated patch passed 20 actual disposable Kotlin tests, zero errors/failures/skips, and two mailbox guards/lint. No real Android instrumentation, encryption runtime or provider proof.
+
+- Integrated history main CI 52703105185 / 52703105190 green (15,176,445-byte debug APK SHA-256 4f1c8033a9bf55ff58d17fc97a1e682d82764fbe2b7bbc83533b6b4c3fa8b0ba); native runtime and real Keystore remain unverified.
+- Direct-call candidate exact fresh disposable local Kotlin 21/21 tests, zero fails/errors/skips, two mailbox guards and lint. Actual REST/socket signaling exercised; no real Android peer media, physical camera/microphone/audio routing, separate-device relay or background call verification. Isolated Android build pending.
