@@ -86,3 +86,30 @@ describe('Local private upload drafts', () => {
     expect(await prisma.privateUpload.findUnique({ where: { id } })).toBeNull();
   });
 });
+
+it('keeps the upload reservation compatible with a simultaneous committed write in the same room', async () => {
+  const { sender, room } = await fixture();
+  let concurrentUpload;
+  await prisma.$transaction(async tx => {
+    await tx.$queryRaw`SELECT id FROM "Conversation" WHERE id = ${room.id} FOR UPDATE`;
+    concurrentUpload = upload(sender, room.id).then(response => response);
+    // The actual upload reservation is waiting on the conversation FK while holding
+    // the account serialization lock. Observe the blocked query rather than
+    // relying on a fixed scheduling delay.
+    await expect.poll(async () => {
+      const [row] = await prisma.$queryRaw`
+        SELECT COUNT(*)::int AS count FROM pg_stat_activity
+        WHERE datname = current_database() AND pid <> pg_backend_pid()
+          AND wait_event_type = 'Lock' AND query ILIKE '%INSERT INTO%' AND query ILIKE '%PrivateUpload%'
+      `;
+      return row.count;
+    }, { timeout: 5000, interval: 50 }).toBeGreaterThan(0);
+    // This insert needs a foreign-key key-share lock on the same user's row.
+    // A FOR UPDATE account lock held by the upload creates a deadlock here.
+    await tx.message.create({ data: { conversationId: room.id, senderId: sender.user.id, content: 'Concurrent synthetic message' } });
+  }, { timeout: 12000 });
+  const result = await concurrentUpload;
+  expect(result.status).toBe(201);
+  expect(await prisma.privateUpload.count({ where: { ownerId: sender.user.id, conversationId: room.id } })).toBe(1);
+  expect(await prisma.message.count({ where: { conversationId: room.id } })).toBe(1);
+});

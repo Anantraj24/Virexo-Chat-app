@@ -787,3 +787,6 @@ Integrated signup/recovery Android 52755538194 and web/API 52755538169 both pass
 
 ## Native shared media gallery integration
 Isolated Android 52757083137 and regular 52757083007 passed; 63,900,408-byte APK SHA-256 7c119aa35e2aae376c43bb9feae41a1ff7945ae5c15a72c6a3fea2d68ab90b0e, 42 guarded app unit checks, lint and instrumentation APK compilation. Fresh exact integrated disposable Kotlin/API 29/29, three synthetic mailbox guards and lint passed. Authenticated byte retrieval, filters, paging and authorization denial tested; actual native document export, UI and provider delivery not tested. Integrated hosted CI pending.
+
+## Private upload concurrency
+Deterministic same-account/room upload-versus-message regression reproduced HTTP 500 with the prior locking; original five tests had one failure. Corrected lock strength without changing validation or request behavior; same assertions 5/5 passed, fresh actual integrated source 31/31 real disposable PostgreSQL tests across six suites and targeted lint passed. This proves the exercised local lock ordering, not live cloud-provider capacity. Hosted CI pending.
