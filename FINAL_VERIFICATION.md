@@ -738,3 +738,6 @@ Isolated Android 52728373247 passed debug assembly (63,818,488-byte APK SHA-256 
 
 ## Report-target privacy and web dialog
 Fresh exact combined source passed 14 real disposable PostgreSQL tests (report scope, existing admin and account rate budgets), including outsider and revoked-member same-not-found denial, malformed target and four concurrent pending report requests yielding one stored report; three jsdom dialog tests, targeted lint and web build passed. Browser smoke now exercises a synthetic participant report and acknowledgement; hosted browser run pending. No production reports modified or submitted.
+
+## Native voice recording candidate
+Fresh exact five-file candidate applied/reversed/byte-compared and passed 24/24 actual Kotlin transport tests, zero failures/errors/skips, two synthetic mailbox guards and targeted lint. Two earlier SDK-free WAV unit checks verify format/header and bounds. Actual SDK candidate and device microphone/foreground capture remain separate.

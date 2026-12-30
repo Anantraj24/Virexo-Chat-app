@@ -1,0 +1,280 @@
+diff --git a/apps/android/app/src/main/kotlin/com/virexo/app/ChatViewModel.kt b/apps/android/app/src/main/kotlin/com/virexo/app/ChatViewModel.kt
+index 50cd322..8c94fe1 100644
+--- a/apps/android/app/src/main/kotlin/com/virexo/app/ChatViewModel.kt
++++ b/apps/android/app/src/main/kotlin/com/virexo/app/ChatViewModel.kt
+@@ -99,0 +100,2 @@ internal data class ChatUi(
++    val voiceRecording: Boolean = false,
++    val voiceRecordingSeconds: Int = 0,
+@@ -153,0 +156,3 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
++    private var voiceControl: VoiceRecordingControl? = null
++    var voiceDraft by mutableStateOf<VoiceDraft?>(null)
++        private set
+@@ -174,0 +180 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
++            discardVoice()
+@@ -287,0 +294 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
++                discardVoice()
+@@ -305,0 +313 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
++                    discardVoice()
+@@ -393,0 +402 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
++        discardVoice()
+@@ -1590,0 +1600 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
++        discardVoice()
+@@ -1813,0 +1824,84 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
++    fun beginVoiceRecording(expectedAccount: String, expectedRoom: String) {
++        val app = getApplication<Application>()
++        if (state.identity?.id != expectedAccount || state.room?.id != expectedRoom || state.room?.canPost != true ||
++            state.busy || state.cachedHistory || !foreground || state.mediaDraft != null || state.replyTarget != null ||
++            pendingPicker != null || pendingExport != null || voiceDraft != null || calls.state.call != null ||
++            androidx.core.content.ContextCompat.checkSelfPermission(app, android.Manifest.permission.RECORD_AUDIO) !=
++                android.content.pm.PackageManager.PERMISSION_GRANTED) return
++        val control = VoiceRecordingControl()
++        voiceControl = control
++        state = state.copy(voiceRecording = true, voiceRecordingSeconds = 0)
++        work {
++            try {
++                val recording = withContext(Dispatchers.IO) {
++                    recordVoice(control) { elapsed -> viewModelScope.launch {
++                        if (voiceControl === control) state = state.copy(voiceRecordingSeconds = elapsed)
++                    } }
++                }
++                if (recording != null) {
++                    if (control.mode != VoiceRecordingControl.Mode.CANCEL && state.identity?.id == expectedAccount &&
++                        state.room?.id == expectedRoom && foreground && calls.state.call == null) {
++                        voiceDraft = VoiceDraft(expectedAccount, expectedRoom, recording.first, recording.second)
++                        state = state.copy(notice = "Recording ready on this device. Attach it or discard it.")
++                    } else recording.first.fill(0)
++                } else if (control.mode != VoiceRecordingControl.Mode.CANCEL)
++                    state = state.copy(notice = "Recording was too short. Try again.")
++            } catch (cancelled: CancellationException) { throw cancelled }
++            catch (_: Exception) { state = state.copy(notice = "Could not record audio. Check microphone access.") }
++            finally {
++                if (voiceControl === control) {
++                    voiceControl = null
++                    state = state.copy(voiceRecording = false, voiceRecordingSeconds = 0)
++                }
++            }
++        }
++    }
++
++    fun stopVoiceRecording() { voiceControl?.stop() }
++
++    fun voicePermissionDenied(expectedAccount: String, expectedRoom: String) {
++        if (state.identity?.id == expectedAccount && state.room?.id == expectedRoom)
++            state = state.copy(notice = "Microphone permission denied.")
++    }
++
++    fun discardVoice() {
++        voiceControl?.cancel()
++        voiceDraft?.clear()
++        voiceDraft = null
++    }
++
++    fun attachVoiceRecording() {
++        val draft = voiceDraft ?: return
++        if (state.busy || !foreground || state.cachedHistory || state.room?.canPost != true ||
++            state.mediaDraft != null || state.replyTarget != null || calls.state.call != null ||
++            !draft.matches(state.identity?.id, state.room?.id)) return
++        lateinit var control: MediaUploadControl
++        control = MediaUploadControl { progress -> viewModelScope.launch {
++            if (activeUpload === control && !control.cancelled) state = state.copy(mediaUploadProgress = progress)
++        } }
++        activeUpload = control
++        state = state.copy(mediaUploading = true, mediaUploadProgress = null, mediaUploadCancelling = false)
++        // Copy before I/O so revocation/background can wipe the visible draft independently.
++        val bytes = draft.bytes.copyOf()
++        work { client ->
++            try {
++                val uploaded = withContext(Dispatchers.IO) {
++                    client.uploadPrivateDraft(draft.accountId, draft.roomId, "voice-message.wav", "audio/wav", bytes, control)
++                }
++                if (!control.cancelled && voiceDraft === draft && draft.matches(state.identity?.id, state.room?.id)
++                    && foreground && state.room?.canPost == true) {
++                    discardVoice()
++                    state = state.copy(mediaDraft = MediaDraftState(uploaded), notice = "Voice attachment ready. Send when you are ready.")
++                } else withContext(Dispatchers.IO) { runCatching { client.discardPrivateDraft(uploaded) } }
++            } catch (_: UploadCancelled) {
++                if (voiceDraft === draft) state = state.copy(notice = "Upload cancelled. You can attach the recording again or discard it.")
++            } finally {
++                bytes.fill(0)
++                if (activeUpload === control) {
++                    activeUpload = null
++                    state = state.copy(mediaUploading = false, mediaUploadProgress = null, mediaUploadCancelling = false)
++                }
++            }
++        }
++    }
++
+@@ -1818 +1912 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
+-        if (state.busy || state.mediaDraft != null || state.replyTarget != null || pendingPicker != null || pendingExport != null) return false
++        if (state.busy || state.mediaDraft != null || voiceDraft != null || state.replyTarget != null || pendingPicker != null || pendingExport != null) return false
+@@ -2012,0 +2107 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
++        discardVoice()
+@@ -2297 +2392 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
+-                if (state.identity == null) { closePlayback(); discardCameraCapture(); pendingPicker = null; pendingExport = null; googleLinkPassword = null; calls.reset(); stopRealtime() }
++                if (state.identity == null) { discardVoice(); closePlayback(); discardCameraCapture(); pendingPicker = null; pendingExport = null; googleLinkPassword = null; calls.reset(); stopRealtime() }
+diff --git a/apps/android/app/src/main/kotlin/com/virexo/app/MainActivity.kt b/apps/android/app/src/main/kotlin/com/virexo/app/MainActivity.kt
+index ddd6a17..c6f5457 100644
+--- a/apps/android/app/src/main/kotlin/com/virexo/app/MainActivity.kt
++++ b/apps/android/app/src/main/kotlin/com/virexo/app/MainActivity.kt
+@@ -65,0 +66,5 @@ private fun VirexoScreen(model: ChatViewModel = viewModel()) {
++    val recording = model.voiceDraft
++    LaunchedEffect(recording, ui.identity?.id, ui.room?.id, model.calls.state.call) {
++        if (model.calls.state.call != null || recording != null && !recording.matches(ui.identity?.id, ui.room?.id))
++            model.discardVoice()
++    }
+@@ -507,0 +513,3 @@ private fun ConversationPane(ui: ChatUi, model: ChatViewModel) {
++    val microphonePermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
++        if (granted) model.beginVoiceRecording(account.id, room.id) else model.voicePermissionDenied(account.id, room.id)
++    }
+@@ -674,0 +683,19 @@ private fun ConversationPane(ui: ChatUi, model: ChatViewModel) {
++                if (ui.voiceRecording) {
++                    Text("Recording ${ui.voiceRecordingSeconds}s / 30s")
++                    Row {
++                        TextButton(onClick = model::stopVoiceRecording) { Text("Stop") }
++                        TextButton(onClick = model::discardVoice) { Text("Cancel recording") }
++                    }
++                } else if (model.voiceDraft != null) {
++                    Text("Voice recording · ${model.voiceDraft?.seconds ?: 0}s")
++                    Row {
++                        TextButton(onClick = model::attachVoiceRecording, enabled = !ui.busy) { Text("Attach recording") }
++                        TextButton(onClick = model::discardVoice, enabled = !ui.busy) { Text("Discard") }
++                    }
++                } else {
++                    TextButton(onClick = {
++                        if (ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED)
++                            model.beginVoiceRecording(account.id, room.id)
++                        else microphonePermission.launch(android.Manifest.permission.RECORD_AUDIO)
++                    }, enabled = !ui.busy && model.calls.state.call == null) { Text("Record voice") }
++                }
+diff --git a/apps/android/app/src/main/kotlin/com/virexo/app/NativeVoiceRecorder.kt b/apps/android/app/src/main/kotlin/com/virexo/app/NativeVoiceRecorder.kt
+new file mode 100644
+index 0000000..07642a5
+--- /dev/null
++++ b/apps/android/app/src/main/kotlin/com/virexo/app/NativeVoiceRecorder.kt
+@@ -0,0 +1,57 @@
++package com.virexo.app
++
++import android.annotation.SuppressLint
++import android.media.AudioFormat
++import android.media.AudioRecord
++import android.media.MediaRecorder
++import android.os.SystemClock
++import kotlinx.coroutines.delay
++import java.util.concurrent.atomic.AtomicReference
++
++internal class VoiceRecordingControl {
++    enum class Mode { RECORD, STOP, CANCEL }
++    private val value = AtomicReference(Mode.RECORD)
++    val mode: Mode get() = value.get()
++    fun stop() { value.compareAndSet(Mode.RECORD, Mode.STOP) }
++    fun cancel() { value.set(Mode.CANCEL) }
++}
++
++internal class VoiceDraft(val accountId: String, val roomId: String, val bytes: ByteArray, val seconds: Int) {
++    fun matches(account: String?, room: String?) = accountId == account && roomId == room
++    fun clear() = bytes.fill(0)
++}
++
++/** The caller verifies Android microphone permission and foreground scope before starting. */
++@SuppressLint("MissingPermission")
++internal suspend fun recordVoice(control: VoiceRecordingControl, onSeconds: (Int) -> Unit): Pair<ByteArray, Int>? {
++    if (control.mode != VoiceRecordingControl.Mode.RECORD) return null
++    val minBuffer = AudioRecord.getMinBufferSize(VoiceWav.sampleRate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
++    require(minBuffer > 0) { "Microphone format unavailable." }
++    val audio = AudioRecord(MediaRecorder.AudioSource.MIC, VoiceWav.sampleRate,
++        AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(minBuffer * 2, 4096))
++    val samples = ShortArray(VoiceWav.maxSamples)
++    var count = 0
++    try {
++        check(audio.state == AudioRecord.STATE_INITIALIZED)
++        if (control.mode != VoiceRecordingControl.Mode.RECORD) return null
++        audio.startRecording()
++        check(audio.recordingState == AudioRecord.RECORDSTATE_RECORDING)
++        val start = SystemClock.elapsedRealtime()
++        var seconds = -1
++        while (control.mode == VoiceRecordingControl.Mode.RECORD && count < samples.size &&
++            SystemClock.elapsedRealtime() - start < VoiceWav.maxSeconds * 1000L) {
++            val size = audio.read(samples, count, minOf(1024, samples.size - count), AudioRecord.READ_NON_BLOCKING)
++            if (size < 0) throw IllegalStateException("Microphone read failed.")
++            count += size
++            val elapsed = (count / VoiceWav.sampleRate).coerceIn(0, VoiceWav.maxSeconds)
++            if (seconds != elapsed) { seconds = elapsed; onSeconds(elapsed) }
++            if (size == 0) delay(20)
++        }
++        if (control.mode == VoiceRecordingControl.Mode.CANCEL || count < VoiceWav.sampleRate / 4) return null
++        return VoiceWav.encode(samples, count) to ((count + VoiceWav.sampleRate - 1) / VoiceWav.sampleRate)
++    } finally {
++        runCatching { audio.stop() }
++        runCatching { audio.release() }
++        samples.fill(0)
++    }
++}
+diff --git a/apps/android/app/src/main/kotlin/com/virexo/app/VoiceWav.kt b/apps/android/app/src/main/kotlin/com/virexo/app/VoiceWav.kt
+new file mode 100644
+index 0000000..cce9c35
+--- /dev/null
++++ b/apps/android/app/src/main/kotlin/com/virexo/app/VoiceWav.kt
+@@ -0,0 +1,23 @@
++package com.virexo.app
++
++import java.nio.ByteBuffer
++import java.nio.ByteOrder
++
++internal object VoiceWav {
++    const val sampleRate = 16_000
++    const val maxSeconds = 30
++    const val maxSamples = sampleRate * maxSeconds
++
++    fun encode(samples: ShortArray, count: Int): ByteArray {
++        require(count in 1..maxSamples && count <= samples.size)
++        val dataBytes = count * 2
++        val buffer = ByteBuffer.allocate(44 + dataBytes).order(ByteOrder.LITTLE_ENDIAN)
++        buffer.put("RIFF".toByteArray(Charsets.US_ASCII)).putInt(36 + dataBytes)
++        buffer.put("WAVEfmt ".toByteArray(Charsets.US_ASCII)).putInt(16)
++        buffer.putShort(1).putShort(1).putInt(sampleRate).putInt(sampleRate * 2)
++        buffer.putShort(2).putShort(16)
++        buffer.put("data".toByteArray(Charsets.US_ASCII)).putInt(dataBytes)
++        for (index in 0 until count) buffer.putShort(samples[index])
++        return buffer.array()
++    }
++}
+diff --git a/apps/android/app/src/test/kotlin/com/virexo/app/VoiceWavTest.kt b/apps/android/app/src/test/kotlin/com/virexo/app/VoiceWavTest.kt
+new file mode 100644
+index 0000000..c2d23d0
+--- /dev/null
++++ b/apps/android/app/src/test/kotlin/com/virexo/app/VoiceWavTest.kt
+@@ -0,0 +1,34 @@
++package com.virexo.app
++
++import java.nio.ByteBuffer
++import java.nio.ByteOrder
++import org.junit.Test
++import org.junit.Assert.*
++
++class VoiceWavTest {
++    @Test fun writesValidLittleEndianPcmWaveHeaderAndSamples() {
++        val data = VoiceWav.encode(shortArrayOf(0x1234, -2, 0), 2)
++        val view = ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN)
++        assertEquals("RIFF", data.copyOfRange(0, 4).decodeToString())
++        assertEquals(40, view.getInt(4))
++        assertEquals("WAVEfmt ", data.copyOfRange(8, 16).decodeToString())
++        assertEquals(16, view.getInt(16))
++        assertEquals(1.toShort(), view.getShort(20))
++        assertEquals(1.toShort(), view.getShort(22))
++        assertEquals(16000, view.getInt(24))
++        assertEquals(32000, view.getInt(28))
++        assertEquals(16.toShort(), view.getShort(34))
++        assertEquals("data", data.copyOfRange(36, 40).decodeToString())
++        assertEquals(4, view.getInt(40))
++        assertEquals(0x1234.toShort(), view.getShort(44))
++        assertEquals((-2).toShort(), view.getShort(46))
++    }
++    @Test fun boundsRecordingAndRejectsEmptyOrOverflowingSamples() {
++        assertThrows(IllegalArgumentException::class.java) { VoiceWav.encode(shortArrayOf(), 0) }
++        assertThrows(IllegalArgumentException::class.java) { VoiceWav.encode(shortArrayOf(1), 2) }
++        assertThrows(IllegalArgumentException::class.java) { VoiceWav.encode(ShortArray(VoiceWav.maxSamples + 1), VoiceWav.maxSamples + 1) }
++        val bytes = VoiceWav.encode(ShortArray(VoiceWav.maxSamples), VoiceWav.maxSamples)
++        assertTrue(bytes.size <= 10 * 1024 * 1024)
++        assertEquals(44 + 2 * VoiceWav.maxSamples, bytes.size)
++    }
++}
