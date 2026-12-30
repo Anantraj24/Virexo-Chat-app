@@ -701,3 +701,6 @@ A signed-in user can create a private or public space. Private entries are absen
 
 ## Private call history endpoint
 Fresh local disposable PostgreSQL two-suite regression 11/11 passed (directCalls and callSignals), targeted lint passed; exact reviewed patch and unchanged API dependency/schema base confirmed. Bounded participant-only history, timeline/cursor ordering, timeout and wrong-account denial checked. No production data, live calls or device UI tested.
+
+- Integrated profile Android/regular CI 52712150077 / 52712150092 passed (63,768,794-byte debug APK SHA-256 b30089b50804b42345917bc1c7f70109045c9fb179f320bf2a61f25aff8d135d).
+- Native call-history candidate exact fresh local 23/23 real Kotlin transport tests, zero errors/fails/skips, two mailbox guards and lint. The history checks use actual disposable API/PostgreSQL and selected-session signaling with synthetic SDP/ICE; no physical Android calls or UI execution. Isolated Android build pending.

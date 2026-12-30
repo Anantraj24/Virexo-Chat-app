@@ -151,3 +151,5 @@ Native own-profile editing and privacy controls staged for isolated Android veri
 Native own-profile editing and per-field privacy controls integrated after isolated Android and regular CI passed. Physical device/UI, avatar, block/report and account deletion/confirmation are outstanding; do not infer full settings parity from compilation and local API tests.
 
 Private bounded call-history API is implemented and locally tested; regular hosted CI, native history screen compilation/device execution and web history parity remain separate. Production call data is not accessed.
+
+Native authenticated call history staged for isolated Android compilation; local transport tests passed. Actual device rendering, separate-device calls, real media and background/missed-call notification integration remain open.
