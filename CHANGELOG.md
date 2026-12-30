@@ -168,3 +168,5 @@
 - Notifications: explicit opt-in group/mention wake preferences with account-scoped web controls, privacy rechecks and bounded delivery.
 
 - Native: explicit group and mention push choices with account-wide privacy consent and live preference validation.
+
+- Preserve uploaded but unsent attachment tickets in the encrypted room receipt store; restore without auto-sending, reject expired unsent tickets, transition only the original ticket to an immutable explicit attempt, and retain version-one decoding compatibility.

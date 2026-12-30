@@ -26,7 +26,11 @@ class PendingMediaReceiptsTest {
         val file = File(context.noBackupFilesDir, "virexo-media-retries-v1/${digest(account)}/${digest(room)}.bin")
         try {
             assertNull(store.read(account, room))
-            store.save(attempt, store.generation(account))
+            val unsent = attempt.copy(attempt = null)
+            store.save(unsent, store.generation(account))
+            val selected = PendingMediaReceipts(context)
+            assertEquals(unsent, selected.read(account, room))
+            selected.save(attempt, selected.generation(account))
             assertFalse(file.readBytes().toString(Charsets.ISO_8859_1).contains(requireNotNull(attempt.attempt).caption))
             val reopened = PendingMediaReceipts(context)
             assertEquals(attempt, reopened.read(account, room))

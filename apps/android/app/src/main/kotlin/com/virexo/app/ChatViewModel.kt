@@ -42,6 +42,7 @@ import com.virexo.transport.CallHistoryEntry
 import com.virexo.transport.ReportTarget
 import com.virexo.transport.ReportReason
 import com.virexo.transport.OwnReport
+import com.virexo.transport.PrivateDraft
 import com.virexo.transport.MediaUploadControl
 import com.virexo.transport.UploadCancelled
 
@@ -2271,6 +2272,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
         state = state.copy(mediaUploading = true, mediaUploadProgress = null, mediaUploadCancelling = false)
         // Copy before I/O so revocation/background can wipe the visible draft independently.
         val bytes = draft.bytes.copyOf()
+        val generation = mediaReceipts.generation(draft.accountId)
         work { client ->
             try {
                 val uploaded = withContext(Dispatchers.IO) {
@@ -2278,8 +2280,8 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
                 }
                 if (!control.cancelled && voiceDraft === draft && draft.matches(state.identity?.id, state.room?.id)
                     && foreground && state.room?.canPost == true) {
-                    discardVoice()
-                    state = state.copy(mediaDraft = MediaDraftState(uploaded), notice = "Voice attachment ready. Send when you are ready.")
+                    val saved = retainUploadedDraft(client, uploaded, generation, control)
+                    if (saved) discardVoice()
                 } else withContext(Dispatchers.IO) { runCatching { client.discardPrivateDraft(uploaded) } }
             } catch (_: UploadCancelled) {
                 if (voiceDraft === draft) state = state.copy(notice = "Upload cancelled. You can attach the recording again or discard it.")
@@ -2335,6 +2337,45 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
         selectMediaInternal(capture.uri) { cameraStore.remove(capture) }
     }
 
+    // An uploaded ticket is recoverable before the user chooses Send. No attachment
+    // bytes are persisted; the exact server ticket is encrypted and saved first.
+    private suspend fun retainUploadedDraft(client: VirexoApi, draft: PrivateDraft, generation: Long,
+        control: MediaUploadControl): Boolean {
+        val selected = MediaDraftState(draft)
+        fun current() = selected.matches(state.identity?.id, state.room?.id) && state.room?.canPost == true &&
+            mediaReceipts.generation(draft.accountId) == generation
+        if (!current() || control.cancelled) {
+            withContext(Dispatchers.IO) { runCatching { client.discardPrivateDraft(draft) } }
+            return false
+        }
+        try {
+            withContext(Dispatchers.IO) { mediaReceipts.save(selected, generation) }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            withContext(Dispatchers.IO) { runCatching { client.discardPrivateDraft(draft) } }
+            if (current()) state = state.copy(mediaRetryUnavailable = true,
+                notice = "Could not safely retain the uploaded attachment. Refresh before choosing another file.")
+            return false
+        }
+        if (control.cancelled) {
+            val removed = if (mediaReceipts.generation(draft.accountId) == generation) withContext(Dispatchers.IO) {
+                val cleared = runCatching { mediaReceipts.remove(draft.accountId, draft.conversationId) }.isSuccess
+                runCatching { client.discardPrivateDraft(draft) }
+                cleared
+            } else true
+            if (current()) state = state.copy(mediaRetryUnavailable = !removed, notice =
+                if (removed) "Upload cancelled. No attachment was sent."
+                else "Upload cancelled without sending; local retry cleanup was not confirmed. Forget the saved retry.")
+            return false
+        }
+        // Keep the encrypted ticket on a normal activity background or navigation.
+        // Authoritative account or room revocation clears it via the existing store.
+        if (current()) state = state.copy(mediaDraft = selected,
+            notice = "Attachment ready. Its encrypted upload ticket is saved until you send or remove it.")
+        return true
+    }
+
     fun selectMedia(uri: Uri?) = selectMediaInternal(uri)
 
     private fun selectMediaInternal(uri: Uri?, cleanup: () -> Unit = {}) {
@@ -2342,6 +2383,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
         pendingPicker = null
         if (uri == null || scope == null) { cleanup(); return }
         val (account, roomId) = scope
+        val generation = mediaReceipts.generation(account)
         if (state.identity?.id != account || state.room?.id != roomId || state.room?.canPost != true) { cleanup(); return }
         if (state.busy || state.mediaDraft != null || state.replyTarget != null) {
             state = state.copy(notice = "The chat changed while choosing a file. Choose it again.")
@@ -2383,7 +2425,8 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
                         val filename = MediaSelection.filename(displayName, mime)
                         val bytes = MediaSelection.read(resolver.openInputStream(uri)
                             ?: throw IllegalArgumentException("Could not read the selected file."), size, control::checkActive)
-                        client.uploadPrivateDraft(account, roomId, filename, mime, bytes, control)
+                        try { client.uploadPrivateDraft(account, roomId, filename, mime, bytes, control) }
+                        finally { bytes.fill(0) }
                     }
                 } catch (_: UploadCancelled) {
                     if (state.identity?.id == account && state.room?.id == roomId)
@@ -2394,7 +2437,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
                     return@work
                 }
                 if (!control.cancelled && state.identity?.id == account && state.room?.id == roomId && state.room?.canPost == true) {
-                    state = state.copy(mediaDraft = MediaDraftState(draft), notice = "Attachment ready. Send when you are ready.")
+                    retainUploadedDraft(client, draft, generation, control)
                 } else {
                     // Do not expose a late upload in a different account/chat. Server cleanup also expires drafts.
                     withContext(Dispatchers.IO) {
@@ -2434,8 +2477,12 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
             return
         }
         work { client ->
-            withContext(Dispatchers.IO) { client.discardPrivateDraft(selected.draft) }
-            if (state.mediaDraft == selected) state = state.copy(mediaDraft = null)
+            withContext(Dispatchers.IO) {
+                try { client.discardPrivateDraft(selected.draft) }
+                catch (failure: ApiFailure) { if (failure.status !in setOf(404, 410)) throw failure }
+                mediaReceipts.remove(selected.draft.accountId, selected.draft.conversationId)
+            }
+            if (state.mediaDraft == selected) state = state.copy(mediaDraft = null, mediaRetryUnavailable = false)
         }
     }
 
@@ -2454,23 +2501,30 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
 
     private fun sendMedia(room: Chat, account: Identity, selected: MediaDraftState) {
         if (!selected.matches(account.id, room.id) || state.busy || state.replyTarget != null) return
+        if (selected.attempt == null && !selected.draft.expiresAt.isAfter(java.time.Instant.now())) {
+            state = state.copy(notice = "This unsent upload expired. Remove it and choose the file again.")
+            return
+        }
         val prepared = selected.prepare(state.composer)
         val attempt = checkNotNull(prepared.attempt)
         work { client ->
             if (!selected.matches(state.identity?.id, state.room?.id) || state.mediaDraft != selected || state.room?.canPost != true) return@work
             // Preserve the exact claim ticket, caption and idempotency key before any network write.
             val generation = mediaReceipts.generation(account.id)
-            state = state.copy(mediaDraft = prepared)
             try {
                 withContext(Dispatchers.IO) { mediaReceipts.save(prepared, generation) }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                state = state.copy(notice = "Could not safely save the attachment retry. No send was attempted.")
+                if (selected.matches(state.identity?.id, state.room?.id) && state.mediaDraft == selected) {
+                    state = state.copy(mediaDraft = null, mediaRetryUnavailable = true,
+                        notice = "Could not safely confirm the stored attachment retry. No send was attempted. Refresh to recover it.")
+                }
                 return@work
             }
-            if (!prepared.matches(state.identity?.id, state.room?.id) || state.mediaDraft != prepared || state.room?.canPost != true ||
+            if (!selected.matches(state.identity?.id, state.room?.id) || state.mediaDraft != selected || state.room?.canPost != true ||
                 mediaReceipts.generation(account.id) != generation) return@work
+            state = state.copy(mediaDraft = prepared)
             try {
                 withContext(Dispatchers.IO) {
                     client.sendPrivateMessage(account.id, room.id, attempt.caption, attempt.key, listOf(prepared.draft))
@@ -2755,7 +2809,10 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
             latestRevision = state.latestRevision + if (scrollToLatest) 1 else 0,
             notice = when {
                 recovery.isFailure -> "Could not open the saved attachment retry. Refresh or forget the local retry."
-                restoredMedia != null -> "Recovered an unconfirmed attachment send. Retry with the same key or forget it."
+                restoredMedia?.attempt != null -> "Recovered an unconfirmed attachment send. Retry with the same key or forget it."
+                restoredMedia != null && !restoredMedia.draft.expiresAt.isAfter(java.time.Instant.now()) ->
+                    "Recovered an expired unsent attachment. Remove it and choose the file again."
+                restoredMedia != null -> "Recovered an uploaded attachment. Send or remove it; no message was sent."
                 target != null && updatedTarget == null -> "Reply target is no longer loaded. Your text is retained; select the target again."
                 else -> state.notice
             })

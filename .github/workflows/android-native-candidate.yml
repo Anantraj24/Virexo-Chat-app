@@ -76,6 +76,7 @@ jobs:
           test ! -e verification/android-native-direct-block.patch
           test ! -e verification/android-native-media-receipt.patch
           test ! -e verification/android-native-group-push.patch
+          test ! -e verification/android-native-unsent-media.patch
       - name: Assemble native debug app with bounded build memory
         shell: bash
         working-directory: apps/android
@@ -154,7 +155,7 @@ jobs:
           import xml.etree.ElementTree as ET
           for name in ("MediaSelectionTest", "MediaDraftStateTest", "AttachmentTargetTest", "ImagePreviewPolicyTest", "MessageActionPolicyTest", "ConversationSearchPolicyTest", "CommunityDirectoryStateTest", "CommunityManagementStateTest", "GroupManagementStateTest", "ChannelToolsStateTest", "PushConsentTest", "HistoryCacheCodecTest", "CallOwnershipTest", "VoiceWavTest", "ForwardTextStateTest", "ReportDraftTest", "SharedMediaWindowTest", "PendingMediaCodecTest"):
               report = ET.parse(Path(f"app/build/test-results/testDebugUnitTest/TEST-com.virexo.app.{name}.xml")).getroot()
-              assert int(report.attrib["tests"]) >= 2
+              assert int(report.attrib["tests"]) >= (4 if name == "PendingMediaCodecTest" else 2)
               assert all(int(report.attrib.get(k, "0")) == 0 for k in ("failures", "errors", "skipped"))
-          print("Thirty-six native incremental app policy tests passed")
+          print("Thirty-eight native incremental app policy tests passed")
           PYTEST

@@ -87,7 +87,10 @@ internal class PendingMediaReceipts(context: Context) {
             check(folder.listFiles()?.map { it.name.removeSuffix(".bak").removeSuffix(".new") }?.filter { it.endsWith(".bin") }?.distinct()?.size?.let { it < 20 } == true) {
                 "Too many pending attachment retries."
             }
-        } else check(read(account, room) == value) { "A different retry is already stored for this chat." }
+        } else {
+            val previous = checkNotNull(read(account, room))
+            check(PendingMediaCodec.mayReplace(previous, value)) { "A different retry is already stored for this chat." }
+        }
         val plaintext = PendingMediaCodec.encode(value)
         val encrypted = try {
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")

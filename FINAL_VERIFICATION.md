@@ -829,3 +829,9 @@ Main e976a80990c421da28f6c2d7fb265d53d7844ff0 passed [Android CI 52781035528](ht
 
 ## Native explicit group push preference
 Corrected group web/API [run 52787271160](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52787271160) passed including settings persistence. [Isolated native run 52790150959](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52790150959) passed debug APK assembly (63,965,944 bytes; SHA-256 7af3e86bde06e8a2d5da9adc0cebdd0d2b2134af8fed7de0090bfb83987833f2), lint, 44 guarded app unit checks and instrumentation APK compilation. Fresh actual transport 32/32 across 17 XML suites, guards and lint passed. Integrated hosted gates remain required before the next change.
+
+## Native group preference — integrated verification
+[Main d636a81 Android 52792050645](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52792050645) and [web/API 52792050714](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52792050714) passed. Debug APK 63,965,944 bytes, SHA-256 b82008e17d3507a78f303c6c6fd89301eaec2f4c4380167cd2e79720715ec148; 44 guarded app checks, lint, instrumentation compilation. No physical test or provider delivery.
+
+## Encrypted unsent attachment ticket
+[Isolated Android 52793519596](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52793519596) passed the guarded exact source patch, assembly (63,965,944 bytes; SHA-256 b65151a32305c8fb762e4fcd94aff7a9706a6afcaffcd96d1e292eef2ad7742a), lint, 46 guarded unit checks including four receipt codec cases, and instrumentation APK compilation. The local synthetic transport/codec fixture passed 36/36, 18 XML reports with zero failure/error/skip. No real device behavior, instrumentation execution, APK publication or external storage delivery was verified.

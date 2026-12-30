@@ -215,3 +215,5 @@ Native group/mention push choice staged for isolated SDK verification; physical-
 Native group push choice isolated SDK and local transport verification passed; integrated gates and physical/provider delivery verification remain. Unsent uploaded media retention follows.
 
 Unsent uploaded-ticket retention is prepared; isolated native SDK and real device restart/Keystore behavior verification remain. Encrypted raw file recovery follows.
+
+Native group/mention notification preference integrated checks succeeded. Encrypted unsent ticket retention has exact source and isolated SDK evidence; integrated checks and effective restart/Keystore behavior on a device remain open. Raw interrupted uploads are separate.

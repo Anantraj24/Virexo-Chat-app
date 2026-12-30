@@ -697,10 +697,14 @@ private fun ConversationPane(ui: ChatUi, model: ChatViewModel) {
             Text("Only authorized members can post here.", modifier = Modifier.padding(vertical = 12.dp))
         } else {
             val selected = ui.mediaDraft
+            val expiredUnsent = selected != null && selected.attempt == null && !selected.draft.expiresAt.isAfter(java.time.Instant.now())
             if (selected != null) {
                 Text("${selected.draft.filename} · ${(selected.draft.size + 1023) / 1024} KiB",
                     style = MaterialTheme.typography.bodyMedium)
                 if (selected.attempt != null) Text("Send not confirmed. Retry the same attachment or forget this local attempt.",
+                    style = MaterialTheme.typography.bodySmall)
+                else Text(if (expiredUnsent) "This upload expired. Remove it and select the file again."
+                    else "Encrypted upload ticket retained on this device until sent or removed.",
                     style = MaterialTheme.typography.bodySmall)
                 TextButton(onClick = { confirmRemoveMedia = true }, enabled = !ui.busy) {
                     Text(if (selected.attempt != null) "Forget retry" else "Remove attachment")
@@ -783,7 +787,7 @@ private fun ConversationPane(ui: ChatUi, model: ChatViewModel) {
                 )
                 TextButton(
                     onClick = model::send,
-                    enabled = !ui.busy && (ui.composer.isNotBlank() || selected != null) && ui.replyTarget?.deleted != true,
+                    enabled = !ui.busy && !expiredUnsent && !ui.mediaRetryUnavailable && (ui.composer.isNotBlank() || selected != null) && ui.replyTarget?.deleted != true,
                 ) { Text(if (selected?.attempt != null) "Retry" else if (ui.cachedHistory) "Queue" else "Send") }
             }
         }

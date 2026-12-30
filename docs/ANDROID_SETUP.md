@@ -64,3 +64,6 @@ Native private call history [isolated build 52715222798](https://github.com/Anan
 
 ## Group notification preference
 Native explicit none/mentions/all selection uses the same account-level settings as web. [Isolated Android CI 52790150959](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52790150959) passed debug APK assembly, lint, 44 app checks and instrumentation APK compilation. Verify cross-device selection and live group, mention, mute and logout behavior on authorized staging devices. The preference transport passed locally; provider delivery is unverified.
+
+## Uploaded but unsent attachment recovery
+[Isolated native CI 52793519596](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52793519596) compiled and linted the native debug app, passed 46 guarded app unit checks and compiled the instrumentation APK. On an authorized test device, upload a synthetic attachment, restart before sending, re-open the same account and conversation, verify no unsolicited message, send explicitly, and confirm one logical message. Test expiry, remove, cancellation, membership revocation, account change and attempted-receipt compatibility. No raw upload recovery, actual Keystore behavior or device runtime is verified by this build.

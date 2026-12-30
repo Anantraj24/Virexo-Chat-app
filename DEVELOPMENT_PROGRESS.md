@@ -638,3 +638,8 @@ Original `main`: `b0718d00850e33c9412ad7450c45e77bd5fa13d5`. This is an incremen
 ### Durable unsent attachment ticket — isolated Android candidate
 - Extend the encrypted account/room media receipt store to retain a valid uploaded ticket before a send is attempted. First explicit send transitions to a durable attempted key/caption, never automatically sends, and rejects expired unsent tickets. Backward-compatible prior receipt decoding.
 - Fresh synthetic local transport/codec fixture passed 36/36 tests (18 XML reports, zero failure/error/skip), targeted lint and mailbox guards. Exact stage candidate requires isolated Android compilation/CI before source integration.
+
+### Encrypted unsent attachment retention — integrated source
+- Retains an uploaded ticket in the account/room-scoped Keystore-backed receipt store before presenting it, upgrades version-one records without discarding existing attempted retries, and permits only the same ticket's first-send transition to an immutable idempotency key and caption.
+- Never auto-sends recovered attachments; an expired unsent ticket must be removed. Cancellation, room authorization, account generation and cleanup are guarded. No raw media bytes are persisted in this checkpoint.
+- Fresh isolated PostgreSQL/Kotlin transport and codec checks passed 36/36 (18 XML reports, no failures/errors/skips); the exact six reviewed app files passed isolated native CI with APK assembly, lint, 46 guarded app checks and instrumentation APK compilation. Actual on-device restoration and Keystore behavior require authorized device tests. Raw interrupted upload recovery follows.
