@@ -1,5 +1,7 @@
 # Changelog
 
+- Add an opt-in SDK-free trusted credential-vault contract with origin-bound, server-confirmed session recovery, durable rotation handling and revocation/forget cleanup; no plaintext disk implementation.
+
 - Integrate capability-checked native email-code login, cooldown, password fallback and linked-session list/revocation/all-device logout controls with actual server contracts and native input unit tests.
 
 - Integrate the compile/lint-verified native Compose/Room app with opt-in Gradle settings and direct hosted Android verification. Device runtime and release remain open.

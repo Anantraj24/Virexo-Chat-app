@@ -60,10 +60,16 @@ data class MessagePage(val messages: List<ChatMessage>, val next: HistoryCursor?
 
 class ApiFailure(val status: Int, val code: String) : Exception("Virexo API request failed: $code")
 
-private data class Session(val accountId: String, val accessToken: String, val refreshCookie: String?, val generation: UUID)
+private data class Session(val accountId: String, val accessToken: String, val refreshCookie: String?, val generation: UUID) {
+    override fun toString(): String = "Session([redacted])"
+}
 
-/** Blocking API transport. Call from Dispatchers.IO in Android. Tokens stay in memory. */
-class VirexoApi(baseUrl: String, allowLocalHttp: Boolean = false) {
+/** Blocking API transport. Call from Dispatchers.IO in Android. Memory-only unless a protected vault is supplied. */
+class VirexoApi(
+    baseUrl: String,
+    allowLocalHttp: Boolean = false,
+    private val vault: SessionVault? = null,
+) {
     private val origin: URI = URI(baseUrl).also {
         require(it.host != null && it.rawUserInfo == null && it.rawQuery == null && it.fragment == null)
         require(it.path.isNullOrEmpty() || it.path == "/")
@@ -72,6 +78,9 @@ class VirexoApi(baseUrl: String, allowLocalHttp: Boolean = false) {
             "The API requires HTTPS except for an explicitly enabled local debug host."
         }
     }
+    private val originKey = URI(origin.scheme, null, origin.host.lowercase(Locale.ROOT),
+        if (origin.port == -1) if (origin.scheme == "https") 443 else 80 else origin.port,
+        null, null, null).toASCIIString()
     @Volatile private var session: Session? = null
     private var pendingEmailCode: EmailCodeRequest? = null
     private val mediaLimit = 10 * 1024 * 1024
@@ -93,7 +102,7 @@ class VirexoApi(baseUrl: String, allowLocalHttp: Boolean = false) {
         val identity = result.data.getValue("user").jsonObject.run {
             Identity(required("id"), required("username"), string("displayName").orEmpty())
         }
-        session = Session(identity.id, result.data.required("accessToken"), result.refreshCookie, UUID.randomUUID())
+        installNewSession(Session(identity.id, result.data.required("accessToken"), result.refreshCookie, UUID.randomUUID()))
         return identity
     }
 
@@ -127,7 +136,7 @@ class VirexoApi(baseUrl: String, allowLocalHttp: Boolean = false) {
         if (identity.id.isBlank() || identity.username.isBlank() || accessToken.isBlank() || result.refreshCookie == null) {
             throw ApiFailure(0, "INVALID_RESPONSE")
         }
-        session = Session(identity.id, accessToken, result.refreshCookie, UUID.randomUUID())
+        installNewSession(Session(identity.id, accessToken, result.refreshCookie, UUID.randomUUID()))
         return identity
     }
 
@@ -136,14 +145,133 @@ class VirexoApi(baseUrl: String, allowLocalHttp: Boolean = false) {
         pendingEmailCode = null
     }
 
+    /**
+     * Recover a previously stored login only after the server confirms the exact account.
+     * A transport/network failure before refresh leaves the vault locked for a later retry.
+     * Refresh consumes the old durable credential before the request, avoiding stale replay.
+     */
+    @Synchronized
+    fun restoreSession(): Identity? {
+        check(session == null) { "Restore is only valid before a login" }
+        val storage = vault ?: return null
+        pendingEmailCode = null
+        val stored = try { storage.read() } catch (_: Exception) {
+            clearLocalSession()
+            throw ApiFailure(0, "SESSION_STORAGE_FAILED")
+        } ?: return null
+        if (stored.origin != originKey || !validCredential(stored)) {
+            clearLocalSession()
+            return null
+        }
+        var candidate = Session(stored.accountId, stored.accessToken, stored.refreshCookie, UUID.randomUUID())
+        try {
+            val identity = try {
+                verifiedIdentity(candidate)
+            } catch (failure: ApiFailure) {
+                if (failure.status != 401 || failure.code == "SESSION_CHANGED") throw failure
+                candidate = rotateWithVault(candidate)
+                verifiedIdentity(candidate)
+            }
+            // No authenticated request may start using a restored bearer before this check.
+            session = candidate
+            return identity
+        } catch (failure: ApiFailure) {
+            if (failure.status !in 500..599 && failure.status != 429) clearLocalSession()
+            throw failure
+        }
+    }
+
+    /** Explicit local forgetting for locked/offline startup. It does not revoke a remote session. */
+    @Synchronized
+    fun forgetSession() {
+        clearLocalSession()
+    }
+
+    private fun verifiedIdentity(candidate: Session): Identity {
+        val row = request("GET", "/auth/me", auth = candidate).data["user"] as? JsonObject
+            ?: throw ApiFailure(0, "INVALID_RESPONSE")
+        val identity = Identity(row.required("id"), row.required("username"), row.string("displayName").orEmpty())
+        if (identity.id != candidate.accountId || identity.username.isBlank()) throw ApiFailure(401, "SESSION_CHANGED")
+        return identity
+    }
+
+    private fun tokenSafe(value: String): Boolean = value.length in 1..8192 &&
+        value.all { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' || it in "._~-" }
+
+    private fun validCredential(value: VaultSession): Boolean =
+        value.accountId.matches(Regex("[a-zA-Z0-9_-]{1,128}")) &&
+            tokenSafe(value.accessToken) && value.refreshCookie.startsWith("refreshToken=") &&
+            tokenSafe(value.refreshCookie.removePrefix("refreshToken="))
+
+    private fun persist(candidate: Session) {
+        val storage = vault ?: return
+        val cookie = candidate.refreshCookie
+        val value = cookie?.let { VaultSession(originKey, candidate.accountId, candidate.accessToken, it) }
+        if (value == null || !validCredential(value)) {
+            clearLocalSession()
+            throw ApiFailure(0, "INVALID_RESPONSE")
+        }
+        try {
+            storage.replace(value)
+        } catch (_: Exception) {
+            clearLocalSession()
+            throw ApiFailure(0, "SESSION_STORAGE_FAILED")
+        }
+    }
+
+    private fun installNewSession(candidate: Session) {
+        if (vault != null) {
+            // A successful new sign-in must supersede any previously stored account.
+            clearLocalSession()
+            persist(candidate)
+        }
+        session = candidate
+    }
+
+    private fun clearLocalSession() {
+        session = null
+        pendingEmailCode = null
+        try { vault?.clear() } catch (_: Exception) {
+            throw ApiFailure(0, "SESSION_STORAGE_FAILED")
+        }
+    }
+
+    /** Single synchronized caller only. Never retry a refresh with an uncertain outcome. */
+    private fun rotateWithVault(previous: Session): Session {
+        // Clear the durable old cookie before contacting the rotating endpoint.
+        try { requireNotNull(vault).clear() } catch (_: Exception) {
+            session = null
+            pendingEmailCode = null
+            throw ApiFailure(0, "SESSION_STORAGE_FAILED")
+        }
+        val result = try {
+            request("POST", "/auth/refresh", auth = previous, sendCookie = true)
+        } catch (failure: Exception) {
+            clearLocalSession()
+            if (failure is ApiFailure && failure.status in setOf(401, 403)) throw failure
+            throw ApiFailure(401, "SESSION_REFRESH_UNCERTAIN")
+        }
+        try {
+            val cookie = result.refreshCookie
+            if (cookie == null || cookie == previous.refreshCookie) throw ApiFailure(0, "INVALID_RESPONSE")
+            val updated = Session(previous.accountId, result.data.required("accessToken"), cookie, previous.generation)
+            persist(updated)
+            return updated
+        } catch (failure: Exception) {
+            clearLocalSession()
+            throw failure
+        }
+    }
+
     @Synchronized
     fun logout() {
         pendingEmailCode = null
-        val current = session ?: return
+        val current = session
         try {
-            request("POST", "/auth/logout", auth = current, sendCookie = true)
+            // Clear local state even if there is no active in-memory identity.
+            if (current != null) request("POST", "/auth/logout", auth = current, sendCookie = true)
         } finally {
-            session = null
+            clearLocalSession()
         }
     }
 
@@ -179,10 +307,7 @@ class VirexoApi(baseUrl: String, allowLocalHttp: Boolean = false) {
         val result = authenticated("DELETE", "/auth/sessions/$id")
         if (result.required("id") != id || !result.requiredBoolean("revoked")) throw ApiFailure(0, "INVALID_RESPONSE")
         val current = result.requiredBoolean("current")
-        if (current) {
-            session = null
-            pendingEmailCode = null
-        }
+        if (current) clearLocalSession()
         return current
     }
 
@@ -190,8 +315,7 @@ class VirexoApi(baseUrl: String, allowLocalHttp: Boolean = false) {
     @Synchronized
     fun logoutAll() {
         authenticated("POST", "/auth/logout-all")
-        session = null
-        pendingEmailCode = null
+        clearLocalSession()
     }
 
     private fun validSessionId(id: String): Boolean =
@@ -858,10 +982,19 @@ class VirexoApi(baseUrl: String, allowLocalHttp: Boolean = false) {
             call(current)
         } catch (issue: ApiFailure) {
             if (issue.status != 401 || current.refreshCookie == null) throw issue
-            call(refresh(current))
+            val updated = refresh(current)
+            try { call(updated) } catch (failure: ApiFailure) {
+                if (vault != null && failure.status == 401) clearIfCurrent(updated.generation)
+                throw failure
+            }
         }
         if (session?.generation != current.generation) throw ApiFailure(401, "SESSION_CHANGED")
         return response
+    }
+
+    @Synchronized
+    private fun clearIfCurrent(generation: UUID) {
+        if (session?.generation == generation) clearLocalSession()
     }
 
     @Synchronized
@@ -869,6 +1002,11 @@ class VirexoApi(baseUrl: String, allowLocalHttp: Boolean = false) {
         val latest = session ?: throw ApiFailure(401, "SIGN_IN_REQUIRED")
         if (latest.generation != previous.generation) throw ApiFailure(401, "SESSION_CHANGED")
         if (latest !== previous) return latest
+        if (vault != null) {
+            val updated = rotateWithVault(previous)
+            session = updated
+            return updated
+        }
         val result = try {
             request("POST", "/auth/refresh", auth = previous, sendCookie = true)
         } catch (issue: ApiFailure) {

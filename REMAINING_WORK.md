@@ -1,7 +1,7 @@
 # Virexo 2.0 remaining work and release gates
 
 **Release verdict: PARTIALLY COMPLETE — not release-ready.** Updated Dec 30, 2026 (IST).
-Evidence baseline: [5caca5e4abc927484941e8ea1d8ad00e911dd639](https://github.com/Anantraj24/Virexo-Chat-app/commit/5caca5e4abc927484941e8ea1d8ad00e911dd639).
+Evidence baseline: [a27dc852e00852f3884e9bf62e4b6cd3ded6273e](https://github.com/Anantraj24/Virexo-Chat-app/commit/a27dc852e00852f3884e9bf62e4b6cd3ded6273e).
 The original ten phases remain in scope. This checklist separates source
 implementation, isolated test evidence, physical-device verification and live
 provider/deployment verification. It is not a percentage estimate.
@@ -41,7 +41,7 @@ Status meanings:
 - [x] **VERIFIED** — Email OTP and Google sign-in/linking exercised with isolated test identities and provider doubles; production switches remain off.
 - [x] **VERIFIED** — Google unlink via authenticated API and web Settings; a working password and active bound session are required, with account locking, password-reset/session-revocation races, challenge cleanup and subsequent Google-login denial verified locally. Existing sessions remain active by design; revoke them separately.
 - [x] **VERIFIED** — Local password recovery: real reset token captured in synthetic mailbox; canonical configured origin, no raw token logs, cooldown, provider failure cleanup, single-use reset and account-isolated session revocation tested.
-- [ ] **PARTIALLY IMPLEMENTED** — Complete account deletion confirmation, expired-session UX and cross-device checks; native auth and profile setup are not app-verified. SDK-free Kotlin auth capability discovery, email-code request/verify (synthetic provider), and linked-device list/revoke/all-device logout are locally verified; native email-code and linked-device UI passed isolated debug assembly, lint and three app input tests and are now integrated; runtime/provider delivery and restored session remain open. Do not add phone/SMS login.
+- [ ] **PARTIALLY IMPLEMENTED** — Complete account deletion confirmation, expired-session UX and cross-device checks; native auth and profile setup are not app-verified. SDK-free Kotlin auth capability discovery, email-code request/verify (synthetic provider), and linked-device list/revoke/all-device logout are locally verified; native email-code and linked-device UI passed isolated and integrated debug assembly, lint and three app input tests. Optional SDK-free credential-vault restoration against a real disposable API is verified; Android encrypted persistence, app runtime and provider delivery remain open.. Do not add phone/SMS login.
 - [ ] **EXTERNALLY BLOCKED** — Verify real Google consent/link/login and verified sender OTP and password recovery delivery in approved staging; use provider credentials only in a secret store.
 
 ## 04 — Realtime messaging
@@ -59,7 +59,7 @@ Status meanings:
 
 - [x] **VERIFIED** — Browser IndexedDB outbox across reconnect/restart, off-room replay, three browser sessions, missed edits/deletions, account-bound drafts, guarded cold startup and private cached history boundary. Saved-message revalidation removes remotely deleted items, and stale responses cannot undo removal.
 - [x] **VERIFIED** — SDK-free Kotlin queued text policy and duplicate send IDs tested against the same local API.
-- [ ] **PARTIALLY IMPLEMENTED** — Full native persisted history, durable background work and credential restoration, native account isolation/revocation and complete browser/native bookmark, receipt, draft and reaction parity.
+- [ ] **PARTIALLY IMPLEMENTED** — Full native persisted history, durable background work and encrypted app-level credential restoration (SDK-free vault contract and revocation tested), native account isolation/revocation and complete browser/native bookmark, receipt, draft and reaction parity.
 - [ ] **EXTERNALLY BLOCKED** — Run three independently authenticated sessions including the compiled Android app through actual disconnect/restart/reconnect/edit/delete and retry. Cold private browser history remains intentionally locked and other devices' offline queues cannot be forcibly erased by the server.
 
 ## 06 — Media
@@ -84,7 +84,7 @@ Status meanings:
 - [x] **VERIFIED** — Kotlin/JVM transport sign-in, refresh/logout, inbox, stable history, idempotent text outbox policy, and session-bound Android installation registry using disposable API tests.
 - [x] **VERIFIED** — Generic wake queue, browser subscription enrollment/revocation and synthetic delivery contracts. No actual browser-provider or Android device receipt.
 - [ ] **IMPLEMENTED BUT UNVERIFIED** — Integrated opt-in Compose/Room app: initial password login, inbox, text conversation and account-scoped foreground outbox. Build verified as exact isolated source, device UI and Room instrumentation runtime not tested.
-- [ ] **MISSING** — Secure Keystore credential restoration, WorkManager synchronization, Socket.IO client, Android Google, profile and remaining device flows (password/email-code and linked-device UI integrated; device runtime not verified), native messaging/media/community screens and settings, call UI/RTC, FCM device registration/refresh and background notification/deep links. Implementation must reuse existing backend contracts.
+- [ ] **MISSING** — Secure Keystore-backed vault adapter and native app session restoration, WorkManager synchronization, Socket.IO client, Android Google, profile and remaining device flows (password/email-code and linked-device UI integrated; device runtime not verified), native messaging/media/community screens and settings, call UI/RTC, FCM device registration/refresh and background notification/deep links. Implementation must reuse existing backend contracts.
 - [ ] **PARTIALLY IMPLEMENTED** — Notification feature parity, mentions, incoming calls, group preferences, muted chat and preview privacy/cleanup must be verified end-to-end across providers and devices.
 - [ ] **PARTIALLY IMPLEMENTED** — Preinstalled SDK Platform 36 / Build Tools 35.0.0, debug assembly, lint and test APK compilation passed for the exact candidate; repeated successfully on integrated main; now run emulator/real-device and signed-in isolated workflows. Debug binary built but not published or delivered. Hosted runner has no accessible KVM or preinstalled system images; emulator instrumentation needs a suitable environment.
 
