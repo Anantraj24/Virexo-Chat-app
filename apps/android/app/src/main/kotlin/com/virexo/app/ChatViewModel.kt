@@ -97,6 +97,8 @@ internal data class ChatUi(
     val typingUsers: Set<String> = emptySet(),
     val mediaDraft: MediaDraftState? = null,
     val mediaUploading: Boolean = false,
+    val voiceRecording: Boolean = false,
+    val voiceRecordingSeconds: Int = 0,
     val mediaUploadProgress: Int? = null,
     val mediaUploadCancelling: Boolean = false,
     val imagePreview: AttachmentImagePreview? = null,
@@ -151,6 +153,9 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
     private var lastDeliveredId: String? = null
     private var pendingPicker: Pair<String, String>? = null
     private var activeUpload: MediaUploadControl? = null
+    private var voiceControl: VoiceRecordingControl? = null
+    var voiceDraft by mutableStateOf<VoiceDraft?>(null)
+        private set
     private var pendingExport: AttachmentTarget? = null
     var state by mutableStateOf(ChatUi(
         notice = if (api == null) "This build has no API origin." else null,
@@ -172,6 +177,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
         if (visible) NativePush.clearDisplayed(getApplication<Application>())
         if (visible) beginRealtime()
         else {
+            discardVoice()
             closePlayback()
             currentManagement()?.let { setManagement(it, it.clear()) }
             currentGroup()?.let { setGroup(it, it.clear()) }
@@ -285,6 +291,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
             }
             is RealtimeEvent.RoomRejected -> if (state.room?.id == event.roomId) {
                 activeUpload?.cancel()
+                discardVoice()
                 closePlayback()
                 discardCameraCapture()
                 pendingPicker = null
@@ -303,6 +310,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
                 }
                 if (state.room?.id == event.roomId) {
                     activeUpload?.cancel()
+                    discardVoice()
                     closePlayback()
                     discardCameraCapture()
                     pendingPicker = null
@@ -391,6 +399,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
 
     override fun onCleared() {
         activeUpload?.cancel()
+        discardVoice()
         closePlayback()
         discardCameraCapture()
         foreground = false
@@ -1588,6 +1597,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
             state = state.copy(notice = "Send or remove the selected attachment before leaving this chat.")
             return
         }
+        discardVoice()
         closePlayback()
         discardCameraCapture()
         pendingPicker = null
@@ -1811,11 +1821,95 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
         }
     }
 
+    fun beginVoiceRecording(expectedAccount: String, expectedRoom: String) {
+        val app = getApplication<Application>()
+        if (state.identity?.id != expectedAccount || state.room?.id != expectedRoom || state.room?.canPost != true ||
+            state.busy || state.cachedHistory || !foreground || state.mediaDraft != null || state.replyTarget != null ||
+            pendingPicker != null || pendingExport != null || voiceDraft != null || calls.state.call != null ||
+            androidx.core.content.ContextCompat.checkSelfPermission(app, android.Manifest.permission.RECORD_AUDIO) !=
+                android.content.pm.PackageManager.PERMISSION_GRANTED) return
+        val control = VoiceRecordingControl()
+        voiceControl = control
+        state = state.copy(voiceRecording = true, voiceRecordingSeconds = 0)
+        work {
+            try {
+                val recording = withContext(Dispatchers.IO) {
+                    recordVoice(control) { elapsed -> viewModelScope.launch {
+                        if (voiceControl === control) state = state.copy(voiceRecordingSeconds = elapsed)
+                    } }
+                }
+                if (recording != null) {
+                    if (control.mode != VoiceRecordingControl.Mode.CANCEL && state.identity?.id == expectedAccount &&
+                        state.room?.id == expectedRoom && foreground && calls.state.call == null) {
+                        voiceDraft = VoiceDraft(expectedAccount, expectedRoom, recording.first, recording.second)
+                        state = state.copy(notice = "Recording ready on this device. Attach it or discard it.")
+                    } else recording.first.fill(0)
+                } else if (control.mode != VoiceRecordingControl.Mode.CANCEL)
+                    state = state.copy(notice = "Recording was too short. Try again.")
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { state = state.copy(notice = "Could not record audio. Check microphone access.") }
+            finally {
+                if (voiceControl === control) {
+                    voiceControl = null
+                    state = state.copy(voiceRecording = false, voiceRecordingSeconds = 0)
+                }
+            }
+        }
+    }
+
+    fun stopVoiceRecording() { voiceControl?.stop() }
+
+    fun voicePermissionDenied(expectedAccount: String, expectedRoom: String) {
+        if (state.identity?.id == expectedAccount && state.room?.id == expectedRoom)
+            state = state.copy(notice = "Microphone permission denied.")
+    }
+
+    fun discardVoice() {
+        voiceControl?.cancel()
+        voiceDraft?.clear()
+        voiceDraft = null
+    }
+
+    fun attachVoiceRecording() {
+        val draft = voiceDraft ?: return
+        if (state.busy || !foreground || state.cachedHistory || state.room?.canPost != true ||
+            state.mediaDraft != null || state.replyTarget != null || calls.state.call != null ||
+            !draft.matches(state.identity?.id, state.room?.id)) return
+        lateinit var control: MediaUploadControl
+        control = MediaUploadControl { progress -> viewModelScope.launch {
+            if (activeUpload === control && !control.cancelled) state = state.copy(mediaUploadProgress = progress)
+        } }
+        activeUpload = control
+        state = state.copy(mediaUploading = true, mediaUploadProgress = null, mediaUploadCancelling = false)
+        // Copy before I/O so revocation/background can wipe the visible draft independently.
+        val bytes = draft.bytes.copyOf()
+        work { client ->
+            try {
+                val uploaded = withContext(Dispatchers.IO) {
+                    client.uploadPrivateDraft(draft.accountId, draft.roomId, "voice-message.wav", "audio/wav", bytes, control)
+                }
+                if (!control.cancelled && voiceDraft === draft && draft.matches(state.identity?.id, state.room?.id)
+                    && foreground && state.room?.canPost == true) {
+                    discardVoice()
+                    state = state.copy(mediaDraft = MediaDraftState(uploaded), notice = "Voice attachment ready. Send when you are ready.")
+                } else withContext(Dispatchers.IO) { runCatching { client.discardPrivateDraft(uploaded) } }
+            } catch (_: UploadCancelled) {
+                if (voiceDraft === draft) state = state.copy(notice = "Upload cancelled. You can attach the recording again or discard it.")
+            } finally {
+                bytes.fill(0)
+                if (activeUpload === control) {
+                    activeUpload = null
+                    state = state.copy(mediaUploading = false, mediaUploadProgress = null, mediaUploadCancelling = false)
+                }
+            }
+        }
+    }
+
     fun beginMediaPicker(): Boolean {
         if (state.cachedHistory) return false
         val account = state.identity?.id ?: return false
         val room = state.room?.takeIf { it.canPost } ?: return false
-        if (state.busy || state.mediaDraft != null || state.replyTarget != null || pendingPicker != null || pendingExport != null) return false
+        if (state.busy || state.mediaDraft != null || voiceDraft != null || state.replyTarget != null || pendingPicker != null || pendingExport != null) return false
         pendingPicker = account to room.id
         return true
     }
@@ -2010,6 +2104,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
     }
 
     fun logout() = work { api ->
+        discardVoice()
         closePlayback()
         discardCameraCapture()
         pendingPicker = null
@@ -2294,7 +2389,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
                     savedCursor = if (state.savedOpen) null else state.savedCursor)
             } finally {
                 state = state.copy(busy = false)
-                if (state.identity == null) { closePlayback(); discardCameraCapture(); pendingPicker = null; pendingExport = null; googleLinkPassword = null; calls.reset(); stopRealtime() }
+                if (state.identity == null) { discardVoice(); closePlayback(); discardCameraCapture(); pendingPicker = null; pendingExport = null; googleLinkPassword = null; calls.reset(); stopRealtime() }
                 else if (foreground) {
                     beginRealtime()
                     scheduleLiveRefresh()

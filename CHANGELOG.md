@@ -132,3 +132,5 @@
 
 - Security: private report targets require live membership; validate target/reason/description, serialize duplicate pending reports and limit account submissions.
 - Web: accessible account/room-scoped report dialog, request cancellation and real acknowledgement validation.
+
+- Native: explicit scoped foreground microphone recording with bounded WAV encoding, stop/cancel, memory cleanup and explicit private attachment send.

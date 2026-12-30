@@ -63,6 +63,11 @@ class MainActivity : ComponentActivity() {
 private fun VirexoScreen(model: ChatViewModel = viewModel()) {
     val ui = model.state
     val playback = model.playback
+    val recording = model.voiceDraft
+    LaunchedEffect(recording, ui.identity?.id, ui.room?.id, model.calls.state.call) {
+        if (model.calls.state.call != null || recording != null && !recording.matches(ui.identity?.id, ui.room?.id))
+            model.discardVoice()
+    }
     val playbackAllowed = playback?.target?.matches(ui.identity?.id, ui.room?.id, ui.messages) == true &&
         !ui.cachedHistory && model.calls.state.call == null
     LaunchedEffect(playback, playbackAllowed) {
@@ -505,6 +510,9 @@ private fun ConversationPane(ui: ChatUi, model: ChatViewModel) {
     val cameraPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) requestCapture() else model.cameraPermissionDenied(account.id, room.id)
     }
+    val microphonePermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) model.beginVoiceRecording(account.id, room.id) else model.voicePermissionDenied(account.id, room.id)
+    }
 
     var confirmRemoveMedia by remember(room.id, account.id) { mutableStateOf(false) }
     var editing by remember { mutableStateOf<com.virexo.transport.ChatMessage?>(null) }
@@ -672,6 +680,25 @@ private fun ConversationPane(ui: ChatUi, model: ChatViewModel) {
                         requestCapture()
                     else cameraPermission.launch(android.Manifest.permission.CAMERA)
                 }, enabled = !ui.busy) { Text("Take photo") }
+                if (ui.voiceRecording) {
+                    Text("Recording ${ui.voiceRecordingSeconds}s / 30s")
+                    Row {
+                        TextButton(onClick = model::stopVoiceRecording) { Text("Stop") }
+                        TextButton(onClick = model::discardVoice) { Text("Cancel recording") }
+                    }
+                } else if (model.voiceDraft != null) {
+                    Text("Voice recording · ${model.voiceDraft?.seconds ?: 0}s")
+                    Row {
+                        TextButton(onClick = model::attachVoiceRecording, enabled = !ui.busy) { Text("Attach recording") }
+                        TextButton(onClick = model::discardVoice, enabled = !ui.busy) { Text("Discard") }
+                    }
+                } else {
+                    TextButton(onClick = {
+                        if (ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED)
+                            model.beginVoiceRecording(account.id, room.id)
+                        else microphonePermission.launch(android.Manifest.permission.RECORD_AUDIO)
+                    }, enabled = !ui.busy && model.calls.state.call == null) { Text("Record voice") }
+                }
             }
             if (selected == null && ui.replyTarget == null && !ui.cachedHistory) {
                 var draftToolsOpen by remember(room.id) { mutableStateOf(false) }

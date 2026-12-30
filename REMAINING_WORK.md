@@ -114,7 +114,7 @@ Native people directory and real direct/group creation controls integrated after
 
 Native foreground Socket.IO connection and reconnect source integrated after [isolated Android build and tests](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52672752983) passed. Real local JVM socket tests cover three clients; physical Android lifecycle and network behavior still need device verification.
 
-Native private attachment picker/upload/send retry, bounded image preview and explicit save-copy source integrated after [isolated Android build, lint and actual app unit checks](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52676706040) passed. Native runtime/physical-device, interrupted media queue persistence and voice recording remain open. Real Cloudinary remains externally blocked.
+Native private attachment picker/upload/send retry, bounded image preview and explicit save-copy source integrated after [isolated Android build, lint and actual app unit checks](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52676706040) passed. Native runtime/physical-device, interrupted media queue persistence remains open. Real Cloudinary remains externally blocked.
 
 Native reactions, pin/unpin, saved-message list/removal and search source integrated after [isolated Android build, lint and app unit tests](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52679222687) passed. Actual Android runtime, native forwarding, richer profile/settings, background queue, calls and provider delivery remain open.
 
@@ -167,3 +167,5 @@ Private web call history integrated after successful isolated hosted Chromium ve
 Native bounded private audio/video playback integrated after successful isolated Android build and local real transport checks; actual playback, focus, decoder and cleanup lifecycle still require physical or emulator testing.
 
 Private report authorization and web report dialog are now implemented: membership-scoped message/room access, bounded inputs, per-account submission budget, pending duplicate serialization and validated web receipt. Fresh local API/web checks passed; integrated hosted browser regression, native reporting, block/unblock, moderator workflow and account deletion remain open.
+
+Native bounded foreground voice recording integrated after isolated Android SDK assembly and WAV app unit checks passed. Actual microphone recording, device audio playback, permission lifecycle and persistent media recovery remain unverified.

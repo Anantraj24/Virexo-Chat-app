@@ -741,3 +741,6 @@ Fresh exact combined source passed 14 real disposable PostgreSQL tests (report s
 
 ## Native voice recording candidate
 Fresh exact five-file candidate applied/reversed/byte-compared and passed 24/24 actual Kotlin transport tests, zero failures/errors/skips, two synthetic mailbox guards and targeted lint. Two earlier SDK-free WAV unit checks verify format/header and bounds. Actual SDK candidate and device microphone/foreground capture remain separate.
+
+## Integrated native foreground voice recording
+Isolated Android 52732707856 passed native debug assembly (63,834,872-byte APK SHA-256 4abc26f7bdd50526b0f80d2c29777bde75ad49ad7441f32022257256cc0985bf), lint, 36 guarded app unit checks including two WAV format/bounds checks, and instrumentation APK compilation. Regular 52732707819 passed. Exact integrated local Kotlin transport 24/24, zero failures/errors/skips, two mailbox guards and lint. No physical or emulator microphone/capture/playback/permission lifecycle testing. Integrated hosted CI pending.
