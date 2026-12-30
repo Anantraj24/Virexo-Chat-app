@@ -10,6 +10,11 @@ import java.time.Instant
 import java.time.format.DateTimeParseException
 import java.util.UUID
 import java.util.Locale
+import java.util.concurrent.TimeUnit
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody.Companion.toRequestBody
 
 data class Identity(val id: String, val username: String, val displayName: String)
 data class LoginSession(val id: String, val rotatedAt: Instant, val expiresAt: Instant, val current: Boolean)
@@ -486,6 +491,77 @@ class VirexoApi(
     fun conversations(expectedAccountId: String? = null): List<Chat> = authenticatedCall(expectedAccountId) { current ->
         request("GET", "/conversations?limit=40", auth = current).data.array("conversations").map { item ->
             (item as? JsonObject ?: throw ApiFailure(0, "INVALID_RESPONSE")).chatSummary(current.accountId)
+        }
+    }
+
+    fun ownProfile(accountId: String): OwnProfile =
+        authenticated("GET", "/users/profile", expectedAccountId = accountId).profileResult(accountId)
+
+    fun updateOwnProfile(accountId: String, username: String?, displayName: String?, bio: String?): OwnProfile {
+        require(username == null || username.matches(Regex("[a-zA-Z0-9_]{3,30}")))
+        require(displayName == null || displayName.length <= 50)
+        require(bio == null || bio.length <= 200)
+        require(username != null || displayName != null || bio != null)
+        return authenticatedCall(accountId) { current ->
+            patch("/users/profile", current, buildJsonObject {
+                username?.let { put("username", it) }
+                displayName?.let { put("displayName", it.trim()) }
+                bio?.let { put("bio", it.trim()) }
+            }).profileResult(accountId)
+        }
+    }
+
+    fun updateOwnPrivacy(accountId: String, change: PrivacyChange): OwnPrivacy = authenticatedCall(accountId) { current ->
+        patch("/users/privacy", current, change.payload()).privacyResult()
+    }
+
+    private fun JsonObject.privacyResult(): OwnPrivacy {
+        val row = this["privacySettings"] as? JsonObject ?: throw ApiFailure(0, "INVALID_RESPONSE")
+        val direct = row.required("allowDirectMessages").takeIf { it in setOf("everyone", "friends", "none") }
+            ?: throw ApiFailure(0, "INVALID_RESPONSE")
+        val receipts = row.required("readReceipts").takeIf { it in setOf("everyone", "nobody") }
+            ?: throw ApiFailure(0, "INVALID_RESPONSE")
+        return OwnPrivacy(row.requiredBoolean("showOnlineStatus"), row.requiredBoolean("showLastSeen"), direct, receipts)
+    }
+
+    private fun JsonObject.profileResult(accountId: String): OwnProfile {
+        val row = this["user"] as? JsonObject ?: throw ApiFailure(0, "INVALID_RESPONSE")
+        if (row.required("id") != accountId) throw ApiFailure(0, "INVALID_RESPONSE")
+        val username = row.required("username").takeIf { it.matches(Regex("[a-zA-Z0-9_]{3,30}")) }
+            ?: throw ApiFailure(0, "INVALID_RESPONSE")
+        val name = row.required("displayName").takeIf { it.length <= 50 } ?: throw ApiFailure(0, "INVALID_RESPONSE")
+        val bio = row.required("bio").takeIf { it.length <= 200 } ?: throw ApiFailure(0, "INVALID_RESPONSE")
+        return OwnProfile(Identity(accountId, username, name), bio, row.privacyResult())
+    }
+
+    // HttpURLConnection's JVM implementation does not support PATCH. The existing OkHttp
+    // dependency handles these requests with the same bearer generation and bounded response.
+    private val patchClient: OkHttpClient by lazy {
+        OkHttpClient.Builder().followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false)
+            .connectTimeout(8, TimeUnit.SECONDS).readTimeout(12, TimeUnit.SECONDS).callTimeout(20, TimeUnit.SECONDS).build()
+    }
+
+    private fun patch(path: String, auth: Session, body: JsonObject): JsonObject {
+        require(path in setOf("/users/profile", "/users/privacy"))
+        val request = Request.Builder().url("${originKey}/api/v1$path")
+            .header("Accept", "application/json").header("Authorization", "Bearer ${auth.accessToken}")
+            .header("X-Request-ID", UUID.randomUUID().toString()).header("Cache-Control", "no-store")
+            .patch(body.toString().toRequestBody("application/json".toMediaType())).build()
+        patchClient.newCall(request).execute().use { response ->
+            val bytes = ByteArrayOutputStream()
+            response.body?.byteStream()?.use { input ->
+                val buffer = ByteArray(8192)
+                while (true) {
+                    val n = input.read(buffer)
+                    if (n < 0) break
+                    if (bytes.size() + n > 2 * 1024 * 1024) throw ApiFailure(response.code, "RESPONSE_TOO_LARGE")
+                    bytes.write(buffer, 0, n)
+                }
+            }
+            val parsed = runCatching { Json.parseToJsonElement(bytes.toString(Charsets.UTF_8.name())).jsonObject }.getOrNull()
+            if (!response.isSuccessful) throw ApiFailure(response.code,
+                (parsed?.get("error") as? JsonObject)?.string("code") ?: "REQUEST_FAILED")
+            return parsed?.get("data") as? JsonObject ?: throw ApiFailure(response.code, "INVALID_RESPONSE")
         }
     }
 

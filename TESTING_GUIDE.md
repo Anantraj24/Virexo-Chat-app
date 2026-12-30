@@ -199,3 +199,5 @@ Native encrypted history candidate [CI 52701920176](https://github.com/Anantraj2
 Native foreground calls isolated [CI 52704364366](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52704364366) passed actual debug assembly, lint, 34 guarded app unit checks and instrumentation APK compilation; regular CI 52704364192 passed. Exact integrated rerun: 21 real local transport tests, two guards and lint. The call test exercises signaling and selected-session permissions using synthetic descriptions; real media transmission/device execution remains unverified.
 
 Native explicit synchronized draft isolated CI 52707500411 and regular CI 52707500444 passed. Exact integrated local run: 22 actual Kotlin transport tests, zero failures/errors/skips, two guards and lint. Verify native rendered UI, account scope, conflicts and offline states on an authorized device.
+
+Native profile/privacy isolated CI 52710953361 and regular CI 52710953369 passed. Exact integrated local Kotlin: 23 tests, zero errors/failures/skips, two mailbox guards and lint. Physical native screen rendering and privacy transitions need authorized device verification.

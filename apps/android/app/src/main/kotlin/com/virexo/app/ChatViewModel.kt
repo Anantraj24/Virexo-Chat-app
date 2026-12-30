@@ -34,6 +34,8 @@ import kotlinx.coroutines.withContext
 import java.util.concurrent.atomic.AtomicReference
 import com.virexo.transport.PendingText
 import com.virexo.transport.SyncedDraft
+import com.virexo.transport.OwnProfile
+import com.virexo.transport.PrivacyChange
 
 internal enum class RealtimeStatus { OFFLINE, CONNECTING, CONNECTED, RECONNECTING }
 
@@ -46,6 +48,8 @@ internal data class ChatUi(
     val cachedHistory: Boolean = false,
     val cachedAt: Long? = null,
     val cacheSettingsOpen: Boolean = false,
+    val profileOpen: Boolean = false,
+    val ownProfile: OwnProfile? = null,
     val cacheEnabled: Boolean = false,
     val room: Chat? = null,
     val messages: List<ChatMessage> = emptyList(),
@@ -454,6 +458,64 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
                     state = state.copy(googleLinked = withContext(Dispatchers.IO) { client.googleLinked(account) },
                         notice = "Google linking was not confirmed. Check your password and start again.")
                 }
+            }
+        }
+    }
+
+    fun openProfileSettings() {
+        if (state.identity == null || state.room != null || state.busy) return
+        state = state.copy(profileOpen = true, ownProfile = null)
+        refreshOwnProfile()
+    }
+
+    fun refreshOwnProfile() {
+        val id = state.identity?.id ?: return
+        if (state.busy || !state.profileOpen) return
+        work { client ->
+            val profile = withContext(Dispatchers.IO) { client.ownProfile(id) }
+            if (state.identity?.id == id && state.profileOpen) state = state.copy(identity = profile.identity, ownProfile = profile)
+        }
+    }
+
+    fun closeProfileSettings() {
+        if (state.busy) return
+        state = state.copy(profileOpen = false, ownProfile = null, notice = null)
+        refresh()
+    }
+
+    fun saveOwnProfile(username: String, displayName: String, bio: String) {
+        val previous = state.ownProfile ?: return
+        val id = state.identity?.id ?: return
+        if (state.busy || !state.profileOpen || previous.identity.id != id) return
+        val user = username.trim().takeIf { it != previous.identity.username }
+        val name = displayName.trim().takeIf { it != previous.identity.displayName }
+        val description = bio.trim().takeIf { it != previous.bio }
+        if (user == null && name == null && description == null) return
+        if (user != null && !user.matches(Regex("[a-zA-Z0-9_]{3,30}"))) {
+            state = state.copy(notice = "Username needs 3–30 letters, numbers or underscores.")
+            return
+        }
+        work { client ->
+            try {
+                val changed = withContext(Dispatchers.IO) { client.updateOwnProfile(id, user, name, description) }
+                if (state.identity?.id == id && state.profileOpen) {
+                    state = state.copy(identity = changed.identity, ownProfile = changed, notice = "Profile saved.")
+                }
+            } catch (failure: ApiFailure) {
+                if (failure.code == "USERNAME_TAKEN") state = state.copy(notice = "That username is already taken.")
+                else throw failure
+            }
+        }
+    }
+
+    fun setOwnPrivacy(change: PrivacyChange) {
+        val previous = state.ownProfile ?: return
+        val id = state.identity?.id ?: return
+        if (state.busy || !state.profileOpen || previous.identity.id != id) return
+        work { client ->
+            val changed = withContext(Dispatchers.IO) { client.updateOwnPrivacy(id, change) }
+            if (state.identity?.id == id && state.profileOpen) {
+                state = state.copy(ownProfile = previous.copy(privacy = changed), notice = "Privacy preference saved.")
             }
         }
     }

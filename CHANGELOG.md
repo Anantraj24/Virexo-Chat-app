@@ -113,3 +113,5 @@
 - Native: foreground one-to-one WebRTC voice/video call candidate integrated after Android build and signaling checks, with explicit permission checks, selected-session signaling, media controls and cleanup.
 
 - Native: explicit synchronized drafts with account/room scope, version conflict protection, refresh/save/load and confirmed clear.
+
+- Native: own-profile editing and individual online/last-seen/read receipt/new-DM privacy controls with account-scoped API validation.

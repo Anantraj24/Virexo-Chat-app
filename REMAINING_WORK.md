@@ -147,3 +147,5 @@ Native explicit synchronized draft controls staged for isolated Android compilat
 Native explicit synchronized drafts integrated after isolated Android and regular CI passed. Manual refresh/save/load/clear and shared server version logic have local transport coverage; automatic synchronized UI refresh, autosave, persistent offline draft and actual Android device verification remain open.
 
 Native own-profile editing and privacy controls staged for isolated Android verification. Transport checks passed. Avatar changes, block/report management, account deletion, actual Android rendering and provider/device lifecycle remain separate gates.
+
+Native own-profile editing and per-field privacy controls integrated after isolated Android and regular CI passed. Physical device/UI, avatar, block/report and account deletion/confirmation are outstanding; do not infer full settings parity from compilation and local API tests.

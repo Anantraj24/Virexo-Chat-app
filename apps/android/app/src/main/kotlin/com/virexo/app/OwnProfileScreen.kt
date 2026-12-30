@@ -1,0 +1,71 @@
+package com.virexo.app
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import com.virexo.transport.PrivacyChange
+
+@Composable
+internal fun OwnProfileScreen(ui: ChatUi, model: ChatViewModel) {
+    val profile = ui.ownProfile
+    if (profile == null) {
+        Text("Load your account profile to change its settings.")
+        TextButton(onClick = model::refreshOwnProfile, enabled = !ui.busy) { Text("Retry") }
+        return
+    }
+    var username by remember(profile.identity) { mutableStateOf(profile.identity.username) }
+    var name by remember(profile.identity) { mutableStateOf(profile.identity.displayName) }
+    var bio by remember(profile.identity.id, profile.bio) { mutableStateOf(profile.bio) }
+    val changed = username.trim() != profile.identity.username || name.trim() != profile.identity.displayName || bio.trim() != profile.bio
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("Your profile", style = MaterialTheme.typography.titleLarge)
+        OutlinedTextField(username, { username = it.take(30) }, Modifier.fillMaxWidth(), label = { Text("Username") },
+            enabled = !ui.busy, singleLine = true, isError = username.trim().length < 3)
+        OutlinedTextField(name, { name = it.take(50) }, Modifier.fillMaxWidth(), label = { Text("Display name") },
+            enabled = !ui.busy, singleLine = true)
+        OutlinedTextField(bio, { bio = it.take(200) }, Modifier.fillMaxWidth(), label = { Text("Bio") },
+            enabled = !ui.busy, maxLines = 4)
+        Button(onClick = { model.saveOwnProfile(username, name, bio) }, enabled = !ui.busy && changed &&
+            username.trim().matches(Regex("[a-zA-Z0-9_]{3,30}")), modifier = Modifier.fillMaxWidth()) { Text("Save profile") }
+        TextButton(onClick = model::refreshOwnProfile, enabled = !ui.busy && !changed) { Text("Refresh account settings") }
+        HorizontalDivider()
+        Text("Privacy", style = MaterialTheme.typography.titleLarge)
+        PrivacyToggle("Show online status", profile.privacy.showOnlineStatus, !ui.busy) {
+            model.setOwnPrivacy(PrivacyChange.Online(it))
+        }
+        PrivacyToggle("Show last seen", profile.privacy.showLastSeen, !ui.busy) {
+            model.setOwnPrivacy(PrivacyChange.LastSeen(it))
+        }
+        PrivacyToggle("Share read receipts", profile.privacy.readReceipts == "everyone", !ui.busy) {
+            model.setOwnPrivacy(PrivacyChange.Receipts(it))
+        }
+        Text("Who can start new direct chats", style = MaterialTheme.typography.titleMedium)
+        Text("Existing direct conversations remain accessible.", style = MaterialTheme.typography.bodySmall)
+        listOf("everyone" to "Everyone", "friends" to "Shared community channels", "none" to "No one").forEach { (value, label) ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Text(label, modifier = Modifier.weight(1f))
+                RadioButton(selected = profile.privacy.allowDirectMessages == value,
+                    onClick = { model.setOwnPrivacy(PrivacyChange.DirectChats(value)) }, enabled = !ui.busy,
+                    modifier = Modifier.semantics { contentDescription = label })
+            }
+        }
+    }
+}
+
+@Composable
+private fun PrivacyToggle(label: String, checked: Boolean, enabled: Boolean, onChanged: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+        Text(label, modifier = Modifier.weight(1f))
+        Switch(checked = checked, onCheckedChange = onChanged, enabled = enabled,
+            modifier = Modifier.semantics { contentDescription = label })
+    }
+}
