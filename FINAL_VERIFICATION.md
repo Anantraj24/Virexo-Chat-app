@@ -692,3 +692,5 @@ A signed-in user can create a private or public space. Private entries are absen
 ## Native synchronized drafts
 - Integrated direct-call Android and regular CI 52705484440 / 52705484419 green (63,736,026-byte APK SHA-256 42cdfa999ef31f3c5dad563f73937cd157625c5a841c3adb8182805cf7a92a8b).
 - Isolated Android 52707500411 passed debug assembly, lint, 34 guarded app unit checks, and instrumentation APK compilation (63,736,026 bytes, SHA-256 c99d173367c8d760af7d07cbf369f6306e470fba2252ea7535190a2c5bd22ef1); regular 52707500444 passed. Exact integrated local transport suite passed 22/22 including three-session draft isolation, version conflict and retry/clear; two mailbox guards and lint. No actual Android UI/device or offline draft recovery proof.
+
+- Native profile/privacy isolated candidate exact fresh base: 23/23 actual Kotlin transport tests, zero errors/fails/skips, two mailbox guards and lint. Authenticated identity fields, privacy update, same-account session, collision and cross-account isolation checked via real local API. Actual Compose UI build pending; device behaviour and additional settings parity not verified.
