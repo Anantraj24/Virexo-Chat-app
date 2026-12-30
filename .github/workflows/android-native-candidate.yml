@@ -50,6 +50,7 @@ jobs:
           test ! -e verification/android-auth-ui-candidate.patch
           test ! -e verification/android-keystore-candidate.patch
           test ! -e verification/android-queued-reply-candidate.patch
+          test ! -e verification/android-history-candidate.patch
       - name: Assemble native debug app with bounded build memory
         shell: bash
         working-directory: apps/android
@@ -88,4 +89,18 @@ jobs:
           assert int(report.attrib["tests"]) >= 3, "Expected auth input/cooldown unit tests"
           assert all(int(report.attrib.get(k, "0")) == 0 for k in ("failures", "errors", "skipped"))
           print("Native auth input unit tests passed")
+          PYTEST
+
+      - name: Confirm actual history window app tests
+        shell: bash
+        working-directory: apps/android
+        run: |
+          set -euo pipefail
+          python3 - <<'PYTEST'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          report = ET.parse(Path("app/build/test-results/testDebugUnitTest/TEST-com.virexo.app.HistoryWindowTest.xml")).getroot()
+          assert int(report.attrib["tests"]) >= 2, "Expected history window unit tests"
+          assert all(int(report.attrib.get(k, "0")) == 0 for k in ("failures", "errors", "skipped"))
+          print("Native history window unit tests passed")
           PYTEST

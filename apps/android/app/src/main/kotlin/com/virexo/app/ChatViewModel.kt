@@ -11,6 +11,7 @@ import com.virexo.transport.ApiFailure
 import com.virexo.transport.Chat
 import com.virexo.transport.ChatMessage
 import com.virexo.transport.Identity
+import com.virexo.transport.HistoryCursor
 import com.virexo.transport.EmailCodeRequest
 import com.virexo.transport.LoginSession
 import com.virexo.transport.VirexoApi
@@ -39,6 +40,9 @@ internal data class ChatUi(
     val replyTarget: ChatMessage? = null,
     val queueOpen: Boolean = false,
     val queueItems: List<QueueItem>? = null,
+    val olderCursor: HistoryCursor? = null,
+    val unreadCount: Int? = null,
+    val latestRevision: Long = 0,
 )
 /** One process, one transport and protected vault. Activity recreation must not race refreshes. */
 private object AppSessionClient {
@@ -211,13 +215,13 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
     }
 
     fun open(room: Chat) = work { api ->
-        state = state.copy(room = room, messages = emptyList(), composer = "", replyTarget = null)
+        state = state.copy(room = room, messages = emptyList(), composer = "", replyTarget = null, olderCursor = null, unreadCount = null)
         loadRoom(api, room)
     }
 
     fun backToInbox() {
         if (state.busy) return
-        state = state.copy(room = null, messages = emptyList(), composer = "", replyTarget = null, notice = null)
+        state = state.copy(room = null, messages = emptyList(), composer = "", replyTarget = null, olderCursor = null, unreadCount = null, notice = null)
         refresh()
     }
 
@@ -226,7 +230,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
     }
 
     fun chooseReply(messageId: String) {
-        if (state.busy || state.room == null || state.room?.announcementOnly == true) return
+        if (state.busy || state.room == null || state.room?.canPost != true) return
         val message = state.messages.firstOrNull { it.id == messageId && !it.deleted } ?: return
         state = state.copy(replyTarget = message)
     }
@@ -275,6 +279,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
 
     fun send() {
         val room = state.room ?: return
+        if (!room.canPost) return
         val account = state.identity ?: return
         val text = state.composer.trim().takeIf(String::isNotEmpty) ?: return
         val target = state.replyTarget
@@ -325,11 +330,88 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
         state = state.copy(chats = chats)
     }
 
+    fun loadOlder() {
+        val room = state.room ?: return
+        val accountId = state.identity?.id ?: return
+        val boundary = state.olderCursor ?: return
+        if (state.queueOpen || state.devicesOpen) return
+        work { api ->
+            val page = withContext(Dispatchers.IO) {
+                api.messagePage(room.id, olderThan = boundary, expectedAccountId = accountId)
+            }
+            if (state.room?.id == room.id && state.olderCursor == boundary && state.identity?.id == accountId) {
+                state = state.copy(messages = HistoryWindow.prepend(state.messages, boundary, page),
+                    olderCursor = page.next, unreadCount = page.unreadCount ?: state.unreadCount)
+            }
+        }
+    }
+
+    fun markRoomRead() {
+        val room = state.room ?: return
+        val accountId = state.identity?.id ?: return
+        if (state.queueOpen || state.devicesOpen || (state.unreadCount ?: 0) == 0) return
+        work { api ->
+            val receipt = withContext(Dispatchers.IO) { api.markRead(accountId, room.id) }
+            if (state.room?.id == room.id && state.identity?.id == accountId) {
+                state = state.copy(unreadCount = receipt.unreadCount)
+            }
+        }
+    }
+
+    fun editMessage(messageId: String, text: String) {
+        val accountId = state.identity?.id ?: return
+        val room = state.room ?: return
+        val original = state.messages.firstOrNull { it.id == messageId && it.senderId == accountId && !it.deleted } ?: return
+        val content = text.trim().takeIf { it.isNotEmpty() && it.length <= 2000 && it != original.content } ?: return
+        mutateMessage(room, accountId) { api -> api.editText(accountId, messageId, content) }
+    }
+
+    fun deleteMessage(messageId: String) {
+        val accountId = state.identity?.id ?: return
+        val room = state.room ?: return
+        if (state.messages.none { it.id == messageId && it.senderId == accountId && !it.deleted }) return
+        mutateMessage(room, accountId) { api -> api.deleteForEveryone(accountId, messageId) }
+    }
+
+    private fun mutateMessage(room: Chat, accountId: String, mutation: (VirexoApi) -> ChatMessage) {
+        if (state.queueOpen || state.devicesOpen) return
+        work { api ->
+            val updated = try {
+                withContext(Dispatchers.IO) { mutation(api) }
+            } catch (failure: ApiFailure) {
+                if (failure.status !in setOf(403, 404)) throw failure
+                // Distinguish a denied message operation from revoked conversation access.
+                try {
+                    loadRoom(api, room)
+                } catch (check: Exception) {
+                    // Do not retain private room content when an access denial cannot be revalidated.
+                    state = state.copy(room = null, messages = emptyList(), olderCursor = null,
+                        unreadCount = null, replyTarget = null, composer = "")
+                    throw check
+                }
+                state = state.copy(notice = "This message action was not allowed. Messages refreshed.")
+                return@work
+            }
+            if (state.identity?.id == accountId && state.room?.id == room.id) {
+                state = state.copy(messages = state.messages.map { if (it.id == updated.id) updated else it },
+                    replyTarget = if (state.replyTarget?.id == updated.id) updated else state.replyTarget)
+            }
+        }
+    }
+
     private suspend fun loadRoom(api: VirexoApi, room: Chat) {
-        val messages = withContext(Dispatchers.IO) { api.recentMessages(room.id) }
+        val accountId = state.identity?.id ?: return
+        val (details, page) = withContext(Dispatchers.IO) {
+            api.conversationDetails(accountId, room.id) to api.messagePage(room.id, expectedAccountId = accountId)
+        }
         val target = state.replyTarget
-        val updatedTarget = target?.let { selected -> messages.firstOrNull { it.id == selected.id } ?: selected }
-        state = state.copy(room = room, messages = messages, replyTarget = updatedTarget)
+        val updatedTarget = target?.let { selected -> page.messages.firstOrNull { it.id == selected.id } }
+        // Drop earlier cached pages (including old reply previews) on fresh authorization.
+        state = state.copy(room = details, messages = page.messages, replyTarget = updatedTarget,
+            olderCursor = page.next, unreadCount = page.unreadCount, latestRevision = state.latestRevision + 1,
+            notice = if (target != null && updatedTarget == null)
+                "Reply target is no longer loaded. Your text is retained; select the target again."
+            else state.notice)
     }
 
     private fun work(action: suspend (VirexoApi) -> Unit) {
@@ -362,7 +444,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
                         else -> ChatUi(notice = "Sign-in did not succeed. Check your credentials.")
                     }
                     403, 404 -> state.copy(
-                        room = null, messages = emptyList(), composer = "", replyTarget = null,
+                        room = null, messages = emptyList(), composer = "", replyTarget = null, olderCursor = null, unreadCount = null,
                         notice = "This action or conversation is not available. Refresh the inbox.",
                     )
                     429 -> state.copy(notice = "Too many attempts. Wait before trying again.")

@@ -39,6 +39,9 @@ class LocalBackendTest {
         assertTrue(api.recentMessages(roomId).none { it.content == wrong.text })
         val newestPage = api.messagePage(roomId, limit = 1)
         assertEquals(listOf(replayed), newestPage.messages.map { it.id })
+        assertEquals(identity.displayName.ifBlank { identity.username }, newestPage.messages.single().senderName)
+        assertNotNull(newestPage.messages.single().createdAt)
+        assertNotNull(newestPage.unreadCount)
         val boundary = assertNotNull(newestPage.next)
         assertEquals(replayed, boundary.messageId)
         val olderPage = api.messagePage(roomId, olderThan = boundary, limit = 1)
@@ -63,6 +66,12 @@ class LocalBackendTest {
 
         val peerTransport = VirexoApi(local, allowLocalHttp = true)
         val peerAccount = peerTransport.login(requireNotNull(System.getenv("VIREXO_ANDROID_TEST_PEER_USER")), password)
+        val expectedPeerName = peerAccount.displayName.ifBlank { peerAccount.username }
+        assertEquals(expectedPeerName, api.conversations().single { it.id == roomId }.name)
+        assertEquals(expectedPeerName, api.conversationDetails(identity.id, roomId).name)
+        assertEquals("SESSION_CHANGED", assertFailsWith<ApiFailure> {
+            api.messagePage(roomId, expectedAccountId = peerAccount.id)
+        }.code)
         val existingDirect = api.openDirect(identity.id, peerAccount.id)
         assertTrue(existingDirect.existing)
         assertEquals(roomId, existingDirect.chat.id)
@@ -251,6 +260,9 @@ class LocalBackendTest {
             peerTransport.createCommunityChannel(peerAccount.id, publicSpace.id, "Forbidden channel")
         }.status)
         assertTrue(peerTransport.joinCommunityChannel(peerAccount.id, publicSpace.id, channel.id).joined)
+        assertTrue(api.conversationDetails(identity.id, channel.id).canPost)
+        assertEquals(false, peerTransport.conversationDetails(peerAccount.id, channel.id).canPost)
+        assertEquals(false, peerTransport.conversations().single { it.id == channel.id }.canPost)
         assertEquals("ANNOUNCEMENT_POSTING_RESTRICTED", assertFailsWith<ApiFailure> {
             peerTransport.sendText(channel.id, "Forbidden announcement", "forbidden-announcement-key")
         }.code)

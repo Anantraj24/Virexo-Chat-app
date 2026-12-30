@@ -12,6 +12,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -96,59 +97,138 @@ private fun VirexoScreen(model: ChatViewModel = viewModel()) {
                         }
                     }
                 }
-                else -> {
-                    TextButton(onClick = model::refresh, enabled = !ui.busy) { Text("Refresh messages") }
-                    LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(ui.messages, key = { it.id }) { message ->
-                            Card(Modifier.fillMaxWidth()) {
-                                Column(Modifier.padding(12.dp)) {
-                                    Text(if (message.senderId == ui.identity.id) "You" else "Member",
-                                        style = MaterialTheme.typography.labelMedium)
-                                    if (!message.deleted && message.replyToId != null) {
-                                        val parent = ui.messages.firstOrNull { it.id == message.replyToId }
-                                        Text(if (parent?.deleted == true) "Reply to deleted message" else
-                                            "Reply to: ${parent?.content?.take(80)?.takeIf(String::isNotBlank) ?: "earlier message"}",
-                                            style = MaterialTheme.typography.labelMedium)
-                                    }
-                                    Text(if (message.deleted) "Message deleted" else message.content)
-                                    if (!message.deleted && message.edited) Text("Edited", style = MaterialTheme.typography.labelSmall)
-                                    if (!message.deleted && message.senderId == ui.identity.id) {
-                                        message.status?.let { status ->
-                                            Text(status.replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.labelSmall)
-                                        }
-                                    }
-                                    if (!message.deleted && !ui.room.announcementOnly) {
-                                        TextButton(onClick = { model.chooseReply(message.id) }, enabled = !ui.busy) { Text("Reply") }
+                else -> key(ui.room.id) { ConversationPane(ui, model) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ConversationPane(ui: ChatUi, model: ChatViewModel) {
+    val room = ui.room ?: return
+    val account = ui.identity ?: return
+    val list = rememberLazyListState()
+    var editing by remember { mutableStateOf<com.virexo.transport.ChatMessage?>(null) }
+    var deleting by remember { mutableStateOf<com.virexo.transport.ChatMessage?>(null) }
+    val format = remember { DateTimeFormatter.ofLocalizedDateTime(FormatStyle.SHORT).withZone(ZoneId.systemDefault()) }
+    LaunchedEffect(room.id, ui.latestRevision) {
+        if (ui.messages.isNotEmpty()) list.scrollToItem(ui.messages.lastIndex + if (ui.olderCursor != null) 1 else 0)
+    }
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            TextButton(onClick = model::refresh, enabled = !ui.busy) { Text("Refresh") }
+            if ((ui.unreadCount ?: 0) > 0) {
+                TextButton(onClick = model::markRoomRead, enabled = !ui.busy) { Text("Mark read (${ui.unreadCount})") }
+            }
+        }
+        LazyColumn(state = list, modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (ui.olderCursor != null) {
+                item(key = "history-load") {
+                    TextButton(onClick = model::loadOlder, enabled = !ui.busy, modifier = Modifier.fillMaxWidth()) {
+                        Text("Load earlier messages")
+                    }
+                }
+            }
+            items(ui.messages, key = { "message:${it.id}" }) { message ->
+                val own = message.senderId == account.id
+                val replyAllowed = room.canPost && !message.deleted
+                val editAllowed = own && !message.deleted && message.content.isNotBlank()
+                val deleteAllowed = own && !message.deleted
+                var menuOpen by remember { mutableStateOf(false) }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = if (own) Arrangement.End else Arrangement.Start) {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(0.9f),
+                        colors = CardDefaults.cardColors(containerColor =
+                            if (own) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant),
+                    ) {
+                        Column(Modifier.padding(horizontal = 12.dp, vertical = 9.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(if (own) "You" else message.senderName ?: "Member", style = MaterialTheme.typography.labelMedium)
+                            if (!message.deleted && message.replyToId != null) {
+                                val parent = ui.messages.firstOrNull { it.id == message.replyToId }
+                                Text(if (parent?.deleted == true) "Reply to deleted message" else
+                                    "Reply to: ${parent?.content?.take(80)?.takeIf(String::isNotBlank) ?: "earlier message"}",
+                                    style = MaterialTheme.typography.labelMedium)
+                            }
+                            Text(if (message.deleted) "Message deleted" else message.content)
+                            val metadata = listOfNotNull(
+                                message.createdAt?.let { format.format(it) },
+                                "Edited".takeIf { !message.deleted && message.edited },
+                                message.status?.replaceFirstChar { it.uppercase() }.takeIf { own && !message.deleted },
+                            ).joinToString(" · ")
+                            if (metadata.isNotBlank()) Text(metadata, style = MaterialTheme.typography.labelSmall)
+                            if (replyAllowed || editAllowed || deleteAllowed) {
+                                Box {
+                                    TextButton(onClick = { menuOpen = true }, enabled = !ui.busy) { Text("Actions") }
+                                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                                        if (replyAllowed) DropdownMenuItem(text = { Text("Reply") }, onClick = {
+                                            menuOpen = false; model.chooseReply(message.id)
+                                        })
+                                        if (editAllowed) DropdownMenuItem(text = { Text("Edit message") }, onClick = {
+                                            menuOpen = false; editing = message
+                                        })
+                                        if (deleteAllowed) DropdownMenuItem(text = { Text("Delete for everyone") }, onClick = {
+                                            menuOpen = false; deleting = message
+                                        })
                                     }
                                 }
                             }
                         }
                     }
-                    if (ui.queuedCount > 0) {
-                        TextButton(onClick = model::openQueue, enabled = !ui.busy) {
-                            Text("${ui.queuedCount} pending or needs review")
-                        }
-                    }
-                    ui.replyTarget?.let { target ->
-                        Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text(if (target.deleted) "Original message deleted. Cancel reply." else "Replying to: ${target.content.take(80)}",
-                                modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                            TextButton(onClick = model::cancelReply, enabled = !ui.busy) { Text("Cancel") }
-                        }
-                    }
-                    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
-                        OutlinedTextField(
-                            ui.composer, model::editComposer, Modifier.weight(1f),
-                            label = { Text("Message") }, enabled = !ui.busy && !ui.room.announcementOnly,
-                        )
-                        TextButton(
-                            onClick = model::send,
-                            enabled = !ui.busy && !ui.room.announcementOnly && ui.composer.isNotBlank() && ui.replyTarget?.deleted != true,
-                        ) { Text("Send") }
-                    }
                 }
             }
         }
+        if (!ui.busy && ui.messages.isEmpty()) Text("No messages loaded.")
+        if (ui.queuedCount > 0) {
+            TextButton(onClick = model::openQueue, enabled = !ui.busy) {
+                Text("${ui.queuedCount} pending or needs review")
+            }
+        }
+        ui.replyTarget?.let { target ->
+            Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(if (target.deleted) "Original message deleted. Cancel reply." else "Replying to: ${target.content.take(80)}",
+                    modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                TextButton(onClick = model::cancelReply, enabled = !ui.busy) { Text("Cancel") }
+            }
+        }
+        if (!room.canPost) {
+            Text("Only authorized members can post here.", modifier = Modifier.padding(vertical = 12.dp))
+        } else {
+            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+                OutlinedTextField(
+                    ui.composer, model::editComposer, Modifier.weight(1f),
+                    label = { Text("Message") }, enabled = !ui.busy,
+                )
+                TextButton(
+                    onClick = model::send,
+                    enabled = !ui.busy && ui.composer.isNotBlank() && ui.replyTarget?.deleted != true,
+                ) { Text("Send") }
+            }
+        }
+    }
+    editing?.let { target ->
+        var text by remember(target.id) { mutableStateOf(target.content) }
+        AlertDialog(
+            onDismissRequest = { editing = null },
+            title = { Text("Edit message") },
+            text = {
+                OutlinedTextField(text, { text = it.take(2000) }, Modifier.fillMaxWidth(),
+                    label = { Text("Message") }, enabled = !ui.busy)
+            },
+            confirmButton = { TextButton(onClick = {
+                editing = null; model.editMessage(target.id, text)
+            }, enabled = !ui.busy && text.trim().isNotEmpty() && text.trim() != target.content) { Text("Save") } },
+            dismissButton = { TextButton(onClick = { editing = null }) { Text("Cancel") } },
+        )
+    }
+    deleting?.let { target ->
+        AlertDialog(
+            onDismissRequest = { deleting = null },
+            title = { Text("Delete for everyone?") },
+            text = { Text("The server may reject deletion outside the allowed time window. A successful deletion removes the message content for everyone.") },
+            confirmButton = { TextButton(onClick = { deleting = null; model.deleteMessage(target.id) },
+                enabled = !ui.busy) { Text("Delete") } },
+            dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel") } },
+        )
     }
 }
 

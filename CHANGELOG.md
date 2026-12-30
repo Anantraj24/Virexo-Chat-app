@@ -101,3 +101,5 @@
 - Add opt-in, session-scoped background notifications for supported Chromium browsers. The worker sends only a generic wake for an eligible unread direct message; provider delivery requires staging configuration.
 
 - Defer the authenticated workspace and command search bundles, lowering the initial cost of public routes while keeping keyboard search available in the chat workspace.
+
+- Native: build-verified conversation history pagination, real message metadata, read and edit/delete controls with account and membership revalidation.

@@ -15,7 +15,7 @@ data class Identity(val id: String, val username: String, val displayName: Strin
 data class LoginSession(val id: String, val rotatedAt: Instant, val expiresAt: Instant, val current: Boolean)
 data class AuthMethods(val emailCode: Boolean, val google: Boolean)
 class EmailCodeRequest internal constructor(val email: String)
-data class Chat(val id: String, val name: String, val announcementOnly: Boolean)
+data class Chat(val id: String, val name: String, val announcementOnly: Boolean, val canPost: Boolean = !announcementOnly)
 data class CommunitySummary(val id: String, val name: String, val description: String, val visibility: String, val viewerRole: String?)
 data class CommunityPage(val communities: List<CommunitySummary>, val nextCursor: String?)
 data class ChannelSummary(val id: String, val name: String, val description: String, val announcementOnly: Boolean, val joined: Boolean)
@@ -34,6 +34,8 @@ data class ChatMessage(
     val replyToId: String? = null, val edited: Boolean = false, val status: String? = null,
     val pinned: Boolean = false, val reactions: List<MessageReaction> = emptyList(),
     val privateAttachments: List<PrivateAttachment> = emptyList(),
+    val senderName: String? = null,
+    val createdAt: Instant? = null,
 )
 data class PrivateAttachment(val id: String, val filename: String, val type: String, val size: Int)
 data class PrivateDraft(
@@ -56,7 +58,7 @@ data class ConversationSearchHit(val id: String, val name: String?, val type: St
 data class ReadReceipt(val conversationId: String, val lastReadAt: Instant, val unreadCount: Int)
 
 data class HistoryCursor(val timestamp: String, val messageId: String)
-data class MessagePage(val messages: List<ChatMessage>, val next: HistoryCursor?)
+data class MessagePage(val messages: List<ChatMessage>, val next: HistoryCursor?, val unreadCount: Int? = null)
 
 class ApiFailure(val status: Int, val code: String) : Exception("Virexo API request failed: $code")
 
@@ -338,12 +340,40 @@ class VirexoApi(
     private fun validSessionId(id: String): Boolean =
         id.matches(Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"))
 
-    fun conversations(): List<Chat> = authenticated("GET", "/conversations?limit=40").array("conversations").map { entry ->
-        entry.jsonObject.run {
-            val id = required("id")
-            val label = string("name")?.takeIf(String::isNotBlank) ?: "Direct conversation"
-            Chat(id, label, this["announcementOnly"]?.jsonPrimitive?.booleanOrNull == true)
+    fun conversations(): List<Chat> = authenticatedCall(null) { current ->
+        request("GET", "/conversations?limit=40", auth = current).data.array("conversations").map { item ->
+            (item as? JsonObject ?: throw ApiFailure(0, "INVALID_RESPONSE")).chatSummary(current.accountId)
         }
+    }
+
+    /** Revalidate names and posting permissions against current membership before opening a room. */
+    fun conversationDetails(accountId: String, chatId: String): Chat {
+        val data = authenticated("GET", "/conversations/${pathId(chatId)}", expectedAccountId = accountId)
+        val row = data["conversation"] as? JsonObject ?: throw ApiFailure(0, "INVALID_RESPONSE")
+        return row.chatSummary(accountId).also {
+            if (it.id != chatId) throw ApiFailure(0, "INVALID_RESPONSE")
+        }
+    }
+
+    private fun JsonObject.chatSummary(accountId: String): Chat {
+        val id = required("id")
+        if (!id.matches(Regex("[a-zA-Z0-9_-]{1,128}"))) throw ApiFailure(0, "INVALID_RESPONSE")
+        val type = required("type")
+        if (type !in setOf("direct", "group")) throw ApiFailure(0, "INVALID_RESPONSE")
+        val members = array("members").map { it as? JsonObject ?: throw ApiFailure(0, "INVALID_RESPONSE") }
+        val viewer = members.singleOrNull { it.string("userId") == accountId }
+            ?: throw ApiFailure(0, "INVALID_RESPONSE")
+        val role = viewer.required("role")
+        if (role !in setOf("owner", "admin", "moderator", "member")) throw ApiFailure(0, "INVALID_RESPONSE")
+        val announcement = requiredBoolean("announcementOnly")
+        val label = if (type == "direct") {
+            if (members.size != 2) throw ApiFailure(0, "INVALID_RESPONSE")
+            val peer = members.single { it.required("userId") != accountId }
+            val user = peer["user"] as? JsonObject ?: throw ApiFailure(0, "INVALID_RESPONSE")
+            if (user.required("id") != peer.required("userId")) throw ApiFailure(0, "INVALID_RESPONSE")
+            user.string("displayName")?.takeIf(String::isNotBlank) ?: user.required("username")
+        } else string("name")?.takeIf(String::isNotBlank) ?: "Group conversation"
+        return Chat(id, label, announcement, !announcement || type != "group" || role in setOf("owner", "admin"))
     }
 
     /** Reopen an existing pair or request a new direct chat; the server decides recipient privacy. */
@@ -613,7 +643,8 @@ class VirexoApi(
     fun recentMessages(chatId: String): List<ChatMessage> = messagePage(chatId).messages
 
     /** The server returns oldest-first rows within each page and a paired time/ID boundary. */
-    fun messagePage(chatId: String, olderThan: HistoryCursor? = null, limit: Int = 40): MessagePage {
+    fun messagePage(chatId: String, olderThan: HistoryCursor? = null, limit: Int = 40,
+        expectedAccountId: String? = null): MessagePage {
         require(limit in 1..100)
         val path = buildString {
             append("/messages/conversation/${pathId(chatId)}?limit=$limit")
@@ -622,11 +653,12 @@ class VirexoApi(
                 append("&cursor=${URLEncoder.encode(olderThan.timestamp, "UTF-8")}&cursorId=${olderThan.messageId}")
             }
         }
-        val data = authenticated("GET", path)
+        val data = authenticated("GET", path, expectedAccountId = expectedAccountId)
         val messages = data.array("messages").map { item ->
             val row = item as? JsonObject ?: throw ApiFailure(0, "INVALID_RESPONSE")
             row.toChatMessage()
         }
+        if (messages.size > limit || messages.distinctBy { it.id }.size != messages.size) throw ApiFailure(0, "INVALID_RESPONSE")
         val pagination = data["pagination"] as? JsonObject ?: throw ApiFailure(0, "INVALID_RESPONSE")
         val hasNext = (pagination["hasNextPage"] as? JsonPrimitive)?.booleanOrNull
             ?: throw ApiFailure(0, "INVALID_RESPONSE")
@@ -635,7 +667,11 @@ class VirexoApi(
         ).also {
             if (!validHistoryCursor(it) || it == olderThan) throw ApiFailure(0, "INVALID_RESPONSE")
         }
-        return MessagePage(messages, next)
+        val unread = data["unreadCount"]?.let {
+            (it as? JsonPrimitive)?.takeUnless { value -> value.isString }?.intOrNull?.takeIf { n -> n >= 0 }
+                ?: throw ApiFailure(0, "INVALID_RESPONSE")
+        }
+        return MessagePage(messages, next, unread)
     }
 
     private fun validHistoryCursor(cursor: HistoryCursor): Boolean {
@@ -968,9 +1004,19 @@ class VirexoApi(
             MessageReaction(row.required("userId"), row.required("emoji"))
         }
         if (reactions.distinct().size != reactions.size) throw ApiFailure(0, "INVALID_RESPONSE")
-        return ChatMessage(required("id"), required("senderId"), if (deleted) "" else string("content").orEmpty(),
+        val senderId = required("senderId")
+        val senderName = this["sender"]?.takeUnless { it == JsonNull }?.let {
+            val sender = it as? JsonObject ?: throw ApiFailure(0, "INVALID_RESPONSE")
+            if (sender.required("id") != senderId) throw ApiFailure(0, "INVALID_RESPONSE")
+            sender.string("displayName")?.takeIf(String::isNotBlank) ?: sender.required("username")
+        }
+        val timestamp = this["createdAt"]?.let {
+            if ((it as? JsonPrimitive)?.isString != true) throw ApiFailure(0, "INVALID_RESPONSE")
+            requiredInstant("createdAt")
+        }
+        return ChatMessage(required("id"), senderId, if (deleted) "" else string("content").orEmpty(),
             deleted, replyToId, edited, status, !deleted && requiredBoolean("isPinned"), reactions,
-            if (deleted) emptyList() else privateAttachments())
+            if (deleted) emptyList() else privateAttachments(), senderName, timestamp)
     }
 
     private fun postText(chatId: String, text: String, sendKey: String, expectedAccountId: String?, replyToId: String? = null): String {
