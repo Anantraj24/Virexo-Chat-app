@@ -1,0 +1,692 @@
+diff --git a/apps/android/app/build.gradle.kts b/apps/android/app/build.gradle.kts
+index 084b146..3a52274 100644
+--- a/apps/android/app/build.gradle.kts
++++ b/apps/android/app/build.gradle.kts
+@@ -40 +40 @@ dependencies {
+-    implementation(project(":transport"))
++    implementation(project(":transport")) { exclude(group = "org.json", module = "json") }
+diff --git a/apps/android/app/src/main/kotlin/com/virexo/app/ChatViewModel.kt b/apps/android/app/src/main/kotlin/com/virexo/app/ChatViewModel.kt
+index ff7de1d..5f3c071 100644
+--- a/apps/android/app/src/main/kotlin/com/virexo/app/ChatViewModel.kt
++++ b/apps/android/app/src/main/kotlin/com/virexo/app/ChatViewModel.kt
+@@ -17,0 +18,2 @@ import com.virexo.transport.VirexoApi
++import com.virexo.transport.RealtimeConnection
++import com.virexo.transport.RealtimeEvent
+@@ -19,0 +22,2 @@ import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.Job
++import kotlinx.coroutines.delay
+@@ -21,0 +26 @@ import kotlinx.coroutines.withContext
++import java.util.concurrent.atomic.AtomicReference
+@@ -24,0 +30,2 @@ import com.virexo.transport.TextOutbox
++internal enum class RealtimeStatus { OFFLINE, CONNECTING, CONNECTED, RECONNECTING }
++
+@@ -52,0 +60,3 @@ internal data class ChatUi(
++    val realtimeStatus: RealtimeStatus = RealtimeStatus.OFFLINE,
++    val joinedRoomId: String? = null,
++    val typingUsers: Set<String> = emptySet(),
+@@ -73,0 +84,15 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
++    private var foreground = false
++    private var connection: RealtimeConnection? = null
++    private var socketEpoch = 0L
++    private var connectingJob: Job? = null
++    private var reconnectJob: Job? = null
++    private var refreshJob: Job? = null
++    private var typingJob: Job? = null
++    private var typingRoom: String? = null
++    private var lastTypingAt = 0L
++    private var reconnectDelay = 1_000L
++    private var dirtyRoom: String? = null
++    private var dirtyInbox = false
++    private var needsQueueDrain = false
++    private var lastDeliveredRoom: String? = null
++    private var lastDeliveredId: String? = null
+@@ -83,0 +109,196 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
++    fun setForeground(visible: Boolean) {
++        foreground = visible
++        if (visible) beginRealtime()
++        else stopRealtime()
++    }
++
++    private fun stopRealtime() {
++        stopTyping()
++        socketEpoch++
++        connectingJob?.cancel()
++        connectingJob = null
++        reconnectJob?.cancel()
++        reconnectJob = null
++        refreshJob?.cancel()
++        refreshJob = null
++        connection?.close()
++        connection = null
++        dirtyRoom = null
++        dirtyInbox = false
++        needsQueueDrain = false
++        lastDeliveredRoom = null
++        lastDeliveredId = null
++        state = state.copy(realtimeStatus = RealtimeStatus.OFFLINE, joinedRoomId = null, typingUsers = emptySet())
++    }
++
++    private fun beginRealtime() {
++        val signedIn = state.identity ?: return
++        val client = api ?: return
++        if (!foreground || connection != null || connectingJob?.isActive == true || reconnectJob?.isActive == true) return
++        val epoch = ++socketEpoch
++        state = state.copy(realtimeStatus = RealtimeStatus.CONNECTING, joinedRoomId = null, typingUsers = emptySet())
++        connectingJob = viewModelScope.launch {
++            val created = AtomicReference<RealtimeConnection?>(null)
++            try {
++                val opened = withContext(Dispatchers.IO) {
++                    client.connectRealtime(signedIn.id) { event ->
++                        viewModelScope.launch {
++                            if (foreground && socketEpoch == epoch && state.identity?.id == signedIn.id) {
++                                handleRealtime(event)
++                            }
++                        }
++                    }.also { created.set(it) }
++                }
++                if (!foreground || socketEpoch != epoch || state.identity?.id != signedIn.id) {
++                    opened.close()
++                    return@launch
++                }
++                connection = opened
++                if (opened.isConnected()) handleRealtime(RealtimeEvent.Connected)
++            } catch (cancelled: CancellationException) {
++                created.get()?.close()
++                throw cancelled
++            } catch (failure: ApiFailure) {
++                if (socketEpoch != epoch || state.identity?.id != signedIn.id) return@launch
++                if (failure.code == "SESSION_STORAGE_FAILED" || failure.status in setOf(401, 403)) {
++                    stopRealtime()
++                    state = if (failure.code == "SESSION_STORAGE_FAILED")
++                        ChatUi(restoreLocked = true, notice = "Protected sign-in storage is unavailable. Try again or forget the saved sign-in.")
++                    else ChatUi(notice = "Your session ended. Sign in again.")
++                } else scheduleReconnect()
++            } catch (_: Exception) {
++                if (socketEpoch == epoch && state.identity?.id == signedIn.id) scheduleReconnect()
++            } finally {
++                if (socketEpoch == epoch) connectingJob = null
++            }
++        }
++    }
++
++    private fun scheduleReconnect() {
++        if (!foreground || state.identity == null) return
++        stopTyping()
++        socketEpoch++
++        connectingJob = null
++        connection?.close()
++        connection = null
++        lastDeliveredRoom = null
++        lastDeliveredId = null
++        state = state.copy(realtimeStatus = RealtimeStatus.RECONNECTING, joinedRoomId = null, typingUsers = emptySet())
++        reconnectJob?.cancel()
++        val wait = reconnectDelay
++        reconnectDelay = (reconnectDelay * 2).coerceAtMost(30_000L)
++        reconnectJob = viewModelScope.launch {
++            delay(wait)
++            reconnectJob = null
++            beginRealtime()
++        }
++    }
++
++    private fun handleRealtime(event: RealtimeEvent) {
++        when (event) {
++            RealtimeEvent.Connected -> {
++                reconnectDelay = 1_000L
++                state = state.copy(realtimeStatus = RealtimeStatus.CONNECTED)
++                dirtyInbox = true
++                needsQueueDrain = true
++                state.room?.id?.let { connection?.join(it) }
++                scheduleLiveRefresh()
++            }
++            RealtimeEvent.Disconnected, RealtimeEvent.ConnectionFailed -> scheduleReconnect()
++            is RealtimeEvent.RoomJoined -> if (state.room?.id == event.roomId) {
++                state = state.copy(joinedRoomId = event.roomId, typingUsers = emptySet())
++                dirtyRoom = event.roomId
++                scheduleLiveRefresh()
++            }
++            is RealtimeEvent.RoomRejected -> if (state.room?.id == event.roomId) {
++                state = state.copy(joinedRoomId = null, typingUsers = emptySet(), room = null,
++                    messages = emptyList(), olderCursor = null, unreadCount = null, replyTarget = null,
++                    composer = "", notice = "Could not rejoin this conversation. Refresh chats to check access.")
++                dirtyInbox = true
++                scheduleLiveRefresh()
++            }
++            is RealtimeEvent.AccessRevoked -> {
++                if (state.room?.id == event.roomId) {
++                    state = state.copy(room = null, joinedRoomId = null, typingUsers = emptySet(),
++                        messages = emptyList(), olderCursor = null, unreadCount = null, replyTarget = null,
++                        composer = "", notice = "Access to this conversation was revoked.")
++                    dirtyRoom = null
++                    stopTyping()
++                }
++                dirtyInbox = true
++                scheduleLiveRefresh()
++            }
++            is RealtimeEvent.RoomChanged -> {
++                if (state.room?.id == event.roomId) dirtyRoom = event.roomId
++                else dirtyInbox = true
++                scheduleLiveRefresh()
++            }
++            is RealtimeEvent.Typing -> if (state.joinedRoomId == event.roomId && state.identity?.id != event.userId) {
++                state = state.copy(typingUsers = if (event.active) state.typingUsers + event.userId
++                    else state.typingUsers - event.userId)
++            }
++        }
++    }
++
++    private fun scheduleLiveRefresh() {
++        if (!foreground || state.identity == null || state.busy || refreshJob?.isActive == true ||
++            state.queueOpen || state.devicesOpen || state.directoryMode != null) return
++        val room = state.room
++        val shouldRefresh = needsQueueDrain || (if (room != null) dirtyRoom == room.id else dirtyInbox)
++        if (!shouldRefresh) return
++        refreshJob = viewModelScope.launch {
++            delay(180)
++            refreshJob = null
++            if (!foreground || state.busy || state.identity == null || state.queueOpen || state.devicesOpen ||
++                state.directoryMode != null) return@launch
++            val current = state.room
++            val drain = needsQueueDrain
++            needsQueueDrain = false
++            if (current != null && (dirtyRoom == current.id || drain)) {
++                dirtyRoom = null
++                work { client ->
++                    if (drain) syncQueue(client)
++                    if (state.room?.id == current.id) loadRoom(client, current, scrollToLatest = false)
++                }
++            } else if (current == null && (dirtyInbox || drain)) {
++                dirtyInbox = false
++                work { client ->
++                    if (drain) syncQueue(client)
++                    loadInbox(client)
++                }
++            }
++        }
++    }
++
++    private fun emitTyping(text: String) {
++        val room = state.room ?: return
++        if (!foreground || !room.canPost || state.joinedRoomId != room.id) return
++        if (text.isBlank()) { stopTyping(); return }
++        val now = SystemClock.elapsedRealtime()
++        if (typingRoom != room.id || now - lastTypingAt >= 1_800L) {
++            connection?.typing(room.id, true)
++            typingRoom = room.id
++            lastTypingAt = now
++        }
++        typingJob?.cancel()
++        typingJob = viewModelScope.launch {
++            delay(1_500)
++            typingJob = null
++            stopTyping()
++        }
++    }
++
++    private fun stopTyping() {
++        typingJob?.cancel()
++        typingJob = null
++        typingRoom?.let { connection?.typing(it, false) }
++        typingRoom = null
++        lastTypingAt = 0L
++    }
++
++    override fun onCleared() {
++        foreground = false
++        stopRealtime()
++        super.onCleared()
++    }
++
+@@ -170,0 +392 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
++        beginRealtime()
+@@ -339 +561,6 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
+-        state = state.copy(room = null, messages = emptyList(), composer = "", replyTarget = null, olderCursor = null, unreadCount = null, notice = null)
++        stopTyping()
++        state.room?.id?.let { connection?.leave(it) }
++        dirtyRoom = null
++        lastDeliveredRoom = null
++        lastDeliveredId = null
++        state = state.copy(joinedRoomId = null, typingUsers = emptySet(), room = null, messages = emptyList(), composer = "", replyTarget = null, olderCursor = null, unreadCount = null, notice = null)
+@@ -344 +571,4 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
+-        if (!state.busy) state = state.copy(composer = text.take(2000))
++        if (!state.busy) {
++            state = state.copy(composer = text.take(2000))
++            emitTyping(state.composer)
++        }
+@@ -405,0 +636 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
++            stopTyping()
+@@ -443,0 +675 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
++        val accountId = state.identity?.id ?: return
+@@ -445 +677 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
+-        state = state.copy(chats = chats, groupCreateUncertain = false)
++        if (state.identity?.id == accountId) state = state.copy(chats = chats, groupCreateUncertain = false)
+@@ -517 +749 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
+-    private suspend fun loadRoom(api: VirexoApi, room: Chat) {
++    private suspend fun loadRoom(api: VirexoApi, room: Chat, scrollToLatest: Boolean = true) {
+@@ -521,0 +754 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
++        if (state.identity?.id != accountId || state.room?.id != room.id) return
+@@ -526 +759,2 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
+-            olderCursor = page.next, unreadCount = page.unreadCount, latestRevision = state.latestRevision + 1,
++            olderCursor = page.next, unreadCount = page.unreadCount,
++            latestRevision = state.latestRevision + if (scrollToLatest) 1 else 0,
+@@ -529,0 +764,10 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
++        if (foreground) {
++            if (state.joinedRoomId != room.id) connection?.join(room.id)
++            else page.messages.lastOrNull { it.senderId != accountId && !it.deleted }?.let {
++                if (lastDeliveredRoom != room.id || lastDeliveredId != it.id) {
++                    connection?.delivered(room.id, it.id)
++                    lastDeliveredRoom = room.id
++                    lastDeliveredId = it.id
++                }
++            }
++        }
+@@ -575,0 +820,5 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
++                if (state.identity == null) stopRealtime()
++                else if (foreground) {
++                    beginRealtime()
++                    scheduleLiveRefresh()
++                }
+diff --git a/apps/android/app/src/main/kotlin/com/virexo/app/MainActivity.kt b/apps/android/app/src/main/kotlin/com/virexo/app/MainActivity.kt
+index 6cc2327..65b32da 100644
+--- a/apps/android/app/src/main/kotlin/com/virexo/app/MainActivity.kt
++++ b/apps/android/app/src/main/kotlin/com/virexo/app/MainActivity.kt
+@@ -8,0 +9 @@ import androidx.activity.enableEdgeToEdge
++import androidx.activity.viewModels
+@@ -30,0 +32,12 @@ class MainActivity : ComponentActivity() {
++    private val chatModel: ChatViewModel by viewModels()
++
++    override fun onStart() {
++        super.onStart()
++        chatModel.setForeground(true)
++    }
++
++    override fun onStop() {
++        chatModel.setForeground(false)
++        super.onStop()
++    }
++
+@@ -36 +49 @@ class MainActivity : ComponentActivity() {
+-            MaterialTheme(colorScheme = color) { VirexoScreen() }
++            MaterialTheme(colorScheme = color) { VirexoScreen(chatModel) }
+@@ -79,0 +93,8 @@ private fun VirexoScreen(model: ChatViewModel = viewModel()) {
++            if (ui.identity != null) Text(
++                when (ui.realtimeStatus) {
++                    RealtimeStatus.OFFLINE -> "Offline"
++                    RealtimeStatus.CONNECTING -> "Connecting"
++                    RealtimeStatus.RECONNECTING -> "Reconnecting"
++                    RealtimeStatus.CONNECTED -> if (ui.room != null && ui.joinedRoomId != ui.room.id) "Connecting chat" else "Connected"
++                }, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(top = 4.dp),
++            )
+@@ -266,0 +288,4 @@ private fun ConversationPane(ui: ChatUi, model: ChatViewModel) {
++        if (ui.typingUsers.isNotEmpty()) Text(
++            if (ui.typingUsers.size == 1) "Someone is typing…" else "${ui.typingUsers.size} people are typing…",
++            style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = 4.dp),
++        )
+diff --git a/apps/android/transport/build.gradle.kts b/apps/android/transport/build.gradle.kts
+index e67a9dd..50d1c90 100644
+--- a/apps/android/transport/build.gradle.kts
++++ b/apps/android/transport/build.gradle.kts
+@@ -13,0 +14,2 @@ dependencies {
++    implementation("io.socket:socket.io-client:2.1.2")
++    implementation("com.squareup.okhttp3:okhttp:4.12.0")
+diff --git a/apps/android/transport/src/main/kotlin/com/virexo/transport/RealtimeConnection.kt b/apps/android/transport/src/main/kotlin/com/virexo/transport/RealtimeConnection.kt
+new file mode 100644
+index 0000000..1bb5d9f
+--- /dev/null
++++ b/apps/android/transport/src/main/kotlin/com/virexo/transport/RealtimeConnection.kt
+@@ -0,0 +1,182 @@
++package com.virexo.transport
++
++import io.socket.client.AckWithTimeout
++import io.socket.client.IO
++import io.socket.client.Socket
++import okhttp3.ConnectionSpec
++import okhttp3.OkHttpClient
++import org.json.JSONObject
++import java.net.URI
++import java.util.concurrent.TimeUnit
++import java.util.concurrent.atomic.AtomicBoolean
++import java.util.concurrent.atomic.AtomicLong
++import java.util.concurrent.atomic.AtomicReference
++
++/** Events are invalidation hints, not trusted cached messages. Revalidate data via the API. */
++sealed interface RealtimeEvent {
++    data object Connected : RealtimeEvent
++    data object Disconnected : RealtimeEvent
++    data object ConnectionFailed : RealtimeEvent
++    data class RoomJoined(val roomId: String) : RealtimeEvent
++    data class RoomRejected(val roomId: String) : RealtimeEvent
++    data class RoomChanged(val roomId: String, val kind: String) : RealtimeEvent
++    data class AccessRevoked(val roomId: String) : RealtimeEvent
++    data class Typing(val roomId: String, val userId: String, val active: Boolean) : RealtimeEvent
++}
++
++/**
++ * One fresh authenticated socket per login. Automatic manager reconnection is disabled:
++ * the consumer must obtain a newly server-validated socket after interruption.
++ * Callbacks occur on the socket event thread; dispatch UI changes to the main thread.
++ */
++class RealtimeConnection internal constructor(
++    origin: URI,
++    accessToken: String,
++    private val isCurrent: () -> Boolean,
++    private val observer: (RealtimeEvent) -> Unit,
++) : AutoCloseable {
++    private val closed = AtomicBoolean(false)
++    private val desired = AtomicReference<String?>(null)
++    private val joinGeneration = AtomicLong(0)
++    private val joined = AtomicReference<String?>(null)
++    private val httpClient = OkHttpClient.Builder()
++        .followRedirects(false)
++        .followSslRedirects(false)
++        .connectionSpecs(if (origin.scheme == "https") listOf(ConnectionSpec.MODERN_TLS) else listOf(ConnectionSpec.CLEARTEXT))
++        .connectTimeout(8, TimeUnit.SECONDS)
++        .build()
++    private val socket = IO.socket(origin, IO.Options.builder()
++        .setForceNew(true)
++        .setMultiplex(false)
++        .setReconnection(false)
++        .setTimeout(8_000)
++        .setTransports(arrayOf("websocket"))
++        .setAuth(mapOf("token" to accessToken))
++        .build().apply {
++            callFactory = httpClient
++            webSocketFactory = httpClient
++        })
++
++    init {
++        socket.on(Socket.EVENT_CONNECT) { publish(RealtimeEvent.Connected) }
++        socket.on(Socket.EVENT_DISCONNECT) {
++            joined.set(null)
++            desired.set(null)
++            publish(RealtimeEvent.Disconnected)
++        }
++        socket.on(Socket.EVENT_CONNECT_ERROR) {
++            joined.set(null)
++            desired.set(null)
++            publish(RealtimeEvent.ConnectionFailed)
++        }
++        socket.on("conversation:access_revoked") { args ->
++            val room = roomId(args.firstOrNull()) ?: return@on
++            if (joined.get() == room || desired.get() == room) {
++                joined.compareAndSet(room, null)
++                desired.compareAndSet(room, null)
++            }
++            publish(RealtimeEvent.AccessRevoked(room))
++        }
++        listOf("message:new", "message:edited", "message:deleted", "message:pinned", "message:unpinned",
++            "message:reaction_added", "message:reaction_removed", "receipt:update",
++            "message:read", "message:delivered", "conversation:posting_changed", "unread:update").forEach { name ->
++            socket.on(name) { args ->
++                val room = roomId(args.firstOrNull()) ?: return@on
++                // Most events require room membership; unread changes can arrive in the account room.
++                if (joined.get() == room || name == "unread:update") publish(RealtimeEvent.RoomChanged(room, name))
++            }
++        }
++        socket.on("typing:indicator") { args ->
++            val payload = args.firstOrNull() as? JSONObject ?: return@on
++            val room = roomId(payload) ?: return@on
++            val user = payload.opt("userId") as? String ?: return@on
++            val active = payload.opt("isTyping") as? Boolean ?: return@on
++            if (joined.get() == room && validId(user)) publish(RealtimeEvent.Typing(room, user, active))
++        }
++    }
++
++    internal fun start() {
++        if (!closed.get() && isCurrent()) socket.connect()
++    }
++
++    fun isConnected(): Boolean = !closed.get() && isCurrent() && socket.connected()
++
++    /** Join the single visible room, with server acknowledgement and stale-join protection. */
++    fun join(roomId: String) {
++        require(validId(roomId))
++        if (!isConnected()) return
++        if (joined.get() == roomId && desired.get() == roomId) return
++        val attempt = joinGeneration.incrementAndGet()
++        val previous = desired.getAndSet(roomId)
++        if (previous != null && previous != roomId) leaveOnSocket(previous)
++        joined.set(null)
++        socket.emit("conversation:join", JSONObject().put("conversationId", roomId), object : AckWithTimeout(5_000) {
++            override fun onTimeout() { reject(roomId, attempt) }
++            override fun onSuccess(vararg args: Any?) {
++                val ack = args.firstOrNull() as? JSONObject
++                if (!isConnected() || desired.get() != roomId || joinGeneration.get() != attempt) {
++                    // The room may have been joined after the UI navigated away.
++                    if (desired.get() != roomId && isConnected()) leaveOnSocket(roomId)
++                    return
++                }
++                if (ack?.opt("success") == true && ack.opt("conversationId") == roomId) {
++                    joined.set(roomId)
++                    publish(RealtimeEvent.RoomJoined(roomId))
++                } else reject(roomId, attempt)
++            }
++        })
++    }
++
++    private fun reject(roomId: String, attempt: Long) {
++        if (joinGeneration.get() == attempt && desired.compareAndSet(roomId, null)) {
++            joined.compareAndSet(roomId, null)
++            if (isConnected()) leaveOnSocket(roomId)
++            publish(RealtimeEvent.RoomRejected(roomId))
++        }
++    }
++
++    private fun leaveOnSocket(roomId: String) {
++        socket.emit("conversation:leave", JSONObject().put("conversationId", roomId))
++    }
++
++    fun leave(roomId: String) {
++        if (!validId(roomId)) return
++        if (desired.compareAndSet(roomId, null)) joinGeneration.incrementAndGet()
++        joined.compareAndSet(roomId, null)
++        if (isConnected()) leaveOnSocket(roomId)
++    }
++
++    fun typing(roomId: String, active: Boolean) {
++        if (isConnected() && joined.get() == roomId) {
++            socket.emit(if (active) "typing:start" else "typing:stop", JSONObject().put("conversationId", roomId))
++        }
++    }
++
++    fun delivered(roomId: String, messageId: String) {
++        if (isConnected() && joined.get() == roomId && validId(messageId)) {
++            socket.emit("message:delivered", JSONObject().put("conversationId", roomId).put("messageId", messageId))
++        }
++    }
++
++    private fun publish(event: RealtimeEvent) {
++        if (!closed.get() && isCurrent()) {
++            try { observer(event) } catch (_: RuntimeException) { /* Observer errors must not stop the socket's event loop. */ }
++        }
++    }
++
++    override fun close() {
++        if (!closed.compareAndSet(false, true)) return
++        desired.set(null)
++        joined.set(null)
++        socket.off()
++        socket.disconnect()
++        httpClient.dispatcher.cancelAll()
++        httpClient.connectionPool.evictAll()
++        httpClient.dispatcher.executorService.shutdown()
++    }
++
++    private fun roomId(value: Any?): String? =
++        ((value as? JSONObject)?.opt("conversationId") as? String)?.takeIf(::validId)
++
++    private fun validId(value: String): Boolean = value.matches(Regex("[a-zA-Z0-9_-]{1,128}"))
++}
+diff --git a/apps/android/transport/src/main/kotlin/com/virexo/transport/VirexoApi.kt b/apps/android/transport/src/main/kotlin/com/virexo/transport/VirexoApi.kt
+index 27c4a4d..d3edd78 100644
+--- a/apps/android/transport/src/main/kotlin/com/virexo/transport/VirexoApi.kt
++++ b/apps/android/transport/src/main/kotlin/com/virexo/transport/VirexoApi.kt
+@@ -86,0 +87 @@ class VirexoApi(
++    private var activeRealtime: RealtimeConnection? = null
+@@ -202,0 +204,17 @@ class VirexoApi(
++    /** Create a new socket only for the exact currently authorized account, after API validation. */
++    @Synchronized
++    fun connectRealtime(accountId: String, observer: (RealtimeEvent) -> Unit): RealtimeConnection {
++        val previous = session ?: throw ApiFailure(401, "SIGN_IN_REQUIRED")
++        if (previous.accountId != accountId) throw ApiFailure(401, "SESSION_CHANGED")
++        val verified = resumeSession() ?: throw ApiFailure(401, "SIGN_IN_REQUIRED")
++        val current = session ?: throw ApiFailure(401, "SIGN_IN_REQUIRED")
++        if (verified.id != accountId || current.generation != previous.generation) throw ApiFailure(401, "SESSION_CHANGED")
++        activeRealtime?.close()
++        return RealtimeConnection(URI(originKey), current.accessToken,
++            isCurrent = { session?.generation == current.generation && session?.accountId == accountId },
++            observer = observer).also {
++                activeRealtime = it
++                it.start()
++            }
++    }
++
+@@ -241,0 +260,2 @@ class VirexoApi(
++        activeRealtime?.close()
++        activeRealtime = null
+@@ -252,0 +273,2 @@ class VirexoApi(
++        activeRealtime?.close()
++        activeRealtime = null
+@@ -263,0 +286,2 @@ class VirexoApi(
++            activeRealtime?.close()
++            activeRealtime = null
+@@ -1077,2 +1101 @@ class VirexoApi(
+-                session = null
+-                pendingEmailCode = null
++                clearLocalSession()
+diff --git a/apps/android/transport/src/test/kotlin/com/virexo/transport/RealtimeConnectionTest.kt b/apps/android/transport/src/test/kotlin/com/virexo/transport/RealtimeConnectionTest.kt
+new file mode 100644
+index 0000000..e353889
+--- /dev/null
++++ b/apps/android/transport/src/test/kotlin/com/virexo/transport/RealtimeConnectionTest.kt
+@@ -0,0 +1,130 @@
++package com.virexo.transport
++
++import org.junit.Assume.assumeTrue
++import java.util.concurrent.LinkedBlockingQueue
++import java.util.concurrent.TimeUnit
++import kotlin.test.*
++
++class RealtimeConnectionTest {
++    private class Events {
++        private val queue = LinkedBlockingQueue<RealtimeEvent>()
++        fun publish(event: RealtimeEvent) { queue.offer(event) }
++        fun waitFor(expect: (RealtimeEvent) -> Boolean): RealtimeEvent {
++            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(12)
++            while (true) {
++                val remaining = deadline - System.nanoTime()
++                if (remaining <= 0) fail("Timed out waiting for Socket.IO event")
++                val event = queue.poll(remaining, TimeUnit.NANOSECONDS) ?: fail("Timed out waiting for Socket.IO event")
++                if (expect(event)) return event
++            }
++        }
++        fun countForMillis(millis: Long, expect: (RealtimeEvent) -> Boolean): Int {
++            val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(millis)
++            var count = 0
++            while (true) {
++                val remaining = deadline - System.nanoTime()
++                if (remaining <= 0) return count
++                val event = queue.poll(remaining, TimeUnit.NANOSECONDS) ?: return count
++                if (expect(event)) count++
++            }
++        }
++    }
++
++    @Test fun kotlinSocketsUseRealBackendForMembershipTypingAndExactlyOnceMessageEvents() {
++        val rawOrigin = System.getenv("VIREXO_ANDROID_TEST_ORIGIN")
++        assumeTrue("Disposable local API only", rawOrigin != null)
++        val origin = requireNotNull(rawOrigin)
++        require(origin.matches(Regex("http://127\\.0\\.0\\.1:[0-9]{1,5}")))
++        val password = requireNotNull(System.getenv("VIREXO_ANDROID_TEST_PASSWORD"))
++        val ownerName = requireNotNull(System.getenv("VIREXO_ANDROID_TEST_USER"))
++        fun api() = VirexoApi(origin, allowLocalHttp = true)
++        val owner = api()
++        val peer = api()
++        val outsider = api()
++        val ownerId = owner.login(ownerName, password).id
++        val peerId = peer.login(requireNotNull(System.getenv("VIREXO_ANDROID_TEST_PEER_USER")), password).id
++        val outsiderId = outsider.login(requireNotNull(System.getenv("VIREXO_ANDROID_TEST_OUTSIDER_USER")), password).id
++        val group = owner.createGroup(ownerId, "Synthetic Kotlin realtime room", "", listOf(peerId))
++        val ownerEvents = Events()
++        var peerEvents = Events()
++        val outsiderEvents = Events()
++        assertEquals("SESSION_CHANGED", assertFailsWith<ApiFailure> {
++            owner.connectRealtime(peerId, ownerEvents::publish)
++        }.code)
++        val ownerSocket = owner.connectRealtime(ownerId, ownerEvents::publish)
++        var peerSocket = peer.connectRealtime(peerId, peerEvents::publish)
++        val outsiderSocket = outsider.connectRealtime(outsiderId, outsiderEvents::publish)
++        try {
++            ownerEvents.waitFor { it == RealtimeEvent.Connected }
++            peerEvents.waitFor { it == RealtimeEvent.Connected }
++            outsiderEvents.waitFor { it == RealtimeEvent.Connected }
++            ownerSocket.join(group.id)
++            peerSocket.join(group.id)
++            outsiderSocket.join(group.id)
++            ownerEvents.waitFor { it == RealtimeEvent.RoomJoined(group.id) }
++            peerEvents.waitFor { it == RealtimeEvent.RoomJoined(group.id) }
++            outsiderEvents.waitFor { it == RealtimeEvent.RoomRejected(group.id) }
++            ownerSocket.typing(group.id, true)
++            peerEvents.waitFor { it == RealtimeEvent.Typing(group.id, ownerId, true) }
++            ownerSocket.typing(group.id, false)
++            peerEvents.waitFor { it == RealtimeEvent.Typing(group.id, ownerId, false) }
++            val send = PendingText.create(ownerId, group.id, "Synthetic Kotlin live message", System.currentTimeMillis())
++            val messageId = owner.sendQueuedText(send)
++            assertEquals(messageId, owner.sendQueuedText(send))
++            val created = RealtimeEvent.RoomChanged(group.id, "message:new")
++            ownerEvents.waitFor { it == created }
++            peerEvents.waitFor { it == created }
++            assertEquals(0, ownerEvents.countForMillis(300) { it == created })
++            assertEquals(0, peerEvents.countForMillis(300) { it == created })
++            assertEquals(0, outsiderEvents.countForMillis(300) { it == created })
++            assertEquals(listOf(messageId), peer.recentMessages(group.id).map(ChatMessage::id))
++            peerSocket.delivered(group.id, messageId)
++            ownerEvents.waitFor { event -> event is RealtimeEvent.RoomChanged && event.roomId == group.id &&
++                event.kind in setOf("receipt:update", "message:delivered") }
++            assertEquals("delivered", owner.recentMessages(group.id).single().status)
++
++            // Explicitly disconnect the Kotlin peer, send while absent, and recover through REST
++            // plus a freshly authorized socket; no packet replay from the closed connection.
++            peerSocket.close()
++            val missed = owner.sendText(group.id, "Synthetic Kotlin missed message", "socket-missed-key")
++            ownerEvents.waitFor { it == created }
++            assertFalse(peerSocket.isConnected())
++            assertEquals(listOf(messageId, missed), peer.recentMessages(group.id).map(ChatMessage::id))
++            peerEvents = Events()
++            peerSocket = peer.connectRealtime(peerId, peerEvents::publish)
++            peerEvents.waitFor { it == RealtimeEvent.Connected }
++            peerSocket.join(group.id)
++            peerEvents.waitFor { it == RealtimeEvent.RoomJoined(group.id) }
++            val after = owner.sendText(group.id, "Synthetic Kotlin reconnected message", "socket-reconnected-key")
++            ownerEvents.waitFor { it == created }
++            peerEvents.waitFor { it == created }
++            assertEquals(0, peerEvents.countForMillis(300) { it == created })
++            assertEquals(listOf(messageId, missed, after), peer.recentMessages(group.id).map(ChatMessage::id))
++            owner.removeGroupMember(ownerId, group.id, peerId)
++            peerEvents.waitFor { it == RealtimeEvent.AccessRevoked(group.id) }
++            assertEquals(403, assertFailsWith<ApiFailure> { peer.recentMessages(group.id) }.status)
++            owner.sendText(group.id, "Synthetic after member removal", "socket-after-removal-key")
++            assertEquals(0, peerEvents.countForMillis(400) { it == created })
++            assertTrue(ownerSocket.isConnected())
++            val sameAccount = api()
++            sameAccount.login(ownerName, password)
++            try {
++                val session = owner.loginSessions().single { it.current }
++                assertFalse(sameAccount.revokeLoginSession(session.id))
++                ownerEvents.waitFor { it == RealtimeEvent.Disconnected }
++                assertEquals(401, assertFailsWith<ApiFailure> { owner.conversations() }.status)
++                assertFalse(ownerSocket.isConnected())
++                assertTrue(sameAccount.conversations().any { it.id == group.id })
++            } finally {
++                sameAccount.logout()
++            }
++        } finally {
++            ownerSocket.close()
++            peerSocket.close()
++            outsiderSocket.close()
++            runCatching { owner.logout() }
++            runCatching { peer.logout() }
++            runCatching { outsider.logout() }
++        }
++    }
++}
