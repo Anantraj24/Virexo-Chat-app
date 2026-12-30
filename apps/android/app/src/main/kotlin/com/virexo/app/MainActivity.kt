@@ -64,8 +64,9 @@ private fun VirexoScreen(model: ChatViewModel = viewModel()) {
     LaunchedEffect(ui.identity, ui.restoreLocked, ui.busy, ui.googleCapabilitiesChecked) {
         if (ui.identity == null && !ui.restoreLocked && !ui.busy && !ui.googleCapabilitiesChecked) model.refreshGoogleAvailability()
     }
-    BackHandler(enabled = !ui.busy && (ui.room != null || ui.googleSettingsOpen || ui.devicesOpen || ui.emailCodeMode || ui.queueOpen || ui.savedOpen || ui.communityState != null || ui.directoryMode != null)) {
+    BackHandler(enabled = !ui.busy && (ui.room != null || ui.pushSettingsOpen || ui.googleSettingsOpen || ui.devicesOpen || ui.emailCodeMode || ui.queueOpen || ui.savedOpen || ui.communityState != null || ui.directoryMode != null)) {
         when {
+            ui.pushSettingsOpen -> model.closePushSettings()
             ui.googleSettingsOpen -> model.closeGoogleSettings()
             ui.communityState != null -> model.closeCommunities()
             ui.threadState != null -> model.closeThread()
@@ -86,6 +87,7 @@ private fun VirexoScreen(model: ChatViewModel = viewModel()) {
                 title = { Text(when {
                     ui.directoryMode == NewConversationMode.DIRECT -> "New chat"
                     ui.directoryMode == NewConversationMode.GROUP -> "New group"
+                    ui.pushSettingsOpen -> "Notifications"
                     ui.googleSettingsOpen -> "Sign-in methods"
                     ui.communityState != null -> ui.communityState.selected?.name ?: "Communities"
                     ui.threadState != null -> "Thread"
@@ -98,7 +100,8 @@ private fun VirexoScreen(model: ChatViewModel = viewModel()) {
                     else -> ui.room?.name ?: "Virexo"
                 }) },
                 navigationIcon = {
-                    if (ui.googleSettingsOpen) TextButton(onClick = model::closeGoogleSettings, enabled = !ui.busy && ui.googleAttempt == null) { Text("Back") }
+                    if (ui.pushSettingsOpen) TextButton(onClick = model::closePushSettings, enabled = !ui.busy) { Text("Back") }
+                    else if (ui.googleSettingsOpen) TextButton(onClick = model::closeGoogleSettings, enabled = !ui.busy && ui.googleAttempt == null) { Text("Back") }
                     else if (ui.communityState != null) TextButton(onClick = model::closeCommunities, enabled = !ui.busy) { Text("Back") }
                     else if (ui.threadState != null) TextButton(onClick = model::closeThread, enabled = !ui.busy) { Text("Back") }
                     else if (ui.pollState != null) TextButton(onClick = model::closePolls, enabled = !ui.busy) { Text("Back") }
@@ -111,7 +114,7 @@ private fun VirexoScreen(model: ChatViewModel = viewModel()) {
                     else if (ui.room != null) TextButton(onClick = model::backToInbox, enabled = !ui.busy) { Text("Chats") }
                 },
                 actions = {
-                    if (ui.identity != null && ui.room == null && !ui.googleSettingsOpen && !ui.devicesOpen && !ui.queueOpen && !ui.savedOpen && ui.communityState == null && ui.directoryMode == null) {
+                    if (ui.identity != null && ui.room == null && !ui.pushSettingsOpen && !ui.googleSettingsOpen && !ui.devicesOpen && !ui.queueOpen && !ui.savedOpen && ui.communityState == null && ui.directoryMode == null) {
                         TextButton(onClick = model::logout, enabled = !ui.busy) { Text("Sign out") }
                     }
                 },
@@ -134,6 +137,7 @@ private fun VirexoScreen(model: ChatViewModel = viewModel()) {
                 ui.identity == null -> if (ui.emailCodeMode) {
                     EmailCodeScreen(ui, model::requestCode, model::verifyCode, model::cancelEmailCode)
                 } else LoginScreen(ui.busy || ui.googleAttempt != null, model::login, model::openEmailCode, ui.googleAvailable, model::startGoogleLogin)
+                ui.pushSettingsOpen -> NativePushScreen(ui, model)
                 ui.googleSettingsOpen -> GoogleAccountScreen(ui, model)
                 ui.communityState != null -> CommunityDirectoryScreen(ui, model)
                 ui.threadState != null -> ChannelThreadScreen(ui, model)
@@ -159,7 +163,10 @@ private fun VirexoScreen(model: ChatViewModel = viewModel()) {
                         OutlinedButton(onClick = { model.openDirectory(NewConversationMode.GROUP) },
                             enabled = !ui.busy && !ui.groupCreateUncertain, modifier = Modifier.weight(1f)) { Text("New group") }
                     }
-                    TextButton(onClick = model::openGoogleSettings, enabled = !ui.busy) { Text("Sign-in methods") }
+                    Row {
+                        TextButton(onClick = model::openGoogleSettings, enabled = !ui.busy) { Text("Sign-in methods") }
+                        TextButton(onClick = model::openPushSettings, enabled = !ui.busy) { Text("Notifications") }
+                    }
                     Row {
                         TextButton(onClick = model::openSaved, enabled = !ui.busy) { Text("Saved messages") }
                         TextButton(onClick = model::openCommunities, enabled = !ui.busy) { Text("Communities") }

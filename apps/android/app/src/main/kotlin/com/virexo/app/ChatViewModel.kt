@@ -57,6 +57,9 @@ internal data class ChatUi(
     val googleCapabilitiesChecked: Boolean = false,
     val googleAttempt: GoogleAndroidChallenge? = null,
     val googleSettingsOpen: Boolean = false,
+    val pushSettingsOpen: Boolean = false,
+    val pushServerRegistered: Boolean? = null,
+    val pushConsent: PushConsent? = null,
     val googleLinked: Boolean? = null,
     val replyTarget: ChatMessage? = null,
     val queueOpen: Boolean = false,
@@ -136,6 +139,8 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
 
     fun setForeground(visible: Boolean) {
         foreground = visible
+        NativePush.foreground = visible
+        if (visible) NativePush.clearDisplayed(getApplication<Application>())
         if (visible) beginRealtime()
         else {
             currentManagement()?.let { setManagement(it, it.clear()) }
@@ -372,6 +377,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
     fun forgetSavedSession() {
         if (!state.restoreLocked || state.identity != null) return
         work { api ->
+            NativePush.clearLocal(getApplication<Application>())
             OutboxWork.cancelAll(getApplication<Application>())
             withContext(Dispatchers.IO) { api.forgetSession() }
             state = ChatUi(busy = true, notice = "Saved sign-in removed from this device.")
@@ -424,6 +430,57 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
                         notice = "Google linking was not confirmed. Check your password and start again.")
                 }
             }
+        }
+    }
+
+    fun openPushSettings() {
+        val account = state.identity?.id ?: return
+        if (state.busy || state.room != null || state.pushSettingsOpen) return
+        state = state.copy(pushSettingsOpen = true, pushServerRegistered = null)
+        refreshPushSettings()
+    }
+
+    fun refreshPushSettings() {
+        val account = state.identity?.id ?: return
+        if (state.busy || !state.pushSettingsOpen) return
+        val app = getApplication<Application>()
+        val local = NativePush.consent(app)?.takeIf { it.accountId == account }
+        state = state.copy(pushConsent = local)
+        work { client ->
+            val registered = try { withContext(Dispatchers.IO) { client.androidInstallationRegistered(account) } }
+                catch (failure: ApiFailure) { if (failure.status == 404) null else throw failure }
+            if (state.identity?.id == account && state.pushSettingsOpen) {
+                state = state.copy(pushServerRegistered = registered, pushConsent = NativePush.consent(app)?.takeIf { it.accountId == account })
+            }
+        }
+    }
+
+    fun closePushSettings() {
+        if (state.busy) return
+        state = state.copy(pushSettingsOpen = false, pushConsent = null, pushServerRegistered = null, notice = null)
+        refresh()
+    }
+
+    fun enableNativePush() {
+        val account = state.identity?.id ?: return
+        val app = getApplication<Application>()
+        if (state.busy || !state.pushSettingsOpen || state.pushServerRegistered == null ||
+            !BuildConfig.FIREBASE_CONFIGURED || !NativePush.permit(app)) return
+        work { client ->
+            val queued = NativePush.enable(app, client, account)
+            state = state.copy(pushConsent = NativePush.consent(app), notice =
+                if (queued) "Waiting for Firebase and server registration confirmation." else "Registration could not start. Check configuration and try again.")
+        }
+    }
+
+    fun disableNativePush() {
+        val account = state.identity?.id ?: return
+        if (state.busy || !state.pushSettingsOpen) return
+        val app = getApplication<Application>()
+        work { client ->
+            val revoked = NativePush.disable(app, client, account)
+            state = state.copy(pushConsent = null, pushServerRegistered = if (revoked) false else state.pushServerRegistered,
+                notice = if (revoked) "Background notifications disabled." else "Notifications are disabled on this device; server removal was not confirmed. Retry disable or sign out.")
         }
     }
 
@@ -530,6 +587,16 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
 
     private suspend fun signedIn(api: VirexoApi, identity: Identity) {
         state = ChatUi(identity = identity, busy = true)
+        val app = getApplication<Application>()
+        val consent = NativePush.consent(app)
+        if (consent != null) {
+            if (consent.accountId != identity.id) NativePush.clearLocal(app)
+            else try {
+                val login = withContext(Dispatchers.IO) { api.loginSessions(identity.id).single { it.current }.id }
+                NativePush.refreshRegistration(app, identity.id, login)
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { /* Do not register until the same login can be verified. */ }
+        }
         schedulePending(identity.id)
         beginRealtime()
         syncQueue(api)
@@ -1284,6 +1351,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
                 val accountId = state.identity?.id
                 state = ChatUi(busy = true)
                 if (accountId != null) {
+                    NativePush.clearLocal(getApplication<Application>())
                     OutboxWork.cancel(getApplication<Application>(), accountId)
                     withContext(Dispatchers.IO) { store.discardAccount(accountId) }
                 }
@@ -1299,6 +1367,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
         if (!state.devicesOpen) return
         work { api ->
             withContext(Dispatchers.IO) { api.logoutAll() }
+            NativePush.clearLocal(getApplication<Application>())
             OutboxWork.cancel(getApplication<Application>(), accountId)
             state = ChatUi(busy = true, notice = "All sessions signed out.")
             withContext(Dispatchers.IO) { store.discardAccount(accountId) }
@@ -1602,6 +1671,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
         pendingPicker = null
         pendingExport = null
         val accountId = state.identity?.id
+        NativePush.clearLocal(getApplication<Application>())
         accountId?.let { OutboxWork.cancel(getApplication<Application>(), it) }
         try {
             withContext(Dispatchers.IO) {

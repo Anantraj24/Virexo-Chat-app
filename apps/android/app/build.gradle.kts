@@ -20,6 +20,22 @@ android {
         val base = providers.gradleProperty("virexoApiUrl").orNull.orEmpty()
         require(base.isEmpty() || Regex("^https://[a-zA-Z0-9.-]+(:[0-9]{1,5})?/?$").matches(base))
         buildConfigField("String", "API_ORIGIN", "\"$base\"")
+        val firebaseConfig = mapOf(
+            "google_app_id" to providers.gradleProperty("virexoFirebaseAppId").orNull,
+            "google_api_key" to providers.gradleProperty("virexoFirebaseApiKey").orNull,
+            "gcm_defaultSenderId" to providers.gradleProperty("virexoFirebaseSenderId").orNull,
+            "project_id" to providers.gradleProperty("virexoFirebaseProjectId").orNull,
+        )
+        val firebaseConfigured = firebaseConfig.values.all { !it.isNullOrBlank() }
+        require(firebaseConfigured || firebaseConfig.values.all { it.isNullOrBlank() }) { "Supply all four Firebase Android public configuration values or none." }
+        if (firebaseConfigured) {
+            firebaseConfig.forEach { (name, value) ->
+                val configured = requireNotNull(value)
+                require(configured.matches(Regex("[a-zA-Z0-9_:-]{1,160}"))) { "Invalid Firebase Android configuration." }
+                resValue("string", name, configured)
+            }
+        }
+        buildConfigField("boolean", "FIREBASE_CONFIGURED", firebaseConfigured.toString())
     }
 
     buildTypes {
@@ -40,6 +56,7 @@ dependencies {
     implementation(project(":transport")) { exclude(group = "org.json", module = "json") }
     implementation("androidx.room:room-runtime:2.7.2")
     implementation("androidx.work:work-runtime:2.10.1")
+    implementation("com.google.firebase:firebase-messaging:25.1.2")
     implementation("androidx.credentials:credentials:1.5.0")
     implementation("androidx.credentials:credentials-play-services-auth:1.5.0")
     implementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")

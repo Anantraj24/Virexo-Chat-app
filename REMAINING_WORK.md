@@ -131,3 +131,5 @@ Native Google Credential Manager login, linking and unlinking controls integrate
 Native push backend data-only wake and independent per-account device/browser registration limiter tested locally (21/21). Native Firebase client configuration, actual provider delivery, group/mentions/call wake and device logout/permission lifecycle remain open.
 
 Native FCM candidate staged for isolated Android compilation. Provider config must remain opt-in; actual phone delivery, token/installation lifecycle and background behavior are not verified.
+
+Native FCM optional registration/consent and generic direct-message wake client integrated after isolated Android/regular build success. Firebase provider configuration, actual device permission/lifecycle and delivered notification behavior, group/mention/call wake parity remain unverified/open.

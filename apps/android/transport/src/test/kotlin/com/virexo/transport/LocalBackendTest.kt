@@ -388,7 +388,13 @@ class LocalBackendTest {
         assertTrue(peerTransport.recentMessages(roomId).none { it.content == "Reply to deleted message" })
         peerTransport.logout()
         if (System.getenv("VIREXO_ANDROID_TEST_PUSH") == "true") {
-            assertEquals(false, api.androidInstallationRegistered())
+            assertEquals(false, api.androidInstallationRegistered(identity.id))
+            assertEquals("SESSION_CHANGED", assertFailsWith<ApiFailure> {
+                api.androidInstallationRegistered("other_account")
+            }.code)
+            assertEquals("SESSION_CHANGED", assertFailsWith<ApiFailure> {
+                api.registerAndroidInstallation("SyntheticFcmInstallation01", "other_account")
+            }.code)
             assertTrue(api.registerAndroidInstallation("SyntheticVirexoFid${java.util.UUID.randomUUID().toString().replace("-", "")}"))
             assertTrue(api.androidInstallationRegistered())
             api.revokeAndroidInstallation()

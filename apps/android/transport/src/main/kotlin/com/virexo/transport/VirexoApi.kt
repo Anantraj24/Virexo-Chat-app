@@ -447,8 +447,8 @@ class VirexoApi(
     }
 
     /** The bound bearer identifies this device; raw refresh credentials never leave this transport. */
-    fun loginSessions(): List<LoginSession> {
-        val rows = authenticated("GET", "/auth/sessions").array("sessions")
+    fun loginSessions(expectedAccountId: String? = null): List<LoginSession> {
+        val rows = authenticated("GET", "/auth/sessions", expectedAccountId = expectedAccountId).array("sessions")
         if (rows.size > 50) throw ApiFailure(0, "INVALID_RESPONSE")
         val sessions = rows.map { item ->
             val row = item as? JsonObject ?: throw ApiFailure(0, "INVALID_RESPONSE")
@@ -939,17 +939,17 @@ class VirexoApi(
     }
 
     /** Call only after the user opts in; FCM permission and installation discovery belong to the app. */
-    fun registerAndroidInstallation(installationId: String): Boolean {
+    fun registerAndroidInstallation(installationId: String, expectedAccountId: String? = null): Boolean {
         require(installationId.matches(Regex("[a-zA-Z0-9_-]{20,128}")))
         return readRegistration(authenticated("PUT", "/push/devices/current", buildJsonObject {
             put("installationId", installationId)
-        }))
+        }, expectedAccountId))
     }
 
-    fun androidInstallationRegistered(): Boolean = readRegistration(authenticated("GET", "/push/devices/current"))
+    fun androidInstallationRegistered(expectedAccountId: String? = null): Boolean = readRegistration(authenticated("GET", "/push/devices/current", expectedAccountId = expectedAccountId))
 
-    fun revokeAndroidInstallation() {
-        authenticated("DELETE", "/push/devices/current")
+    fun revokeAndroidInstallation(expectedAccountId: String? = null) {
+        authenticated("DELETE", "/push/devices/current", expectedAccountId = expectedAccountId)
     }
 
     private fun readRegistration(data: JsonObject): Boolean =
