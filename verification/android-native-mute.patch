@@ -1,0 +1,208 @@
+diff --git a/apps/android/app/src/main/kotlin/com/virexo/app/ChatViewModel.kt b/apps/android/app/src/main/kotlin/com/virexo/app/ChatViewModel.kt
+index d72c8bb..734129b 100644
+--- a/apps/android/app/src/main/kotlin/com/virexo/app/ChatViewModel.kt
++++ b/apps/android/app/src/main/kotlin/com/virexo/app/ChatViewModel.kt
+@@ -119,0 +120 @@ internal data class ChatUi(
++    val muteState: ConversationMuteState? = null,
+@@ -217 +218 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
+-            galleryState = state.galleryState?.clear())
++            galleryState = state.galleryState?.clear(), muteState = null)
+@@ -273 +274 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
+-            galleryState = state.galleryState?.clear())
++            galleryState = state.galleryState?.clear(), muteState = null)
+@@ -313 +314 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
+-                state = state.copy(joinedRoomId = null, typingUsers = emptySet(), room = null, forwardText = null, reportDraft = null, syncedDraft = null, draftSyncNotice = null, cachedHistory = false, cachedAt = null, groupState = null, threadState = null, pollState = null, searchState = null, galleryState = null, mediaDraft = null, imagePreview = null, reactionUncertain = emptySet(),
++                state = state.copy(joinedRoomId = null, typingUsers = emptySet(), room = null, forwardText = null, reportDraft = null, syncedDraft = null, draftSyncNotice = null, cachedHistory = false, cachedAt = null, groupState = null, threadState = null, pollState = null, searchState = null, galleryState = null, muteState = null, mediaDraft = null, imagePreview = null, reactionUncertain = emptySet(),
+@@ -333 +334 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
+-                    state = state.copy(room = null, forwardText = null, reportDraft = null, syncedDraft = null, draftSyncNotice = null, cachedHistory = false, cachedAt = null, groupState = null, threadState = null, pollState = null, searchState = null, galleryState = null, mediaDraft = null, imagePreview = null, reactionUncertain = emptySet(), joinedRoomId = null, typingUsers = emptySet(),
++                    state = state.copy(room = null, forwardText = null, reportDraft = null, syncedDraft = null, draftSyncNotice = null, cachedHistory = false, cachedAt = null, groupState = null, threadState = null, pollState = null, searchState = null, galleryState = null, muteState = null, mediaDraft = null, imagePreview = null, reactionUncertain = emptySet(), joinedRoomId = null, typingUsers = emptySet(),
+@@ -982 +983 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
+-            room = room, forwardText = null, reportDraft = null, syncedDraft = null, draftSyncNotice = null, cachedHistory = false, cachedAt = null, groupState = null, threadState = null, pollState = null, searchState = null, galleryState = null, mediaDraft = null, imagePreview = null, reactionUncertain = emptySet(), messages = emptyList(), composer = "", replyTarget = null, olderCursor = null, unreadCount = null)
++            room = room, forwardText = null, reportDraft = null, syncedDraft = null, draftSyncNotice = null, cachedHistory = false, cachedAt = null, groupState = null, threadState = null, pollState = null, searchState = null, galleryState = null, muteState = null, mediaDraft = null, imagePreview = null, reactionUncertain = emptySet(), messages = emptyList(), composer = "", replyTarget = null, olderCursor = null, unreadCount = null)
+@@ -1237 +1238 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
+-                state = state.copy(room = null, forwardText = null, reportDraft = null, syncedDraft = null, draftSyncNotice = null, cachedHistory = false, cachedAt = null, groupState = null, threadState = null, pollState = null, searchState = null, galleryState = null, messages = emptyList(),
++                state = state.copy(room = null, forwardText = null, reportDraft = null, syncedDraft = null, draftSyncNotice = null, cachedHistory = false, cachedAt = null, groupState = null, threadState = null, pollState = null, searchState = null, galleryState = null, muteState = null, messages = emptyList(),
+@@ -1244,0 +1246,35 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
++    fun openConversationMute() {
++        val account = state.identity?.id ?: return
++        val roomId = state.room?.id ?: return
++        if (!foreground || state.busy || state.cachedHistory || state.mediaDraft != null || voiceDraft != null ||
++            state.imagePreview != null || state.forwardText != null || state.reportDraft != null || calls.state.call != null) return
++        state = state.copy(muteState = ConversationMuteState(account, roomId))
++        refreshConversationMute()
++    }
++
++    fun closeConversationMute() {
++        if (state.busy) return
++        state = state.copy(muteState = null, notice = null)
++    }
++
++    fun refreshConversationMute() = loadConversationMute(null)
++
++    fun changeConversationMute(muted: Boolean) = loadConversationMute(muted)
++
++    private fun loadConversationMute(requested: Boolean?) {
++        val old = state.muteState ?: return
++        if (!foreground || state.busy || state.cachedHistory || !old.scoped(state.identity?.id, state.room?.id)) return
++        if (requested != null && (old.muted == null || requested == old.muted)) return
++        val loading = old.copy(muted = null, requestId = java.util.UUID.randomUUID())
++        state = state.copy(muteState = loading)
++        work { client ->
++            val confirmed = withContext(Dispatchers.IO) {
++                if (requested == null) client.conversationMuted(loading.accountId, loading.roomId)
++                else client.setConversationMuted(loading.accountId, loading.roomId, requested)
++            }
++            if (foreground && state.muteState === loading && loading.scoped(state.identity?.id, state.room?.id)) {
++                state = state.copy(muteState = loading.copy(muted = confirmed))
++            }
++        }
++    }
++
+@@ -1735 +1771 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
+-        state = state.copy(room = room, forwardText = null, reportDraft = null, syncedDraft = null, draftSyncNotice = null, cachedHistory = false, cachedAt = null, groupState = null, threadState = null, pollState = null, searchState = null, galleryState = null, mediaDraft = null, imagePreview = null, reactionUncertain = emptySet(), messages = emptyList(), composer = "", replyTarget = null, olderCursor = null, unreadCount = null)
++        state = state.copy(room = room, forwardText = null, reportDraft = null, syncedDraft = null, draftSyncNotice = null, cachedHistory = false, cachedAt = null, groupState = null, threadState = null, pollState = null, searchState = null, galleryState = null, muteState = null, mediaDraft = null, imagePreview = null, reactionUncertain = emptySet(), messages = emptyList(), composer = "", replyTarget = null, olderCursor = null, unreadCount = null)
+@@ -1756 +1792 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
+-        state = state.copy(joinedRoomId = null, typingUsers = emptySet(), room = null, forwardText = null, reportDraft = null, syncedDraft = null, draftSyncNotice = null, cachedHistory = false, cachedAt = null, groupState = null, threadState = null, pollState = null, searchState = null, galleryState = null, mediaDraft = null, imagePreview = null, reactionUncertain = emptySet(), messages = emptyList(), composer = "", replyTarget = null, olderCursor = null, unreadCount = null, notice = null)
++        state = state.copy(joinedRoomId = null, typingUsers = emptySet(), room = null, forwardText = null, reportDraft = null, syncedDraft = null, draftSyncNotice = null, cachedHistory = false, cachedAt = null, groupState = null, threadState = null, pollState = null, searchState = null, galleryState = null, muteState = null, mediaDraft = null, imagePreview = null, reactionUncertain = emptySet(), messages = emptyList(), composer = "", replyTarget = null, olderCursor = null, unreadCount = null, notice = null)
+@@ -2327 +2363 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
+-                    state = state.copy(room = null, forwardText = null, reportDraft = null, syncedDraft = null, draftSyncNotice = null, cachedHistory = false, cachedAt = null, groupState = null, threadState = null, pollState = null, searchState = null, galleryState = null, mediaDraft = null, imagePreview = null, reactionUncertain = emptySet(), messages = emptyList(),
++                    state = state.copy(room = null, forwardText = null, reportDraft = null, syncedDraft = null, draftSyncNotice = null, cachedHistory = false, cachedAt = null, groupState = null, threadState = null, pollState = null, searchState = null, galleryState = null, muteState = null, mediaDraft = null, imagePreview = null, reactionUncertain = emptySet(), messages = emptyList(),
+@@ -2531 +2567 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
+-                    state = state.copy(room = null, forwardText = null, reportDraft = null, syncedDraft = null, draftSyncNotice = null, cachedHistory = false, cachedAt = null, groupState = null, threadState = null, pollState = null, searchState = null, galleryState = null, mediaDraft = null, imagePreview = null, reactionUncertain = emptySet(), messages = emptyList(), olderCursor = null,
++                    state = state.copy(room = null, forwardText = null, reportDraft = null, syncedDraft = null, draftSyncNotice = null, cachedHistory = false, cachedAt = null, groupState = null, threadState = null, pollState = null, searchState = null, galleryState = null, muteState = null, mediaDraft = null, imagePreview = null, reactionUncertain = emptySet(), messages = emptyList(), olderCursor = null,
+@@ -2562 +2598 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
+-                    threadState = null, pollState = null, searchState = null, galleryState = null,
++                    threadState = null, pollState = null, searchState = null, galleryState = null, muteState = null,
+@@ -2630 +2666 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
+-                        room = null, forwardText = null, reportDraft = null, syncedDraft = null, draftSyncNotice = null, cachedHistory = false, cachedAt = null, groupState = null, threadState = null, pollState = null, searchState = null, galleryState = null, mediaDraft = null, imagePreview = null, reactionUncertain = emptySet(), messages = emptyList(), composer = "", replyTarget = null, olderCursor = null, unreadCount = null,
++                        room = null, forwardText = null, reportDraft = null, syncedDraft = null, draftSyncNotice = null, cachedHistory = false, cachedAt = null, groupState = null, threadState = null, pollState = null, searchState = null, galleryState = null, muteState = null, mediaDraft = null, imagePreview = null, reactionUncertain = emptySet(), messages = emptyList(), composer = "", replyTarget = null, olderCursor = null, unreadCount = null,
+@@ -2639 +2675 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
+-                state = copy.copy(galleryState = copy.galleryState?.clear(), groupState = copy.groupState?.clear(), threadState = copy.threadState?.clear(),
++                state = copy.copy(galleryState = copy.galleryState?.clear(), muteState = null, groupState = copy.groupState?.clear(), threadState = copy.threadState?.clear(),
+@@ -2643 +2679 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
+-                    searchState = state.searchState?.invalidate(), galleryState = state.galleryState?.clear(), groupState = state.groupState?.clear(),
++                    searchState = state.searchState?.invalidate(), galleryState = state.galleryState?.clear(), muteState = null, groupState = state.groupState?.clear(),
+diff --git a/apps/android/app/src/main/kotlin/com/virexo/app/ConversationMuteScreen.kt b/apps/android/app/src/main/kotlin/com/virexo/app/ConversationMuteScreen.kt
+new file mode 100644
+index 0000000..7b371c6
+--- /dev/null
++++ b/apps/android/app/src/main/kotlin/com/virexo/app/ConversationMuteScreen.kt
+@@ -0,0 +1,35 @@
++package com.virexo.app
++
++import androidx.compose.foundation.layout.*
++import androidx.compose.material3.*
++import androidx.compose.runtime.Composable
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.unit.dp
++import java.util.UUID
++
++internal data class ConversationMuteState(val accountId: String, val roomId: String, val muted: Boolean? = null,
++    val requestId: UUID = UUID.randomUUID()) {
++    fun scoped(account: String?, room: String?): Boolean = accountId == account && roomId == room
++}
++
++@Composable
++internal fun ConversationMuteScreen(ui: ChatUi, model: ChatViewModel) {
++    val preference = ui.muteState ?: return
++    if (!preference.scoped(ui.identity?.id, ui.room?.id) || ui.cachedHistory) return
++    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
++        Text("Message alerts", style = MaterialTheme.typography.titleLarge)
++        Text("Mute new message alerts for this conversation on your account. You can still read and send messages.")
++        val muted = preference.muted
++        Text(when (muted) {
++            true -> "Muted"
++            false -> "Not muted"
++            null -> if (ui.busy) "Checking preference…" else "Preference not confirmed. Refresh to check."
++        }, style = MaterialTheme.typography.titleMedium)
++        if (muted != null) {
++            Button(onClick = { model.changeConversationMute(!muted) }, enabled = !ui.busy,
++                modifier = Modifier.fillMaxWidth()) { Text(if (muted) "Unmute chat" else "Mute chat") }
++        }
++        OutlinedButton(onClick = model::refreshConversationMute, enabled = !ui.busy,
++            modifier = Modifier.fillMaxWidth()) { Text("Refresh preference") }
++    }
++}
+diff --git a/apps/android/app/src/main/kotlin/com/virexo/app/MainActivity.kt b/apps/android/app/src/main/kotlin/com/virexo/app/MainActivity.kt
+index 93f3c7f..88cb3a2 100644
+--- a/apps/android/app/src/main/kotlin/com/virexo/app/MainActivity.kt
++++ b/apps/android/app/src/main/kotlin/com/virexo/app/MainActivity.kt
+@@ -92,0 +93 @@ private fun VirexoScreen(model: ChatViewModel = viewModel()) {
++            ui.muteState != null -> model.closeConversationMute()
+@@ -118,0 +120 @@ private fun VirexoScreen(model: ChatViewModel = viewModel()) {
++                    ui.muteState != null -> "Chat notifications"
+@@ -135,0 +138 @@ private fun VirexoScreen(model: ChatViewModel = viewModel()) {
++                    else if (ui.muteState != null) TextButton(onClick = model::closeConversationMute, enabled = !ui.busy) { Text("Back") }
+@@ -192,0 +196 @@ private fun VirexoScreen(model: ChatViewModel = viewModel()) {
++                ui.muteState != null -> ConversationMuteScreen(ui, model)
+@@ -543 +547,4 @@ private fun ConversationPane(ui: ChatUi, model: ChatViewModel) {
+-        TextButton(onClick = model::openGallery, enabled = !ui.busy && !ui.cachedHistory && ui.mediaDraft == null) { Text("Shared media") }
++        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
++            TextButton(onClick = model::openConversationMute, enabled = !ui.busy && !ui.cachedHistory && ui.mediaDraft == null) { Text("Chat notifications") }
++            TextButton(onClick = model::openGallery, enabled = !ui.busy && !ui.cachedHistory && ui.mediaDraft == null) { Text("Shared media") }
++        }
+diff --git a/apps/android/transport/src/main/kotlin/com/virexo/transport/VirexoApi.kt b/apps/android/transport/src/main/kotlin/com/virexo/transport/VirexoApi.kt
+index 8fcdb86..e36421f 100644
+--- a/apps/android/transport/src/main/kotlin/com/virexo/transport/VirexoApi.kt
++++ b/apps/android/transport/src/main/kotlin/com/virexo/transport/VirexoApi.kt
+@@ -650,0 +651,11 @@ class VirexoApi(
++    fun conversationMuted(accountId: String, chatId: String): Boolean =
++        authenticated("GET", "/conversations/${pathId(chatId)}/notification-preference",
++            expectedAccountId = accountId).requiredBoolean("muted")
++
++    fun setConversationMuted(accountId: String, chatId: String, muted: Boolean): Boolean {
++        val confirmed = authenticated("PUT", "/conversations/${pathId(chatId)}/notification-preference",
++            buildJsonObject { put("muted", muted) }, accountId).requiredBoolean("muted")
++        if (confirmed != muted) throw ApiFailure(0, "INVALID_RESPONSE")
++        return confirmed
++    }
++
+diff --git a/apps/android/transport/src/test/kotlin/com/virexo/transport/ConversationMuteTransportTest.kt b/apps/android/transport/src/test/kotlin/com/virexo/transport/ConversationMuteTransportTest.kt
+new file mode 100644
+index 0000000..754a7c9
+--- /dev/null
++++ b/apps/android/transport/src/test/kotlin/com/virexo/transport/ConversationMuteTransportTest.kt
+@@ -0,0 +1,43 @@
++package com.virexo.transport
++
++import org.junit.Assume.assumeTrue
++import kotlin.test.Test
++import kotlin.test.assertEquals
++import kotlin.test.assertFailsWith
++import kotlin.test.assertFalse
++import kotlin.test.assertTrue
++
++class ConversationMuteTransportTest {
++    @Test fun preferenceIsPrivateAndSharedAcrossSessionsOnlyWhileMember() {
++        val origin = System.getenv("VIREXO_ANDROID_TEST_ORIGIN")
++        assumeTrue("Disposable API only", origin != null)
++        val local = requireNotNull(origin)
++        require(local.matches(Regex("http://127\\.0\\.0\\.1:[0-9]{1,5}")))
++        val password = requireNotNull(System.getenv("VIREXO_ANDROID_TEST_PASSWORD"))
++        val owner = VirexoApi(local, allowLocalHttp = true)
++        val peer = VirexoApi(local, allowLocalHttp = true)
++        val peerDevice = VirexoApi(local, allowLocalHttp = true)
++        val outsider = VirexoApi(local, allowLocalHttp = true)
++        val a = owner.login(requireNotNull(System.getenv("VIREXO_ANDROID_TEST_USER")), password)
++        val peerUser = requireNotNull(System.getenv("VIREXO_ANDROID_TEST_PEER_USER"))
++        val b = peer.login(peerUser, password)
++        assertEquals(b.id, peerDevice.login(peerUser, password).id)
++        val c = outsider.login(requireNotNull(System.getenv("VIREXO_ANDROID_TEST_OUTSIDER_USER")), password)
++        try {
++            val room = owner.createGroup(a.id, "Mute transport fixture", "", listOf(b.id)).id
++            assertFalse(peer.conversationMuted(b.id, room))
++            assertTrue(peer.setConversationMuted(b.id, room, true))
++            assertTrue(peerDevice.conversationMuted(b.id, room))
++            assertFalse(owner.conversationMuted(a.id, room))
++            assertEquals(404, assertFailsWith<ApiFailure> { outsider.setConversationMuted(c.id, room, true) }.status)
++            assertEquals("SESSION_CHANGED", assertFailsWith<ApiFailure> { peer.conversationMuted(a.id, room) }.code)
++            assertFalse(peerDevice.setConversationMuted(b.id, room, false))
++            assertFalse(peer.conversationMuted(b.id, room))
++            owner.removeGroupMember(a.id, room, b.id)
++            assertEquals(404, assertFailsWith<ApiFailure> { peer.conversationMuted(b.id, room) }.status)
++            assertEquals(404, assertFailsWith<ApiFailure> { peerDevice.setConversationMuted(b.id, room, true) }.status)
++        } finally {
++            listOf(owner, peer, peerDevice, outsider).forEach { runCatching { it.logout() } }
++        }
++    }
++}

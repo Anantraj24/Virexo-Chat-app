@@ -793,3 +793,6 @@ Deterministic same-account/room upload-versus-message regression reproduced HTTP
 
 ## Private conversation notification mute
 Gallery integrated Android 52758702338 and regular 52758702315 both passed. The new mute migration and scoped endpoints passed 49/49 actual PostgreSQL regressions and 2/2 web checks on the exact upload-lock-fixed tree; targeted lint and production build passed. Independent previous-schema migration fixture preserved existing synthetic messages and membership; absent mute defaults off, duplicate relation and cascade tested. New real browser scenario is included for hosted CI. No production schema change, real provider delivery or physical device testing was performed.
+
+## Native conversation mute candidate
+Exact guard/apply/reverse and five source-file byte comparisons passed; 30/30 fresh local real Kotlin transport checks, zero failures/errors/skips, three mailbox guards and lint. Actual SDK assembly, lint, unit and instrumentation compilation are pending isolated CI. Native UI/device and provider delivery remain unverified.
