@@ -1,0 +1,596 @@
+diff --git a/apps/android/app/src/main/kotlin/com/virexo/app/AttachmentTarget.kt b/apps/android/app/src/main/kotlin/com/virexo/app/AttachmentTarget.kt
+new file mode 100644
+index 0000000..6518ce8
+--- /dev/null
++++ b/apps/android/app/src/main/kotlin/com/virexo/app/AttachmentTarget.kt
+@@ -0,0 +1,24 @@
++package com.virexo.app
++
++import com.virexo.transport.ChatMessage
++import com.virexo.transport.PrivateAttachment
++
++/** Export only the currently visible attachment from the original signed-in room. */
++internal data class AttachmentTarget(
++    val accountId: String,
++    val roomId: String,
++    val messageId: String,
++    val attachment: PrivateAttachment,
++) {
++    fun matches(account: String?, room: String?, messages: List<ChatMessage>): Boolean =
++        accountId == account && roomId == room && messages.any { message ->
++            message.id == messageId && !message.deleted && message.privateAttachments.any { it == attachment }
++        }
++
++    fun suggestedFilename(): String {
++        val safe = attachment.filename.map { char ->
++            if (char.code in 32..126 && char !in setOf('/', '\\', ':', '*', '?', '"', '<', '>', '|')) char else '_'
++        }.joinToString("").trim().trim('.').take(160).trim()
++        return safe.ifBlank { "attachment" }
++    }
++}
+diff --git a/apps/android/app/src/main/kotlin/com/virexo/app/ChatViewModel.kt b/apps/android/app/src/main/kotlin/com/virexo/app/ChatViewModel.kt
+index 5f3c071..f07069d 100644
+--- a/apps/android/app/src/main/kotlin/com/virexo/app/ChatViewModel.kt
++++ b/apps/android/app/src/main/kotlin/com/virexo/app/ChatViewModel.kt
+@@ -3,0 +4,4 @@ import android.app.Application
++import android.net.Uri
++import android.graphics.Bitmap
++import android.graphics.BitmapFactory
++import android.provider.OpenableColumns
+@@ -31,0 +36,2 @@ internal enum class RealtimeStatus { OFFLINE, CONNECTING, CONNECTED, RECONNECTIN
++internal data class AttachmentImagePreview(val target: AttachmentTarget, val bitmap: Bitmap)
++
+@@ -62,0 +69,2 @@ internal data class ChatUi(
++    val mediaDraft: MediaDraftState? = null,
++    val imagePreview: AttachmentImagePreview? = null,
+@@ -98,0 +107,2 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
++    private var pendingPicker: Pair<String, String>? = null
++    private var pendingExport: AttachmentTarget? = null
+@@ -214 +224,3 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
+-                state = state.copy(joinedRoomId = null, typingUsers = emptySet(), room = null,
++                pendingPicker = null
++                pendingExport = null
++                state = state.copy(joinedRoomId = null, typingUsers = emptySet(), room = null, mediaDraft = null, imagePreview = null,
+@@ -222 +234,3 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
+-                    state = state.copy(room = null, joinedRoomId = null, typingUsers = emptySet(),
++                    pendingPicker = null
++                    pendingExport = null
++                    state = state.copy(room = null, mediaDraft = null, imagePreview = null, joinedRoomId = null, typingUsers = emptySet(),
+@@ -501 +515 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
+-            room = room, messages = emptyList(), composer = "", replyTarget = null, olderCursor = null, unreadCount = null)
++            room = room, mediaDraft = null, imagePreview = null, messages = emptyList(), composer = "", replyTarget = null, olderCursor = null, unreadCount = null)
+@@ -555 +569 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
+-        state = state.copy(room = room, messages = emptyList(), composer = "", replyTarget = null, olderCursor = null, unreadCount = null)
++        state = state.copy(room = room, mediaDraft = null, imagePreview = null, messages = emptyList(), composer = "", replyTarget = null, olderCursor = null, unreadCount = null)
+@@ -560,0 +575,6 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
++        if (state.mediaDraft != null) {
++            state = state.copy(notice = "Send or remove the selected attachment before leaving this chat.")
++            return
++        }
++        pendingPicker = null
++        pendingExport = null
+@@ -566 +586 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
+-        state = state.copy(joinedRoomId = null, typingUsers = emptySet(), room = null, messages = emptyList(), composer = "", replyTarget = null, olderCursor = null, unreadCount = null, notice = null)
++        state = state.copy(joinedRoomId = null, typingUsers = emptySet(), room = null, mediaDraft = null, imagePreview = null, messages = emptyList(), composer = "", replyTarget = null, olderCursor = null, unreadCount = null, notice = null)
+@@ -571 +591 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
+-        if (!state.busy) {
++        if (!state.busy && state.mediaDraft?.attempt == null) {
+@@ -578 +598 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
+-        if (state.busy || state.room == null || state.room?.canPost != true) return
++        if (state.busy || state.mediaDraft != null || state.room == null || state.room?.canPost != true) return
+@@ -624,0 +645,187 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
++    fun previewAttachment(messageId: String, attachmentId: String) {
++        val account = state.identity?.id ?: return
++        val roomId = state.room?.id ?: return
++        val message = state.messages.firstOrNull { it.id == messageId && !it.deleted } ?: return
++        val attachment = message.privateAttachments.singleOrNull { it.id == attachmentId && it.type == "image" } ?: return
++        val target = AttachmentTarget(account, roomId, messageId, attachment)
++        work { client ->
++            val bitmap = try {
++                withContext(Dispatchers.IO) {
++                    val content = client.readPrivateAttachment(account, attachment)
++                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
++                    BitmapFactory.decodeByteArray(content.bytes, 0, content.bytes.size, bounds)
++                    val sample = ImagePreviewPolicy.sampleSize(bounds.outWidth, bounds.outHeight)
++                    val options = BitmapFactory.Options().apply { inSampleSize = sample }
++                    val decoded = BitmapFactory.decodeByteArray(content.bytes, 0, content.bytes.size, options)
++                        ?: throw IllegalArgumentException("Cannot preview this image.")
++                    if (decoded.width > 1600 || decoded.height > 1600) {
++                        decoded.recycle()
++                        throw IllegalArgumentException("Image preview is too large.")
++                    }
++                    decoded
++                }
++            } catch (failure: IllegalArgumentException) {
++                state = state.copy(notice = failure.message ?: "Cannot preview this image.")
++                return@work
++            }
++            if (target.matches(state.identity?.id, state.room?.id, state.messages)) {
++                state = state.copy(imagePreview = AttachmentImagePreview(target, bitmap))
++            } else bitmap.recycle()
++        }
++    }
++
++    fun closeImagePreview() {
++        // Compose may still be rendering the old bitmap; do not recycle it manually here.
++        state = state.copy(imagePreview = null)
++    }
++
++    fun beginAttachmentExport(messageId: String, attachmentId: String): String? {
++        val account = state.identity?.id ?: return null
++        val roomId = state.room?.id ?: return null
++        if (state.busy || pendingExport != null || pendingPicker != null) return null
++        val message = state.messages.firstOrNull { it.id == messageId && !it.deleted } ?: return null
++        val attachment = message.privateAttachments.singleOrNull { it.id == attachmentId } ?: return null
++        val target = AttachmentTarget(account, roomId, messageId, attachment)
++        pendingExport = target
++        return target.suggestedFilename()
++    }
++
++    fun exportAttachment(uri: Uri?) {
++        val target = pendingExport
++        pendingExport = null
++        if (uri == null || target == null || uri.scheme != "content") return
++        if (!target.matches(state.identity?.id, state.room?.id, state.messages) || state.busy) {
++            state = state.copy(notice = "The conversation changed. Select the attachment again.")
++            return
++        }
++        work { client ->
++            val content = withContext(Dispatchers.IO) {
++                // Downloads are authenticated and server membership checked, including deleted-message access.
++                client.readPrivateAttachment(target.accountId, target.attachment)
++            }
++            if (!target.matches(state.identity?.id, state.room?.id, state.messages)) return@work
++            try {
++                withContext(Dispatchers.IO) {
++                    val resolver = getApplication<Application>().contentResolver
++                    resolver.openOutputStream(uri, "w")?.use { output -> output.write(content.bytes) }
++                        ?: throw java.io.IOException("Unable to open destination.")
++                }
++                if (target.matches(state.identity?.id, state.room?.id, state.messages)) {
++                    state = state.copy(notice = "File copy saved to your selected location.")
++                }
++            } catch (cancelled: CancellationException) {
++                throw cancelled
++            } catch (_: Exception) {
++                state = state.copy(notice = "Could not save the file. The selected location may contain a partial copy.")
++            }
++        }
++    }
++
++    fun beginMediaPicker(): Boolean {
++        val account = state.identity?.id ?: return false
++        val room = state.room?.takeIf { it.canPost } ?: return false
++        if (state.busy || state.mediaDraft != null || state.replyTarget != null || pendingPicker != null || pendingExport != null) return false
++        pendingPicker = account to room.id
++        return true
++    }
++
++    fun selectMedia(uri: Uri?) {
++        val scope = pendingPicker
++        pendingPicker = null
++        if (uri == null || scope == null) return
++        val (account, roomId) = scope
++        if (state.identity?.id != account || state.room?.id != roomId || state.room?.canPost != true) return
++        if (state.busy || state.mediaDraft != null || state.replyTarget != null) {
++            state = state.copy(notice = "The chat changed while choosing a file. Choose it again.")
++            return
++        }
++        if (uri.scheme != "content") {
++            state = state.copy(notice = "Choose a file from the Android document picker.")
++            return
++        }
++        work { client ->
++            val draft = try {
++                withContext(Dispatchers.IO) {
++                    val resolver = getApplication<Application>().contentResolver
++                    val mime = resolver.getType(uri) ?: throw IllegalArgumentException("Unsupported file type.")
++                    var displayName: String? = null
++                    var size: Long? = null
++                    resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { cursor ->
++                        if (cursor.moveToFirst()) {
++                            val nameColumn = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
++                            if (nameColumn >= 0 && !cursor.isNull(nameColumn)) displayName = cursor.getString(nameColumn)
++                            val sizeColumn = cursor.getColumnIndex(OpenableColumns.SIZE)
++                            if (sizeColumn >= 0 && !cursor.isNull(sizeColumn)) size = cursor.getLong(sizeColumn).takeIf { it >= 0 }
++                        }
++                    }
++                    val filename = MediaSelection.filename(displayName, mime)
++                    val bytes = MediaSelection.read(resolver.openInputStream(uri)
++                        ?: throw IllegalArgumentException("Could not read the selected file."), size)
++                    client.uploadPrivateDraft(account, roomId, filename, mime, bytes)
++                }
++            } catch (failure: IllegalArgumentException) {
++                state = state.copy(notice = failure.message ?: "Cannot attach this file.")
++                return@work
++            }
++            if (state.identity?.id == account && state.room?.id == roomId && state.room?.canPost == true) {
++                state = state.copy(mediaDraft = MediaDraftState(draft), notice = "Attachment ready. Send when you are ready.")
++            } else {
++                // Do not expose a late upload in a different account/chat. Server cleanup also expires drafts.
++                withContext(Dispatchers.IO) {
++                    try { client.discardPrivateDraft(draft) } catch (cancelled: CancellationException) { throw cancelled }
++                    catch (_: Exception) { }
++                }
++            }
++        }
++    }
++
++    fun removeMedia() {
++        val selected = state.mediaDraft ?: return
++        if (!selected.matches(state.identity?.id, state.room?.id) || state.busy) return
++        if (selected.attempt != null) {
++            // An ambiguous send may already be committed. Never claim this removes a sent message.
++            state = state.copy(mediaDraft = null, composer = "", notice = "Local retry discarded. Refresh messages to check whether it was sent.")
++            return
++        }
++        work { client ->
++            withContext(Dispatchers.IO) { client.discardPrivateDraft(selected.draft) }
++            if (state.mediaDraft == selected) state = state.copy(mediaDraft = null)
++        }
++    }
++
++    private fun sendMedia(room: Chat, account: Identity, selected: MediaDraftState) {
++        if (!selected.matches(account.id, room.id) || state.busy || state.replyTarget != null) return
++        val prepared = selected.prepare(state.composer)
++        val attempt = checkNotNull(prepared.attempt)
++        work { client ->
++            if (!selected.matches(state.identity?.id, state.room?.id) || state.mediaDraft != selected || state.room?.canPost != true) return@work
++            // Preserve the exact claim ticket, caption and idempotency key before the write.
++            state = state.copy(mediaDraft = prepared)
++            try {
++                withContext(Dispatchers.IO) {
++                    client.sendPrivateMessage(account.id, room.id, attempt.caption, attempt.key, listOf(prepared.draft))
++                }
++            } catch (failure: ApiFailure) {
++                if (failure.status !in setOf(403, 404, 409, 410)) throw failure
++                // A missing/expired claim is distinct from losing room access. Revalidate before retaining details.
++                try {
++                    loadRoom(client, room, scrollToLatest = false)
++                } catch (cancelled: CancellationException) {
++                    throw cancelled
++                } catch (check: Exception) {
++                    state = state.copy(room = null, mediaDraft = null, imagePreview = null, messages = emptyList(),
++                        olderCursor = null, unreadCount = null, replyTarget = null, composer = "")
++                    throw check
++                }
++                if (state.mediaDraft == prepared) state = state.copy(
++                    notice = "Attachment send was not confirmed. Check the conversation before retrying or forgetting it.")
++                return@work
++            }
++            if (state.identity?.id == account.id && state.room?.id == room.id && state.mediaDraft == prepared) {
++                stopTyping()
++                state = state.copy(mediaDraft = null, composer = "")
++                loadRoom(client, room)
++            }
++        }
++    }
++
+@@ -628,0 +836 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
++        state.mediaDraft?.let { sendMedia(room, account, it); return }
+@@ -643,0 +852,2 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
++        pendingPicker = null
++        pendingExport = null
+@@ -735 +945 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
+-                    state = state.copy(room = null, messages = emptyList(), olderCursor = null,
++                    state = state.copy(room = null, mediaDraft = null, imagePreview = null, messages = emptyList(), olderCursor = null,
+@@ -743 +953,3 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
+-                state = state.copy(messages = state.messages.map { if (it.id == updated.id) updated else it },
++                val updatedMessages = state.messages.map { if (it.id == updated.id) updated else it }
++                state = state.copy(messages = updatedMessages,
++                    imagePreview = state.imagePreview?.takeIf { it.target.matches(accountId, room.id, updatedMessages) },
+@@ -758,0 +971,2 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
++            mediaDraft = state.mediaDraft?.takeIf { details.canPost && it.matches(accountId, room.id) },
++            imagePreview = state.imagePreview?.takeIf { it.target.matches(accountId, room.id, page.messages) },
+@@ -806 +1020 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
+-                        room = null, messages = emptyList(), composer = "", replyTarget = null, olderCursor = null, unreadCount = null,
++                        room = null, mediaDraft = null, imagePreview = null, messages = emptyList(), composer = "", replyTarget = null, olderCursor = null, unreadCount = null,
+@@ -820 +1034 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
+-                if (state.identity == null) stopRealtime()
++                if (state.identity == null) { pendingPicker = null; pendingExport = null; stopRealtime() }
+diff --git a/apps/android/app/src/main/kotlin/com/virexo/app/ImagePreviewPolicy.kt b/apps/android/app/src/main/kotlin/com/virexo/app/ImagePreviewPolicy.kt
+new file mode 100644
+index 0000000..4c1b40d
+--- /dev/null
++++ b/apps/android/app/src/main/kotlin/com/virexo/app/ImagePreviewPolicy.kt
+@@ -0,0 +1,15 @@
++package com.virexo.app
++
++internal object ImagePreviewPolicy {
++    private const val maxSide = 1600
++    private const val maxSourcePixels = 40_000_000L
++
++    fun sampleSize(width: Int, height: Int): Int {
++        require(width > 0 && height > 0 && width.toLong() * height.toLong() <= maxSourcePixels) {
++            "Image is too large or cannot be previewed."
++        }
++        var sample = 1
++        while ((maxOf(width, height).toLong() + sample - 1) / sample > maxSide) sample *= 2
++        return sample
++    }
++}
+diff --git a/apps/android/app/src/main/kotlin/com/virexo/app/MainActivity.kt b/apps/android/app/src/main/kotlin/com/virexo/app/MainActivity.kt
+index 65b32da..592c5da 100644
+--- a/apps/android/app/src/main/kotlin/com/virexo/app/MainActivity.kt
++++ b/apps/android/app/src/main/kotlin/com/virexo/app/MainActivity.kt
+@@ -6,0 +7,2 @@ import androidx.activity.compose.BackHandler
++import androidx.activity.compose.rememberLauncherForActivityResult
++import androidx.activity.result.contract.ActivityResultContracts
+@@ -10,0 +13 @@ import androidx.compose.foundation.isSystemInDarkTheme
++import androidx.compose.foundation.Image
+@@ -20,0 +24,2 @@ import androidx.compose.ui.Modifier
++import androidx.compose.ui.graphics.asImageBitmap
++import androidx.compose.ui.layout.ContentScale
+@@ -217,0 +223,3 @@ private fun ConversationPane(ui: ChatUi, model: ChatViewModel) {
++    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { model.selectMedia(it) }
++    val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { model.exportAttachment(it) }
++    var confirmRemoveMedia by remember(room.id, account.id) { mutableStateOf(false) }
+@@ -259 +267,16 @@ private fun ConversationPane(ui: ChatUi, model: ChatViewModel) {
+-                            Text(if (message.deleted) "Message deleted" else message.content)
++                            if (message.deleted || message.content.isNotBlank()) Text(if (message.deleted) "Message deleted" else message.content)
++                            if (!message.deleted) message.privateAttachments.forEach { attachment ->
++                                Text("${attachment.filename} · ${(attachment.size + 1023) / 1024} KiB",
++                                    style = MaterialTheme.typography.bodyMedium)
++                                if (attachment.type == "image") {
++                                    TextButton(onClick = { model.previewAttachment(message.id, attachment.id) }, enabled = !ui.busy) {
++                                        Text("Preview image")
++                                    }
++                                }
++                                TextButton(onClick = {
++                                    model.beginAttachmentExport(message.id, attachment.id)?.let { filename ->
++                                        try { export.launch(filename) }
++                                        catch (_: android.content.ActivityNotFoundException) { model.exportAttachment(null) }
++                                    }
++                                }, enabled = !ui.busy) { Text("Save a copy") }
++                            }
+@@ -306,0 +330,17 @@ private fun ConversationPane(ui: ChatUi, model: ChatViewModel) {
++            val selected = ui.mediaDraft
++            if (selected != null) {
++                Text("${selected.draft.filename} · ${(selected.draft.size + 1023) / 1024} KiB",
++                    style = MaterialTheme.typography.bodyMedium)
++                if (selected.attempt != null) Text("Send not confirmed. Retry the same attachment or forget this local attempt.",
++                    style = MaterialTheme.typography.bodySmall)
++                TextButton(onClick = { confirmRemoveMedia = true }, enabled = !ui.busy) {
++                    Text(if (selected.attempt != null) "Forget retry" else "Remove attachment")
++                }
++            } else if (ui.replyTarget == null) {
++                TextButton(onClick = {
++                    if (model.beginMediaPicker()) {
++                        try { picker.launch(MediaSelection.pickerTypes) }
++                        catch (_: android.content.ActivityNotFoundException) { model.selectMedia(null) }
++                    }
++                }, enabled = !ui.busy) { Text("Attach a file (10 MiB max)") }
++            }
+@@ -309,2 +349,3 @@ private fun ConversationPane(ui: ChatUi, model: ChatViewModel) {
+-                    ui.composer, model::editComposer, Modifier.weight(1f),
+-                    label = { Text("Message") }, enabled = !ui.busy,
++                    selected?.attempt?.caption ?: ui.composer, model::editComposer, Modifier.weight(1f),
++                    label = { Text(if (selected == null) "Message" else "Caption (optional)") },
++                    enabled = !ui.busy && selected?.attempt == null,
+@@ -314,2 +355,2 @@ private fun ConversationPane(ui: ChatUi, model: ChatViewModel) {
+-                    enabled = !ui.busy && ui.composer.isNotBlank() && ui.replyTarget?.deleted != true,
+-                ) { Text("Send") }
++                    enabled = !ui.busy && (ui.composer.isNotBlank() || selected != null) && ui.replyTarget?.deleted != true,
++                ) { Text(if (selected?.attempt != null) "Retry" else "Send") }
+@@ -318,0 +360,20 @@ private fun ConversationPane(ui: ChatUi, model: ChatViewModel) {
++    ui.imagePreview?.let { preview ->
++        AlertDialog(
++            onDismissRequest = model::closeImagePreview,
++            title = { Text(preview.target.attachment.filename) },
++            text = { Image(preview.bitmap.asImageBitmap(), contentDescription = "Attachment image preview",
++                modifier = Modifier.fillMaxWidth().heightIn(max = 400.dp), contentScale = ContentScale.Fit) },
++            confirmButton = { TextButton(onClick = model::closeImagePreview) { Text("Close") } },
++        )
++    }
++    if (confirmRemoveMedia && ui.mediaDraft != null) {
++        val attempted = ui.mediaDraft.attempt != null
++        AlertDialog(
++            onDismissRequest = { confirmRemoveMedia = false },
++            title = { Text(if (attempted) "Forget this retry?" else "Remove the attachment?") },
++            text = { Text(if (attempted) "The message may already have reached the server. This only forgets the local retry; refresh messages to check."
++                else "This removes the selected upload, not a sent message.") },
++            confirmButton = { TextButton(onClick = { confirmRemoveMedia = false; model.removeMedia() }, enabled = !ui.busy) { Text("Remove") } },
++            dismissButton = { TextButton(onClick = { confirmRemoveMedia = false }) { Text("Cancel") } },
++        )
++    }
+diff --git a/apps/android/app/src/main/kotlin/com/virexo/app/MediaDraftState.kt b/apps/android/app/src/main/kotlin/com/virexo/app/MediaDraftState.kt
+new file mode 100644
+index 0000000..2b2b363
+--- /dev/null
++++ b/apps/android/app/src/main/kotlin/com/virexo/app/MediaDraftState.kt
+@@ -0,0 +1,17 @@
++package com.virexo.app
++
++import com.virexo.transport.PrivateDraft
++import java.util.UUID
++
++internal data class MediaDraftState(
++    val draft: PrivateDraft,
++    val attempt: SendAttempt? = null,
++) {
++    data class SendAttempt(val key: String, val caption: String)
++
++    fun matches(account: String?, room: String?): Boolean =
++        account == draft.accountId && room == draft.conversationId
++
++    fun prepare(caption: String): MediaDraftState =
++        if (attempt != null) this else copy(attempt = SendAttempt(UUID.randomUUID().toString(), caption.trim().take(2000)))
++}
+diff --git a/apps/android/app/src/main/kotlin/com/virexo/app/MediaSelection.kt b/apps/android/app/src/main/kotlin/com/virexo/app/MediaSelection.kt
+new file mode 100644
+index 0000000..952235a
+--- /dev/null
++++ b/apps/android/app/src/main/kotlin/com/virexo/app/MediaSelection.kt
+@@ -0,0 +1,45 @@
++package com.virexo.app
++
++import java.io.ByteArrayOutputStream
++import java.io.InputStream
++
++internal object MediaSelection {
++    const val limit = 10 * 1024 * 1024
++    private val extensions = mapOf(
++        "image/jpeg" to "jpg", "image/png" to "png", "image/gif" to "gif", "image/webp" to "webp",
++        "video/mp4" to "mp4", "video/webm" to "webm",
++        "audio/mpeg" to "mp3", "audio/wav" to "wav", "audio/webm" to "webm", "audio/ogg" to "ogg",
++        "application/pdf" to "pdf",
++    )
++
++    val pickerTypes: Array<String> get() = extensions.keys.toTypedArray()
++
++    fun filename(displayName: String?, mime: String): String {
++        val extension = extensions[mime] ?: throw IllegalArgumentException("Unsupported file type.")
++        val base = displayName.orEmpty().substringAfterLast('/').substringAfterLast('\\')
++            .substringBeforeLast('.').map { if (it.isLetterOrDigit() && it.code < 128 || it in " _-") it else '_' }
++            .joinToString("").trim().take(145).trim().ifBlank { "attachment" }
++        return "$base.$extension"
++    }
++
++    /** Count actual bytes; a document provider's reported size may be absent or inaccurate. */
++    fun read(input: InputStream, declaredSize: Long?): ByteArray {
++        return input.use {
++            require(declaredSize == null || declaredSize in 1..limit.toLong()) { "Choose a nonempty file up to 10 MiB." }
++            val output = ByteArrayOutputStream()
++            val buffer = ByteArray(32 * 1024)
++            while (true) {
++                val count = it.read(buffer, 0, minOf(buffer.size, limit + 1 - output.size()))
++                if (count < 0) break
++                if (count == 0) {
++                    val next = it.read()
++                    if (next < 0) break
++                    output.write(next)
++                } else output.write(buffer, 0, count)
++                require(output.size() <= limit) { "Choose a file up to 10 MiB." }
++            }
++            require(output.size() > 0) { "Choose a nonempty file." }
++            output.toByteArray()
++        }
++    }
++}
+diff --git a/apps/android/app/src/test/kotlin/com/virexo/app/AttachmentTargetTest.kt b/apps/android/app/src/test/kotlin/com/virexo/app/AttachmentTargetTest.kt
+new file mode 100644
+index 0000000..dde5ec0
+--- /dev/null
++++ b/apps/android/app/src/test/kotlin/com/virexo/app/AttachmentTargetTest.kt
+@@ -0,0 +1,29 @@
++package com.virexo.app
++
++import com.virexo.transport.ChatMessage
++import com.virexo.transport.PrivateAttachment
++import org.junit.Assert.*
++import org.junit.Test
++
++class AttachmentTargetTest {
++    private val file = PrivateAttachment("file-id", "photo.png", "image", 12)
++    private val message = ChatMessage("message", "sender", "", false, privateAttachments = listOf(file))
++    private val target = AttachmentTarget("account", "room", "message", file)
++
++    @Test fun requiresCurrentAccountRoomMessageAndExactFile() {
++        assertTrue(target.matches("account", "room", listOf(message)))
++        assertFalse(target.matches("other", "room", listOf(message)))
++        assertFalse(target.matches("account", "other", listOf(message)))
++        assertFalse(target.matches("account", "room", emptyList()))
++        assertFalse(target.matches("account", "room", listOf(message.copy(deleted = true))))
++        assertFalse(target.matches("account", "room", listOf(message.copy(privateAttachments = listOf(file.copy(size = 13))))))
++        assertFalse(target.matches("account", "room", listOf(message.copy(id = "different"))))
++    }
++
++    @Test fun safeFilenameNeverSuggestsPathTraversalOrControlCharacters() {
++        assertEquals("photo.png", target.suggestedFilename())
++        val bad = target.copy(attachment = file.copy(filename = "../foo\\bar\u0000.pdf"))
++        assertEquals("_foo_bar_.pdf", bad.suggestedFilename())
++        assertEquals("attachment", target.copy(attachment = file.copy(filename = "..")).suggestedFilename())
++    }
++}
+diff --git a/apps/android/app/src/test/kotlin/com/virexo/app/ImagePreviewPolicyTest.kt b/apps/android/app/src/test/kotlin/com/virexo/app/ImagePreviewPolicyTest.kt
+new file mode 100644
+index 0000000..3d8d75d
+--- /dev/null
++++ b/apps/android/app/src/test/kotlin/com/virexo/app/ImagePreviewPolicyTest.kt
+@@ -0,0 +1,18 @@
++package com.virexo.app
++
++import org.junit.Assert.*
++import org.junit.Test
++
++class ImagePreviewPolicyTest {
++    @Test fun reducesLargeImagesAndPreservesSmallOnes() {
++        assertEquals(1, ImagePreviewPolicy.sampleSize(1200, 1600))
++        assertEquals(2, ImagePreviewPolicy.sampleSize(1601, 100))
++        assertEquals(4, ImagePreviewPolicy.sampleSize(6000, 4000))
++    }
++
++    @Test fun rejectsInvalidOrExcessiveDimensionsWithoutIntegerOverflow() {
++        assertThrows(IllegalArgumentException::class.java) { ImagePreviewPolicy.sampleSize(0, 80) }
++        assertThrows(IllegalArgumentException::class.java) { ImagePreviewPolicy.sampleSize(10_000, 10_000) }
++        assertThrows(IllegalArgumentException::class.java) { ImagePreviewPolicy.sampleSize(Int.MAX_VALUE, Int.MAX_VALUE) }
++    }
++}
+diff --git a/apps/android/app/src/test/kotlin/com/virexo/app/MediaDraftStateTest.kt b/apps/android/app/src/test/kotlin/com/virexo/app/MediaDraftStateTest.kt
+new file mode 100644
+index 0000000..2e1c5ed
+--- /dev/null
++++ b/apps/android/app/src/test/kotlin/com/virexo/app/MediaDraftStateTest.kt
+@@ -0,0 +1,27 @@
++package com.virexo.app
++
++import com.virexo.transport.PrivateDraft
++import java.time.Instant
++import org.junit.Assert.*
++import org.junit.Test
++
++class MediaDraftStateTest {
++    private val draft = PrivateDraft("a", "room", "ticket", "photo.png", "image", 5, Instant.EPOCH)
++
++    @Test fun matchesOnlyOriginalAccountAndRoom() {
++        val state = MediaDraftState(draft)
++        assertTrue(state.matches("a", "room"))
++        assertFalse(state.matches("b", "room"))
++        assertFalse(state.matches("a", "other"))
++        assertFalse(state.matches(null, null))
++    }
++
++    @Test fun ambiguousRetryPreservesTicketKeyAndCaption() {
++        val prepared = MediaDraftState(draft).prepare(" original caption ")
++        val retry = prepared.prepare("different")
++        assertEquals(draft, retry.draft)
++        assertEquals(prepared.attempt, retry.attempt)
++        assertEquals("original caption", retry.attempt?.caption)
++        assertNotEquals(prepared.attempt?.key, MediaDraftState(draft).prepare("original caption").attempt?.key)
++    }
++}
+diff --git a/apps/android/app/src/test/kotlin/com/virexo/app/MediaSelectionTest.kt b/apps/android/app/src/test/kotlin/com/virexo/app/MediaSelectionTest.kt
+new file mode 100644
+index 0000000..058be89
+--- /dev/null
++++ b/apps/android/app/src/test/kotlin/com/virexo/app/MediaSelectionTest.kt
+@@ -0,0 +1,29 @@
++package com.virexo.app
++
++import java.io.ByteArrayInputStream
++import org.junit.Assert.*
++import org.junit.Test
++
++class MediaSelectionTest {
++    @Test fun sanitizesNamesAndUsesVerifiedTypeExtension() {
++        assertEquals("report.pdf", MediaSelection.filename("../report.exe", "application/pdf"))
++        assertEquals("a_b.jpg", MediaSelection.filename("a/\\a\"b.png", "image/jpeg"))
++        assertEquals("attachment.png", MediaSelection.filename(null, "image/png"))
++        assertTrue(MediaSelection.filename("x".repeat(300), "image/webp").length <= 160)
++        assertThrows(IllegalArgumentException::class.java) { MediaSelection.filename("a.zip", "application/zip") }
++    }
++
++    @Test fun actualBytesNotProviderMetadataDetermineLimit() {
++        val full = ByteArray(MediaSelection.limit) { 12 }
++        assertArrayEquals(full, MediaSelection.read(ByteArrayInputStream(full), 1))
++        assertThrows(IllegalArgumentException::class.java) {
++            MediaSelection.read(ByteArrayInputStream(ByteArray(MediaSelection.limit + 1)), 1)
++        }
++        assertThrows(IllegalArgumentException::class.java) {
++            MediaSelection.read(ByteArrayInputStream(byteArrayOf(1)), MediaSelection.limit.toLong() + 1)
++        }
++        assertThrows(IllegalArgumentException::class.java) {
++            MediaSelection.read(ByteArrayInputStream(byteArrayOf()), null)
++        }
++    }
++}
