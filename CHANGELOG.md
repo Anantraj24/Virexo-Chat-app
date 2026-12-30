@@ -1,5 +1,7 @@
 # Changelog
 
+- Integrate consent-gated native incoming call wake, live eligibility recheck, generic private notification and foreground refresh. Android candidate compile/lint and policy checks passed; real delivery and full background calling remain open.
+
 - Preserve stable queued reply targets, add a backward-compatible Room outbox migration, and expose account-bound pending/review messages with exact-key retry and confirmed local-only discard. Candidate compile/lint verified; device migration execution pending.
 
 - Integrate Android Keystore-backed AES-GCM credential storage, locked startup, same-process recovery and retry/local forget; add native encryption and tamper instrumentation test source. Build/lint verified, device runtime pending.

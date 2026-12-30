@@ -76,6 +76,23 @@ internal fun NativePushScreen(ui: ChatUi, model: ChatViewModel) {
                 confirmButton = { TextButton(onClick = { change = null; model.setGroupPushMode(mode) }) { Text("Save") } },
                 dismissButton = { TextButton(onClick = { change = null }) { Text("Cancel") } })
         }
+        HorizontalDivider()
+        Text("Incoming call alerts", style = MaterialTheme.typography.titleMedium)
+        Text("Optional generic call updates for this account. Opens Virexo to confirm any live incoming call. Server delivery and device notifications must also be enabled; no automatic answering.")
+        val callAlerts = ui.incomingCallPush
+        var callChange by remember(ui.identity?.id, callAlerts) { mutableStateOf<Boolean?>(null) }
+        if (callAlerts == null) Text("Incoming call preference not confirmed. Refresh to check.")
+        else Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Background call updates", Modifier.weight(1f))
+            Switch(checked = callAlerts, onCheckedChange = { callChange = it }, enabled = !ui.busy)
+        }
+        callChange?.let { desired ->
+            AlertDialog(onDismissRequest = { callChange = null },
+                title = { Text(if (desired) "Enable call alerts?" else "Disable call alerts?") },
+                text = { Text("This affects registered devices on this account and respects muted or blocked contacts.") },
+                confirmButton = { TextButton(onClick = { callChange = null; model.setIncomingCallPush(desired) }) { Text("Save") } },
+                dismissButton = { TextButton(onClick = { callChange = null }) { Text("Cancel") } })
+        }
         TextButton(onClick = { model.refreshPushSettings() }, enabled = !ui.busy) { Text("Refresh status") }
     }
 }

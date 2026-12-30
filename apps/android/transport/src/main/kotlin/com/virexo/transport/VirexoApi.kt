@@ -611,6 +611,26 @@ class VirexoApi(
         confirmed
     }
 
+    fun ownIncomingCallPush(accountId: String): Boolean {
+        val row = authenticated("GET", "/users/profile", expectedAccountId = accountId)["user"] as? JsonObject
+            ?: throw ApiFailure(0, "INVALID_RESPONSE")
+        if (row.required("id") != accountId) throw ApiFailure(0, "INVALID_RESPONSE")
+        return row.incomingCallPushResult(allowMissing = true)
+    }
+
+    fun setOwnIncomingCallPush(accountId: String, enabled: Boolean): Boolean = authenticatedCall(accountId) { current ->
+        val response = patch("/users/notifications", current, buildJsonObject { put("incomingCallPush", enabled) })
+        val confirmed = response.incomingCallPushResult(allowMissing = false)
+        if (confirmed != enabled) throw ApiFailure(0, "INVALID_RESPONSE")
+        confirmed
+    }
+
+    private fun JsonObject.incomingCallPushResult(allowMissing: Boolean): Boolean {
+        val row = this["notificationSettings"] as? JsonObject ?: throw ApiFailure(0, "INVALID_RESPONSE")
+        if ("incomingCallPush" !in row && allowMissing) return false
+        return row.requiredBoolean("incomingCallPush")
+    }
+
     private fun JsonObject.groupPushModeResult(allowMissing: Boolean): GroupPushMode {
         val row = this["notificationSettings"] as? JsonObject ?: throw ApiFailure(0, "INVALID_RESPONSE")
         val value = row["groupPushMode"]
@@ -1274,6 +1294,18 @@ class VirexoApi(
             next != null && (entries.size != limit || next != entries.lastOrNull()?.id))
             throw ApiFailure(0, "INVALID_RESPONSE")
         return CallHistoryPage(entries, next)
+    }
+
+    /** Generic wake only: authoritative live eligibility; never starts or answers a call. */
+    fun incomingCallWake(accountId: String): IncomingCallWake? {
+        val data = authenticated("GET", "/calls/incoming-wake?platform=android", expectedAccountId = accountId)
+        if (!data.requiredBoolean("available")) {
+            if ("callId" in data || "expiresAt" in data) throw ApiFailure(0, "INVALID_RESPONSE")
+            return null
+        }
+        val expiry = (data["expiresAt"] as? JsonPrimitive)?.takeUnless { it.isString }?.longOrNull
+            ?.takeIf { it > 0 } ?: throw ApiFailure(0, "INVALID_RESPONSE")
+        return IncomingCallWake(data.requiredCommunityId("callId"), expiry)
     }
 
     fun activeCall(accountId: String): DirectCall? {

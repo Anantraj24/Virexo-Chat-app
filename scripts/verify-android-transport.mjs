@@ -17,6 +17,9 @@ Object.assign(process.env, localVerificationEnv(process.env), {
   PRIVATE_MEDIA_LOCAL_ENABLED: 'true',
   SAVED_MESSAGES_ENABLED: 'true',
   PUSH_DEVICE_REGISTRATION_ENABLED: 'true',
+  PUSH_WAKE_QUEUE_ENABLED: 'true',
+  CALL_PUSH_WAKE_ENABLED: 'true',
+  PUSH_DELIVERY_ENABLED: 'false',
   PUSH_REGISTRY_KEY: randomBytes(32).toString('base64'),
   EMAIL_PROVIDER: 'brevo',
   BREVO_API_KEY: 'synthetic-only-no-network',
@@ -36,10 +39,12 @@ const outsiderEmail = `native_outsider_${fixtureId}@example.test`;
 const signupEmail = `native_signup_${fixtureId}@example.test`;
 const blockPeerEmail = `native_blockpeer_${fixtureId}@example.test`;
 const closureEmail = `native_closure_${fixtureId}@example.test`;
+const callerEmail = `native_callcaller_${fixtureId}@example.test`;
+const calleeEmail = `native_callcallee_${fixtureId}@example.test`;
 const mailbox = installSyntheticEmailMailbox({
   nodeEnv: process.env.NODE_ENV,
   databaseUrl: process.env.DATABASE_URL,
-  addresses: [ownerEmail, peerEmail, outsiderEmail, signupEmail, blockPeerEmail, closureEmail],
+  addresses: [ownerEmail, peerEmail, outsiderEmail, signupEmail, blockPeerEmail, closureEmail, callerEmail, calleeEmail],
 });
 process.once('exit', () => mailbox.close());
 const [{ default: app }, { initSocketServer }, { default: prisma }, { verifyAccessToken }] = await Promise.all([
@@ -72,7 +77,8 @@ try {
     const username = `native_${name}_${fixtureId}`;
     return post('/auth/signup', { username, email: `${username}@example.test`, password });
   };
-  const [owner, peer, outsider, blockPeer, closureAccount] = await Promise.all([create('owner'), create('peer'), create('outsider'), create('blockpeer'), create('closure')]);
+  const [owner, peer, outsider, blockPeer, closureAccount, callCaller, callCallee] = await Promise.all([create('owner'), create('peer'), create('outsider'), create('blockpeer'), create('closure'), create('callcaller'), create('callcallee')]);
+  const { conversation: wakeCallRoom } = await post('/conversations/direct', { recipientId: callCallee.user.id }, callCaller.accessToken);
   await prisma.user.update({ where: { id: owner.user.id }, data: { isEmailVerified: true } });
   await prisma.user.update({ where: { id: outsider.user.id }, data: { privacySettings: { allowDirectMessages: 'none' } } });
   const { conversation } = await post('/conversations/direct', { recipientId: peer.user.id }, owner.accessToken);
@@ -168,6 +174,9 @@ try {
       VIREXO_ANDROID_TEST_SIGNUP_EMAIL: signupEmail,
       VIREXO_ANDROID_TEST_BLOCK_PEER_USER: blockPeer.user.username,
       VIREXO_ANDROID_TEST_CLOSURE_USER: closureAccount.user.username,
+      VIREXO_ANDROID_TEST_CALLER_USER: callCaller.user.username,
+      VIREXO_ANDROID_TEST_CALLEE_USER: callCallee.user.username,
+      VIREXO_ANDROID_TEST_WAKE_CALL_ROOM: wakeCallRoom.id,
       VIREXO_ANDROID_TEST_RESET_MAILBOX: mailbox.resetPathFor(signupEmail),
     },
     stdio: 'inherit',

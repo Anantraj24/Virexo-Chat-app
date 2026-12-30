@@ -38,6 +38,8 @@ import kotlin.coroutines.resumeWithException
 internal object NativePush {
     const val channel = "virexo_chat_updates"
     private const val notificationId = 7310
+    private const val callNotificationId = 7311
+    private const val callChannel = "virexo_call_updates"
     private const val tag = "virexo-native-push"
     private val stateLock = Any()
     private val networkLock = Any()
@@ -55,7 +57,9 @@ internal object NativePush {
     }
 
     private fun store(context: Context, scope: PushConsent) = synchronized(stateLock) {
-        check(prefs(context).edit().putString("account", scope.accountId).putString("login", scope.loginId)
+        val editor = prefs(context).edit()
+        if (consent(context)?.matches(scope.accountId, scope.loginId, scope.epoch) != true) editor.remove("notifiedCallId")
+        check(editor.putString("account", scope.accountId).putString("login", scope.loginId)
             .putString("epoch", scope.epoch).putBoolean("confirmed", scope.confirmed).commit()) { "Push consent unavailable." }
     }
 
@@ -69,7 +73,14 @@ internal object NativePush {
     }
 
     fun clearDisplayed(context: Context) {
-        context.getSystemService(NotificationManager::class.java)?.cancel(notificationId)
+        context.getSystemService(NotificationManager::class.java)?.let {
+            it.cancel(notificationId)
+            it.cancel(callNotificationId)
+        }
+    }
+
+    fun clearCallDisplayed(context: Context) {
+        context.getSystemService(NotificationManager::class.java)?.cancel(callNotificationId)
     }
 
     fun clearLocal(context: Context) {
@@ -122,10 +133,10 @@ internal object NativePush {
     fun enqueue(context: Context, operation: String, fid: String? = null) {
         val scope = consent(context) ?: return
         if (!BuildConfig.FIREBASE_CONFIGURED || !permit(context) || operation == "register" && !PushConsent.validFid(fid) ||
-            operation == "wake" && !scope.confirmed) return
+            operation in setOf("wake", "call-wake") && !scope.confirmed) return
         val request = OneTimeWorkRequestBuilder<NativePushWorker>()
             .setInputData(workDataOf("operation" to operation, "account" to scope.accountId,
-                "login" to scope.loginId, "epoch" to scope.epoch, "fid" to fid))
+                "login" to scope.loginId, "epoch" to scope.epoch, "fid" to fid, "receivedAt" to System.currentTimeMillis()))
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 10, TimeUnit.SECONDS)
             .addTag(tag).build()
@@ -133,9 +144,10 @@ internal object NativePush {
             if (operation == "register") ExistingWorkPolicy.APPEND_OR_REPLACE else ExistingWorkPolicy.KEEP, request)
     }
 
-    fun runWorker(context: Context, api: VirexoApi, scope: PushConsent, operation: String, fid: String?): Boolean =
+    fun runWorker(context: Context, api: VirexoApi, scope: PushConsent, operation: String, fid: String?, receivedAt: Long): Boolean =
         synchronized(networkLock) {
-            if (!same(context, scope) || !permit(context)) return@synchronized true
+            if (!same(context, scope) || !permit(context) ||
+                operation == "call-wake" && (foreground || !PushConsent.freshCallWake(receivedAt, System.currentTimeMillis()))) return@synchronized true
             if (api.resumeSessionForAccount(scope.accountId)?.id != scope.accountId ||
                 currentLogin(api, scope.accountId) != scope.loginId) {
                 if (same(context, scope)) clearLocal(context)
@@ -159,9 +171,46 @@ internal object NativePush {
                     }
                     true
                 }
+                "call-wake" -> {
+                    val registered = api.androidInstallationRegistered(scope.accountId)
+                    if (!registered || !same(context, scope) || foreground) return@synchronized true
+                    // This endpoint revalidates the ring, recipient consent, mute, block, membership,
+                    // registration and the current server flag. Provider data has no caller or call ID.
+                    val call = api.incomingCallWake(scope.accountId) ?: return@synchronized true
+                    synchronized(stateLock) {
+                        val now = System.currentTimeMillis()
+                        val saved = prefs(context)
+                        val notified = saved.getString("notifiedCallId", null)
+                        if (PushConsent.canNotify(consent(context), scope.accountId, scope.loginId, scope.epoch,
+                                registered, permit(context), foreground) &&
+                            PushConsent.freshCallWake(receivedAt, now) &&
+                            PushConsent.canNotifyCallId(call.id, notified, call.expiresAt, now)) {
+                            // Keep only the last opaque identifier for this login; persist before showing
+                            // to deduplicate even if the process dies between receipt and notification.
+                            if (saved.edit().putString("notifiedCallId", call.id).commit())
+                                showIncomingCall(context, call.expiresAt - now)
+                        }
+                    }
+                    true
+                }
                 else -> true
             }
         }
+
+    private fun showIncomingCall(context: Context, remainingMs: Long) {
+        if (remainingMs !in 1..PushConsent.CALL_WAKE_WINDOW_MS) return
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return
+        manager.createNotificationChannel(NotificationChannel(callChannel, "Incoming call updates", NotificationManager.IMPORTANCE_HIGH))
+        // Open the app; existing authenticated foreground call refresh determines whether a call
+        // is still ringing. No auto-answer, microphone access, caller identity or full-screen intent.
+        val intent = Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        val open = PendingIntent.getActivity(context, 1, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val notice = Notification.Builder(context, callChannel).setSmallIcon(android.R.drawable.ic_menu_call)
+            .setContentTitle("Virexo").setContentText("Incoming call update. Open Virexo to respond.")
+            .setCategory(Notification.CATEGORY_CALL).setVisibility(Notification.VISIBILITY_SECRET)
+            .setTimeoutAfter(remainingMs).setOnlyAlertOnce(true).setContentIntent(open).setAutoCancel(true).build()
+        try { manager.notify(callNotificationId, notice) } catch (_: SecurityException) { /* Permission was revoked. */ }
+    }
 
     private fun showGeneric(context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
@@ -190,7 +239,10 @@ class VirexoFirebaseMessagingService : FirebaseMessagingService() {
     }
 
     override fun onMessageReceived(message: RemoteMessage) {
-        if (message.data["kind"] == "sync_messages") NativePush.enqueue(applicationContext, "wake")
+        when (message.data["kind"]) {
+            "sync_messages" -> NativePush.enqueue(applicationContext, "wake")
+            "sync_calls" -> if (message.data.keys == setOf("kind")) NativePush.enqueue(applicationContext, "call-wake")
+        }
     }
 }
 
@@ -204,7 +256,7 @@ class NativePushWorker(context: Context, parameters: WorkerParameters) : Corouti
         val app = applicationContext as? Application ?: return@withContext Result.success()
         val api = AppSessionClient.get(app) ?: return@withContext Result.success()
         try {
-            if (NativePush.runWorker(app, api, PushConsent(account, login, epoch), operation, inputData.getString("fid"))) Result.success()
+            if (NativePush.runWorker(app, api, PushConsent(account, login, epoch), operation, inputData.getString("fid"), inputData.getLong("receivedAt", 0L))) Result.success()
             else Result.retry()
         } catch (cancelled: CancellationException) { throw cancelled }
         catch (failure: ApiFailure) {

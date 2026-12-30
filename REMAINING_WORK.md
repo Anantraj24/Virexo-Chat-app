@@ -235,3 +235,8 @@ Native account closure passed integrated Android and web/API CI. Foreground comm
 Opt-in incoming-call wake server/API and browser source has local migrated database, provider-double and web evidence. Native client revalidation, actual Web Push/FCM worker cadence/device behavior, reliable background ringing and external cross-network media remain separate. Leave CALL_PUSH_WAKE_ENABLED=false until staged.
 
 Native incoming-call generic notification source has live local transport/policy evidence, but isolated SDK and integrated gates, actual provider/background scheduling, device action and media runtime remain unverified. No foreground-service background ringing or automatic answer claim.
+
+## Native incoming call update
+- [x] **VERIFIED** — Default-off, consent-scoped generic incoming call wake integrates native live authenticated eligibility checks, short expiry, deduplication and foreground refresh; candidate debug APK, lint, app unit guards and instrumentation APK compilation passed.
+- [ ] **IMPLEMENTED BUT UNVERIFIED** — Actual FCM delivery, background worker timing, notification tap/deep-link and account/session cleanup on physical devices.
+- [ ] **PARTIALLY IMPLEMENTED** — Full background ringing and background call lifecycle/media; foreground call source is not proof of device interoperability.
