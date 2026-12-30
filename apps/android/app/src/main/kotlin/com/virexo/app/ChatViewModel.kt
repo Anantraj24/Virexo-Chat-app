@@ -1,6 +1,10 @@
 package com.virexo.app
 
 import android.app.Application
+import android.net.Uri
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.provider.OpenableColumns
 import android.os.SystemClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -28,6 +32,8 @@ import com.virexo.transport.PendingText
 import com.virexo.transport.TextOutbox
 
 internal enum class RealtimeStatus { OFFLINE, CONNECTING, CONNECTED, RECONNECTING }
+
+internal data class AttachmentImagePreview(val target: AttachmentTarget, val bitmap: Bitmap)
 
 internal data class ChatUi(
     val identity: Identity? = null,
@@ -60,6 +66,8 @@ internal data class ChatUi(
     val realtimeStatus: RealtimeStatus = RealtimeStatus.OFFLINE,
     val joinedRoomId: String? = null,
     val typingUsers: Set<String> = emptySet(),
+    val mediaDraft: MediaDraftState? = null,
+    val imagePreview: AttachmentImagePreview? = null,
 )
 /** One process, one transport and protected vault. Activity recreation must not race refreshes. */
 private object AppSessionClient {
@@ -96,6 +104,8 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
     private var needsQueueDrain = false
     private var lastDeliveredRoom: String? = null
     private var lastDeliveredId: String? = null
+    private var pendingPicker: Pair<String, String>? = null
+    private var pendingExport: AttachmentTarget? = null
     var state by mutableStateOf(ChatUi(
         notice = if (api == null) "This build has no API origin." else null,
         restoreLocked = api != null,
@@ -211,7 +221,9 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
                 scheduleLiveRefresh()
             }
             is RealtimeEvent.RoomRejected -> if (state.room?.id == event.roomId) {
-                state = state.copy(joinedRoomId = null, typingUsers = emptySet(), room = null,
+                pendingPicker = null
+                pendingExport = null
+                state = state.copy(joinedRoomId = null, typingUsers = emptySet(), room = null, mediaDraft = null, imagePreview = null,
                     messages = emptyList(), olderCursor = null, unreadCount = null, replyTarget = null,
                     composer = "", notice = "Could not rejoin this conversation. Refresh chats to check access.")
                 dirtyInbox = true
@@ -219,7 +231,9 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
             }
             is RealtimeEvent.AccessRevoked -> {
                 if (state.room?.id == event.roomId) {
-                    state = state.copy(room = null, joinedRoomId = null, typingUsers = emptySet(),
+                    pendingPicker = null
+                    pendingExport = null
+                    state = state.copy(room = null, mediaDraft = null, imagePreview = null, joinedRoomId = null, typingUsers = emptySet(),
                         messages = emptyList(), olderCursor = null, unreadCount = null, replyTarget = null,
                         composer = "", notice = "Access to this conversation was revoked.")
                     dirtyRoom = null
@@ -498,7 +512,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
         state = state.copy(directoryMode = null, directoryResults = null, directoryQuery = "",
             selectedPeople = emptyList(), groupName = "", groupDescription = "",
             chats = listOf(room) + state.chats.filterNot { it.id == room.id },
-            room = room, messages = emptyList(), composer = "", replyTarget = null, olderCursor = null, unreadCount = null)
+            room = room, mediaDraft = null, imagePreview = null, messages = emptyList(), composer = "", replyTarget = null, olderCursor = null, unreadCount = null)
         loadRoom(api, room)
     }
 
@@ -552,30 +566,36 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
     }
 
     fun open(room: Chat) = work { api ->
-        state = state.copy(room = room, messages = emptyList(), composer = "", replyTarget = null, olderCursor = null, unreadCount = null)
+        state = state.copy(room = room, mediaDraft = null, imagePreview = null, messages = emptyList(), composer = "", replyTarget = null, olderCursor = null, unreadCount = null)
         loadRoom(api, room)
     }
 
     fun backToInbox() {
         if (state.busy) return
+        if (state.mediaDraft != null) {
+            state = state.copy(notice = "Send or remove the selected attachment before leaving this chat.")
+            return
+        }
+        pendingPicker = null
+        pendingExport = null
         stopTyping()
         state.room?.id?.let { connection?.leave(it) }
         dirtyRoom = null
         lastDeliveredRoom = null
         lastDeliveredId = null
-        state = state.copy(joinedRoomId = null, typingUsers = emptySet(), room = null, messages = emptyList(), composer = "", replyTarget = null, olderCursor = null, unreadCount = null, notice = null)
+        state = state.copy(joinedRoomId = null, typingUsers = emptySet(), room = null, mediaDraft = null, imagePreview = null, messages = emptyList(), composer = "", replyTarget = null, olderCursor = null, unreadCount = null, notice = null)
         refresh()
     }
 
     fun editComposer(text: String) {
-        if (!state.busy) {
+        if (!state.busy && state.mediaDraft?.attempt == null) {
             state = state.copy(composer = text.take(2000))
             emitTyping(state.composer)
         }
     }
 
     fun chooseReply(messageId: String) {
-        if (state.busy || state.room == null || state.room?.canPost != true) return
+        if (state.busy || state.mediaDraft != null || state.room == null || state.room?.canPost != true) return
         val message = state.messages.firstOrNull { it.id == messageId && !it.deleted } ?: return
         state = state.copy(replyTarget = message)
     }
@@ -622,10 +642,198 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
         }
     }
 
+    fun previewAttachment(messageId: String, attachmentId: String) {
+        val account = state.identity?.id ?: return
+        val roomId = state.room?.id ?: return
+        val message = state.messages.firstOrNull { it.id == messageId && !it.deleted } ?: return
+        val attachment = message.privateAttachments.singleOrNull { it.id == attachmentId && it.type == "image" } ?: return
+        val target = AttachmentTarget(account, roomId, messageId, attachment)
+        work { client ->
+            val bitmap = try {
+                withContext(Dispatchers.IO) {
+                    val content = client.readPrivateAttachment(account, attachment)
+                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    BitmapFactory.decodeByteArray(content.bytes, 0, content.bytes.size, bounds)
+                    val sample = ImagePreviewPolicy.sampleSize(bounds.outWidth, bounds.outHeight)
+                    val options = BitmapFactory.Options().apply { inSampleSize = sample }
+                    val decoded = BitmapFactory.decodeByteArray(content.bytes, 0, content.bytes.size, options)
+                        ?: throw IllegalArgumentException("Cannot preview this image.")
+                    if (decoded.width > 1600 || decoded.height > 1600) {
+                        decoded.recycle()
+                        throw IllegalArgumentException("Image preview is too large.")
+                    }
+                    decoded
+                }
+            } catch (failure: IllegalArgumentException) {
+                state = state.copy(notice = failure.message ?: "Cannot preview this image.")
+                return@work
+            }
+            if (target.matches(state.identity?.id, state.room?.id, state.messages)) {
+                state = state.copy(imagePreview = AttachmentImagePreview(target, bitmap))
+            } else bitmap.recycle()
+        }
+    }
+
+    fun closeImagePreview() {
+        // Compose may still be rendering the old bitmap; do not recycle it manually here.
+        state = state.copy(imagePreview = null)
+    }
+
+    fun beginAttachmentExport(messageId: String, attachmentId: String): String? {
+        val account = state.identity?.id ?: return null
+        val roomId = state.room?.id ?: return null
+        if (state.busy || pendingExport != null || pendingPicker != null) return null
+        val message = state.messages.firstOrNull { it.id == messageId && !it.deleted } ?: return null
+        val attachment = message.privateAttachments.singleOrNull { it.id == attachmentId } ?: return null
+        val target = AttachmentTarget(account, roomId, messageId, attachment)
+        pendingExport = target
+        return target.suggestedFilename()
+    }
+
+    fun exportAttachment(uri: Uri?) {
+        val target = pendingExport
+        pendingExport = null
+        if (uri == null || target == null || uri.scheme != "content") return
+        if (!target.matches(state.identity?.id, state.room?.id, state.messages) || state.busy) {
+            state = state.copy(notice = "The conversation changed. Select the attachment again.")
+            return
+        }
+        work { client ->
+            val content = withContext(Dispatchers.IO) {
+                // Downloads are authenticated and server membership checked, including deleted-message access.
+                client.readPrivateAttachment(target.accountId, target.attachment)
+            }
+            if (!target.matches(state.identity?.id, state.room?.id, state.messages)) return@work
+            try {
+                withContext(Dispatchers.IO) {
+                    val resolver = getApplication<Application>().contentResolver
+                    resolver.openOutputStream(uri, "w")?.use { output -> output.write(content.bytes) }
+                        ?: throw java.io.IOException("Unable to open destination.")
+                }
+                if (target.matches(state.identity?.id, state.room?.id, state.messages)) {
+                    state = state.copy(notice = "File copy saved to your selected location.")
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                state = state.copy(notice = "Could not save the file. The selected location may contain a partial copy.")
+            }
+        }
+    }
+
+    fun beginMediaPicker(): Boolean {
+        val account = state.identity?.id ?: return false
+        val room = state.room?.takeIf { it.canPost } ?: return false
+        if (state.busy || state.mediaDraft != null || state.replyTarget != null || pendingPicker != null || pendingExport != null) return false
+        pendingPicker = account to room.id
+        return true
+    }
+
+    fun selectMedia(uri: Uri?) {
+        val scope = pendingPicker
+        pendingPicker = null
+        if (uri == null || scope == null) return
+        val (account, roomId) = scope
+        if (state.identity?.id != account || state.room?.id != roomId || state.room?.canPost != true) return
+        if (state.busy || state.mediaDraft != null || state.replyTarget != null) {
+            state = state.copy(notice = "The chat changed while choosing a file. Choose it again.")
+            return
+        }
+        if (uri.scheme != "content") {
+            state = state.copy(notice = "Choose a file from the Android document picker.")
+            return
+        }
+        work { client ->
+            val draft = try {
+                withContext(Dispatchers.IO) {
+                    val resolver = getApplication<Application>().contentResolver
+                    val mime = resolver.getType(uri) ?: throw IllegalArgumentException("Unsupported file type.")
+                    var displayName: String? = null
+                    var size: Long? = null
+                    resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { cursor ->
+                        if (cursor.moveToFirst()) {
+                            val nameColumn = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                            if (nameColumn >= 0 && !cursor.isNull(nameColumn)) displayName = cursor.getString(nameColumn)
+                            val sizeColumn = cursor.getColumnIndex(OpenableColumns.SIZE)
+                            if (sizeColumn >= 0 && !cursor.isNull(sizeColumn)) size = cursor.getLong(sizeColumn).takeIf { it >= 0 }
+                        }
+                    }
+                    val filename = MediaSelection.filename(displayName, mime)
+                    val bytes = MediaSelection.read(resolver.openInputStream(uri)
+                        ?: throw IllegalArgumentException("Could not read the selected file."), size)
+                    client.uploadPrivateDraft(account, roomId, filename, mime, bytes)
+                }
+            } catch (failure: IllegalArgumentException) {
+                state = state.copy(notice = failure.message ?: "Cannot attach this file.")
+                return@work
+            }
+            if (state.identity?.id == account && state.room?.id == roomId && state.room?.canPost == true) {
+                state = state.copy(mediaDraft = MediaDraftState(draft), notice = "Attachment ready. Send when you are ready.")
+            } else {
+                // Do not expose a late upload in a different account/chat. Server cleanup also expires drafts.
+                withContext(Dispatchers.IO) {
+                    try { client.discardPrivateDraft(draft) } catch (cancelled: CancellationException) { throw cancelled }
+                    catch (_: Exception) { }
+                }
+            }
+        }
+    }
+
+    fun removeMedia() {
+        val selected = state.mediaDraft ?: return
+        if (!selected.matches(state.identity?.id, state.room?.id) || state.busy) return
+        if (selected.attempt != null) {
+            // An ambiguous send may already be committed. Never claim this removes a sent message.
+            state = state.copy(mediaDraft = null, composer = "", notice = "Local retry discarded. Refresh messages to check whether it was sent.")
+            return
+        }
+        work { client ->
+            withContext(Dispatchers.IO) { client.discardPrivateDraft(selected.draft) }
+            if (state.mediaDraft == selected) state = state.copy(mediaDraft = null)
+        }
+    }
+
+    private fun sendMedia(room: Chat, account: Identity, selected: MediaDraftState) {
+        if (!selected.matches(account.id, room.id) || state.busy || state.replyTarget != null) return
+        val prepared = selected.prepare(state.composer)
+        val attempt = checkNotNull(prepared.attempt)
+        work { client ->
+            if (!selected.matches(state.identity?.id, state.room?.id) || state.mediaDraft != selected || state.room?.canPost != true) return@work
+            // Preserve the exact claim ticket, caption and idempotency key before the write.
+            state = state.copy(mediaDraft = prepared)
+            try {
+                withContext(Dispatchers.IO) {
+                    client.sendPrivateMessage(account.id, room.id, attempt.caption, attempt.key, listOf(prepared.draft))
+                }
+            } catch (failure: ApiFailure) {
+                if (failure.status !in setOf(403, 404, 409, 410)) throw failure
+                // A missing/expired claim is distinct from losing room access. Revalidate before retaining details.
+                try {
+                    loadRoom(client, room, scrollToLatest = false)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (check: Exception) {
+                    state = state.copy(room = null, mediaDraft = null, imagePreview = null, messages = emptyList(),
+                        olderCursor = null, unreadCount = null, replyTarget = null, composer = "")
+                    throw check
+                }
+                if (state.mediaDraft == prepared) state = state.copy(
+                    notice = "Attachment send was not confirmed. Check the conversation before retrying or forgetting it.")
+                return@work
+            }
+            if (state.identity?.id == account.id && state.room?.id == room.id && state.mediaDraft == prepared) {
+                stopTyping()
+                state = state.copy(mediaDraft = null, composer = "")
+                loadRoom(client, room)
+            }
+        }
+    }
+
     fun send() {
         val room = state.room ?: return
         if (!room.canPost) return
         val account = state.identity ?: return
+        state.mediaDraft?.let { sendMedia(room, account, it); return }
         val text = state.composer.trim().takeIf(String::isNotEmpty) ?: return
         val target = state.replyTarget
         if (target?.deleted == true) return
@@ -641,6 +849,8 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
     }
 
     fun logout() = work { api ->
+        pendingPicker = null
+        pendingExport = null
         val accountId = state.identity?.id
         try {
             withContext(Dispatchers.IO) {
@@ -732,7 +942,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
                     loadRoom(api, room)
                 } catch (check: Exception) {
                     // Do not retain private room content when an access denial cannot be revalidated.
-                    state = state.copy(room = null, messages = emptyList(), olderCursor = null,
+                    state = state.copy(room = null, mediaDraft = null, imagePreview = null, messages = emptyList(), olderCursor = null,
                         unreadCount = null, replyTarget = null, composer = "")
                     throw check
                 }
@@ -740,7 +950,9 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
                 return@work
             }
             if (state.identity?.id == accountId && state.room?.id == room.id) {
-                state = state.copy(messages = state.messages.map { if (it.id == updated.id) updated else it },
+                val updatedMessages = state.messages.map { if (it.id == updated.id) updated else it }
+                state = state.copy(messages = updatedMessages,
+                    imagePreview = state.imagePreview?.takeIf { it.target.matches(accountId, room.id, updatedMessages) },
                     replyTarget = if (state.replyTarget?.id == updated.id) updated else state.replyTarget)
             }
         }
@@ -756,6 +968,8 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
         val updatedTarget = target?.let { selected -> page.messages.firstOrNull { it.id == selected.id } }
         // Drop earlier cached pages (including old reply previews) on fresh authorization.
         state = state.copy(room = details, messages = page.messages, replyTarget = updatedTarget,
+            mediaDraft = state.mediaDraft?.takeIf { details.canPost && it.matches(accountId, room.id) },
+            imagePreview = state.imagePreview?.takeIf { it.target.matches(accountId, room.id, page.messages) },
             olderCursor = page.next, unreadCount = page.unreadCount,
             latestRevision = state.latestRevision + if (scrollToLatest) 1 else 0,
             notice = if (target != null && updatedTarget == null)
@@ -803,7 +1017,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
                         else -> ChatUi(notice = "Sign-in did not succeed. Check your credentials.")
                     }
                     403, 404 -> state.copy(
-                        room = null, messages = emptyList(), composer = "", replyTarget = null, olderCursor = null, unreadCount = null,
+                        room = null, mediaDraft = null, imagePreview = null, messages = emptyList(), composer = "", replyTarget = null, olderCursor = null, unreadCount = null,
                         notice = "This action or conversation is not available. Refresh the inbox.",
                     )
                     429 -> state.copy(notice = "Too many attempts. Wait before trying again.")
@@ -817,7 +1031,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
                 state = state.copy(notice = "Could not contact the server. Check your connection and retry.")
             } finally {
                 state = state.copy(busy = false)
-                if (state.identity == null) stopRealtime()
+                if (state.identity == null) { pendingPicker = null; pendingExport = null; stopRealtime() }
                 else if (foreground) {
                     beginRealtime()
                     scheduleLiveRefresh()

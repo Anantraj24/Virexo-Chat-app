@@ -622,3 +622,7 @@ A signed-in user can create a private or public space. Private entries are absen
 ## Native private attachment candidate
 - Realtime integrated [native CI 52674655284](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52674655284) and [regular CI 52674655306](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52674655306) passed. Debug APK SHA-256 f37b9c9cae4ab6e9e2c9b6409ee6120918c3aba87778eb46a029f76777f2e6fa was measured in runner; no APK publication or device execution.
 - Isolated attachment source patch bf7a4671c8a739b5d0c6ab4939982b64eb3c7b7fb813634f9b0a243140d9106b passes exact source compatibility and 13 SDK-free policy tests, including eight new media tests; Android CI pending. No native runtime or live provider claim.
+
+## Integrated Android private attachments
+- Isolated [native CI 52676706040](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52676706040), APK 11,554,926 bytes SHA-256 5cba499e8868a6fb922967ff3397150a855a2b5e244f03964817d2c95a85b3f1, lint, 16 actual app unit tests and compiled instrumentation APK passed. [Regular CI 52676706065](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52676706065) passed all steps. Applied the exact candidate source, verified reverse compatibility, removed obsolete candidate files and added normal CI guards. Integrated CI and physical-device tests remain pending. APK was not published or delivered.
+- Integrated local 18 actual Kotlin tests, two synthetic mailbox guards and lint passed; zero failures/errors/skips in Kotlin reports.

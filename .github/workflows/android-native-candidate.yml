@@ -53,6 +53,7 @@ jobs:
           test ! -e verification/android-history-candidate.patch
           test ! -e verification/android-people-directory-candidate.patch
           test ! -e verification/android-realtime-candidate.patch
+          test ! -e verification/android-media-complete-candidate.patch
       - name: Assemble native debug app with bounded build memory
         shell: bash
         working-directory: apps/android
@@ -119,4 +120,19 @@ jobs:
           assert int(report.attrib["tests"]) >= 3, "Expected people selection unit tests"
           assert all(int(report.attrib.get(k, "0")) == 0 for k in ("failures", "errors", "skipped"))
           print("Native people selection unit tests passed")
+          PYTEST
+
+      - name: Confirm actual media policy app tests
+        shell: bash
+        working-directory: apps/android
+        run: |
+          set -euo pipefail
+          python3 - <<'PYTEST'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          for name in ("MediaSelectionTest", "MediaDraftStateTest", "AttachmentTargetTest", "ImagePreviewPolicyTest"):
+              report = ET.parse(Path(f"app/build/test-results/testDebugUnitTest/TEST-com.virexo.app.{name}.xml")).getroot()
+              assert int(report.attrib["tests"]) >= 2
+              assert all(int(report.attrib.get(k, "0")) == 0 for k in ("failures", "errors", "skipped"))
+          print("Eight native media policy tests passed")
           PYTEST

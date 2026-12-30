@@ -4,10 +4,13 @@ import android.os.Bundle
 import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
@@ -18,6 +21,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -215,6 +220,9 @@ private fun ConversationPane(ui: ChatUi, model: ChatViewModel) {
     val room = ui.room ?: return
     val account = ui.identity ?: return
     val list = rememberLazyListState()
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { model.selectMedia(it) }
+    val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { model.exportAttachment(it) }
+    var confirmRemoveMedia by remember(room.id, account.id) { mutableStateOf(false) }
     var editing by remember { mutableStateOf<com.virexo.transport.ChatMessage?>(null) }
     var deleting by remember { mutableStateOf<com.virexo.transport.ChatMessage?>(null) }
     val format = remember { DateTimeFormatter.ofLocalizedDateTime(FormatStyle.SHORT).withZone(ZoneId.systemDefault()) }
@@ -256,7 +264,22 @@ private fun ConversationPane(ui: ChatUi, model: ChatViewModel) {
                                     "Reply to: ${parent?.content?.take(80)?.takeIf(String::isNotBlank) ?: "earlier message"}",
                                     style = MaterialTheme.typography.labelMedium)
                             }
-                            Text(if (message.deleted) "Message deleted" else message.content)
+                            if (message.deleted || message.content.isNotBlank()) Text(if (message.deleted) "Message deleted" else message.content)
+                            if (!message.deleted) message.privateAttachments.forEach { attachment ->
+                                Text("${attachment.filename} · ${(attachment.size + 1023) / 1024} KiB",
+                                    style = MaterialTheme.typography.bodyMedium)
+                                if (attachment.type == "image") {
+                                    TextButton(onClick = { model.previewAttachment(message.id, attachment.id) }, enabled = !ui.busy) {
+                                        Text("Preview image")
+                                    }
+                                }
+                                TextButton(onClick = {
+                                    model.beginAttachmentExport(message.id, attachment.id)?.let { filename ->
+                                        try { export.launch(filename) }
+                                        catch (_: android.content.ActivityNotFoundException) { model.exportAttachment(null) }
+                                    }
+                                }, enabled = !ui.busy) { Text("Save a copy") }
+                            }
                             val metadata = listOfNotNull(
                                 message.createdAt?.let { format.format(it) },
                                 "Edited".takeIf { !message.deleted && message.edited },
@@ -304,17 +327,55 @@ private fun ConversationPane(ui: ChatUi, model: ChatViewModel) {
         if (!room.canPost) {
             Text("Only authorized members can post here.", modifier = Modifier.padding(vertical = 12.dp))
         } else {
+            val selected = ui.mediaDraft
+            if (selected != null) {
+                Text("${selected.draft.filename} · ${(selected.draft.size + 1023) / 1024} KiB",
+                    style = MaterialTheme.typography.bodyMedium)
+                if (selected.attempt != null) Text("Send not confirmed. Retry the same attachment or forget this local attempt.",
+                    style = MaterialTheme.typography.bodySmall)
+                TextButton(onClick = { confirmRemoveMedia = true }, enabled = !ui.busy) {
+                    Text(if (selected.attempt != null) "Forget retry" else "Remove attachment")
+                }
+            } else if (ui.replyTarget == null) {
+                TextButton(onClick = {
+                    if (model.beginMediaPicker()) {
+                        try { picker.launch(MediaSelection.pickerTypes) }
+                        catch (_: android.content.ActivityNotFoundException) { model.selectMedia(null) }
+                    }
+                }, enabled = !ui.busy) { Text("Attach a file (10 MiB max)") }
+            }
             Row(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
                 OutlinedTextField(
-                    ui.composer, model::editComposer, Modifier.weight(1f),
-                    label = { Text("Message") }, enabled = !ui.busy,
+                    selected?.attempt?.caption ?: ui.composer, model::editComposer, Modifier.weight(1f),
+                    label = { Text(if (selected == null) "Message" else "Caption (optional)") },
+                    enabled = !ui.busy && selected?.attempt == null,
                 )
                 TextButton(
                     onClick = model::send,
-                    enabled = !ui.busy && ui.composer.isNotBlank() && ui.replyTarget?.deleted != true,
-                ) { Text("Send") }
+                    enabled = !ui.busy && (ui.composer.isNotBlank() || selected != null) && ui.replyTarget?.deleted != true,
+                ) { Text(if (selected?.attempt != null) "Retry" else "Send") }
             }
         }
+    }
+    ui.imagePreview?.let { preview ->
+        AlertDialog(
+            onDismissRequest = model::closeImagePreview,
+            title = { Text(preview.target.attachment.filename) },
+            text = { Image(preview.bitmap.asImageBitmap(), contentDescription = "Attachment image preview",
+                modifier = Modifier.fillMaxWidth().heightIn(max = 400.dp), contentScale = ContentScale.Fit) },
+            confirmButton = { TextButton(onClick = model::closeImagePreview) { Text("Close") } },
+        )
+    }
+    if (confirmRemoveMedia && ui.mediaDraft != null) {
+        val attempted = ui.mediaDraft.attempt != null
+        AlertDialog(
+            onDismissRequest = { confirmRemoveMedia = false },
+            title = { Text(if (attempted) "Forget this retry?" else "Remove the attachment?") },
+            text = { Text(if (attempted) "The message may already have reached the server. This only forgets the local retry; refresh messages to check."
+                else "This removes the selected upload, not a sent message.") },
+            confirmButton = { TextButton(onClick = { confirmRemoveMedia = false; model.removeMedia() }, enabled = !ui.busy) { Text("Remove") } },
+            dismissButton = { TextButton(onClick = { confirmRemoveMedia = false }) { Text("Cancel") } },
+        )
     }
     editing?.let { target ->
         var text by remember(target.id) { mutableStateOf(target.content) }

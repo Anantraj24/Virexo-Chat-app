@@ -113,3 +113,5 @@ Native conversation history/mark-read/edit/delete source integrated after [isola
 Native people directory and real direct/group creation controls integrated after [isolated Android build and tests](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52670205155) passed. Repeat CI and actual Android interaction remain pending.
 
 Native foreground Socket.IO connection and reconnect source integrated after [isolated Android build and tests](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52672752983) passed. Real local JVM socket tests cover three clients; physical Android lifecycle and network behavior still need device verification.
+
+Native private attachment picker/upload/send retry, bounded image preview and explicit save-copy source integrated after [isolated Android build, lint and actual app unit checks](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52676706040) passed. Native runtime/physical-device, interrupted media queue persistence, upload progress/active cancel, camera, voice and playback remain open. Real Cloudinary remains externally blocked.
