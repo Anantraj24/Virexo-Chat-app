@@ -1,5 +1,7 @@
 # Changelog
 
+- Add account-bound Kotlin private attachment upload, preview/discard, idempotent ticket claim and bounded authenticated download without following redirects.
+
 - Enforce receiver preferences before new direct chats, serialize concurrent pair creation and partial privacy writes, and add Kotlin direct-chat creation/retrieval. Clarify the web setting and make recipient selection keyboard-operable.
 
 - Add account-scoped Kotlin search, stable paired message-search pagination and receipt masking in conversation search.

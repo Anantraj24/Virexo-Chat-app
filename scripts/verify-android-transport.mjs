@@ -11,6 +11,7 @@ import { localVerificationEnv } from './verification-env.mjs';
 import { installSyntheticEmailMailbox } from './fixtures/syntheticEmailMailbox.mjs';
 
 Object.assign(process.env, localVerificationEnv(process.env), {
+  PRIVATE_MEDIA_LOCAL_ENABLED: 'true',
   SAVED_MESSAGES_ENABLED: 'true',
   PUSH_DEVICE_REGISTRATION_ENABLED: 'true',
   PUSH_REGISTRY_KEY: randomBytes(32).toString('base64'),
@@ -150,7 +151,7 @@ try {
   });
   const [code] = await once(gradle, 'exit');
   assert.equal(code, 0, 'Kotlin transport verification failed');
-  const expected = ['Synthetic Android network test', 'Synthetic offline item', 'Synthetic reply'];
+  const expected = ['Synthetic Android network test', 'Synthetic offline item', 'Synthetic reply', 'Synthetic private image'];
   for (const received of liveMessages) {
     assert.deepEqual(received.map(({ content }) => content), expected);
     assert.equal(new Set(received.map(({ id }) => id)).size, expected.length);
@@ -168,9 +169,11 @@ try {
     assert.deepEqual(liveEdits[index].map(({ messageId, content }) => ({ messageId, content })),
       [{ messageId: replyId, content: 'Synthetic edited reply' }]);
     assert.deepEqual(liveDeletes[index].map(({ messageId, deletionScope }) => ({ messageId, deletionScope })),
-      [{ messageId: replyId, deletionScope: 'everyone' }]);
+      [{ messageId: liveMessages[index][3].id, deletionScope: 'everyone' }, { messageId: replyId, deletionScope: 'everyone' }]);
+    assert.equal(liveMessages[index][3].attachments.length, 1);
+    assert.match(liveMessages[index][3].attachments[0].url, /^\/api\/v1\/media\/attachments\/[a-zA-Z0-9_-]+\/content$/);
   }
-  assert.equal(await prisma.message.count({ where: { conversationId: conversation.id } }), 3);
+  assert.equal(await prisma.message.count({ where: { conversationId: conversation.id } }), 4);
   const disconnected = await Promise.race([endedOwner.then(() => true), new Promise(resolve => { const timer = globalThis.setTimeout(() => resolve(false), 5000); timer.unref(); })]);
   assert.equal(disconnected, true, 'The revoked same-account Socket.IO client must disconnect');
   assert.ok(liveClients[1].connected, 'The unrelated account remains connected');

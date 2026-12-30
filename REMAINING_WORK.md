@@ -65,6 +65,7 @@ Status meanings:
 ## 06 — Media
 
 - [x] **VERIFIED** — Local private attachment validation, authorized download and preview, local image/voice/video, sender ticket claim, cancel/retry, expiration/deletion paths, and local galleries.
+- [x] **VERIFIED** — SDK-free Kotlin private media ticket upload, owner preview/discard, stable-key claim, authenticated bounded download and deletion/outsider denials using local private storage. No device UI, persistent media outbox, streaming or live provider tests.
 - [ ] **IMPLEMENTED BUT UNVERIFIED** — Cloudinary adapter uses isolated doubles; prove actual protected delivery, expiry, cleanup and old public-upload migration with approved staging.
 - [ ] **PARTIALLY IMPLEMENTED** — Review image compression/large file workload and complete native media picker, camera, audio recording/playback, progress/cancel/retry and shared gallery on device.
 - [ ] **EXTERNALLY BLOCKED** — Real storage service and Android device evidence, no migration of existing production assets without separate review.

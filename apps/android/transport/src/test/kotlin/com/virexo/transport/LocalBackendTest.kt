@@ -120,6 +120,59 @@ class LocalBackendTest {
         assertTrue(outsider.searchMessages(outsiderIdentity.id, "Synthetic").messages.isEmpty())
         assertTrue(outsider.searchConversations(outsiderIdentity.id, "Synthetic search group").isEmpty())
         assertEquals("SESSION_CHANGED", assertFailsWith<ApiFailure> { outsider.searchMessages(identity.id, "Synthetic", roomId) }.code)
+        val png = java.util.Base64.getDecoder().decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/lGQAAAAASUVORK5CYII=")
+        assertEquals(403, assertFailsWith<ApiFailure> {
+            outsider.uploadPrivateDraft(outsiderIdentity.id, roomId, "no-access.png", "image/png", png)
+        }.status)
+        assertFailsWith<IllegalArgumentException> {
+            api.uploadPrivateDraft(identity.id, roomId, "../bad.png", "image/png", png)
+        }
+        assertFailsWith<IllegalArgumentException> {
+            api.uploadPrivateDraft(identity.id, roomId, "large.png", "image/png", ByteArray(10 * 1024 * 1024 + 1))
+        }
+        assertEquals("MEDIA_CONTENT_MISMATCH", assertFailsWith<ApiFailure> {
+            api.uploadPrivateDraft(identity.id, roomId, "invalid.png", "image/png", "not an image".toByteArray())
+        }.code)
+        val discarded = api.uploadPrivateDraft(identity.id, roomId, "discard.png", "image/png", png)
+        api.discardPrivateDraft(discarded)
+        assertEquals(404, assertFailsWith<ApiFailure> { api.readPrivateDraft(discarded) }.status)
+        val draft = api.uploadPrivateDraft(identity.id, roomId, "fixture.png", "image/png", png)
+        val preview = api.readPrivateDraft(draft)
+        assertEquals("image/png", preview.mimeType)
+        assertTrue(preview.bytes.contentEquals(png))
+        assertEquals("SESSION_CHANGED", assertFailsWith<ApiFailure> { peerTransport.readPrivateDraft(draft) }.code)
+        assertEquals(404, assertFailsWith<ApiFailure> {
+            peerTransport.readPrivateDraft(draft.copy(accountId = peerAccount.id))
+        }.status)
+        assertEquals(404, assertFailsWith<ApiFailure> {
+            peerTransport.discardPrivateDraft(draft.copy(accountId = peerAccount.id))
+        }.status)
+        assertEquals("DRAFT_SCOPE_CHANGED", assertFailsWith<ApiFailure> {
+            peerTransport.sendPrivateMessage(peerAccount.id, roomId, "Wrong draft", "wrong-media-key", listOf(draft))
+        }.code)
+        assertEquals("PRIVATE_DRAFT_UNAVAILABLE", assertFailsWith<ApiFailure> {
+            peerTransport.sendPrivateMessage(peerAccount.id, roomId, "Wrong draft", "forged-media-key", listOf(draft.copy(accountId = peerAccount.id)))
+        }.code)
+        val media = api.sendPrivateMessage(identity.id, roomId, "Synthetic private image", "stable-private-key", listOf(draft))
+        val retried = api.sendPrivateMessage(identity.id, roomId, "Synthetic private image", "stable-private-key", listOf(draft))
+        assertEquals(media.id, retried.id)
+        assertEquals(media.privateAttachments, retried.privateAttachments)
+        assertEquals(404, assertFailsWith<ApiFailure> { api.readPrivateDraft(draft) }.status)
+        val attachment = peerTransport.recentMessages(roomId).single { it.id == media.id }.privateAttachments.single()
+        assertEquals("fixture.png", attachment.filename)
+        assertEquals(png.size, attachment.size)
+        assertTrue(peerTransport.readPrivateAttachment(peerAccount.id, attachment).bytes.contentEquals(png))
+        assertEquals(404, assertFailsWith<ApiFailure> {
+            outsider.readPrivateAttachment(outsiderIdentity.id, attachment)
+        }.status)
+        assertEquals("SESSION_CHANGED", assertFailsWith<ApiFailure> {
+            outsider.readPrivateAttachment(identity.id, attachment)
+        }.code)
+        api.deleteForEveryone(identity.id, media.id)
+        assertEquals(404, assertFailsWith<ApiFailure> {
+            peerTransport.readPrivateAttachment(peerAccount.id, attachment)
+        }.status)
+        assertTrue(peerTransport.recentMessages(roomId).single { it.id == media.id }.privateAttachments.isEmpty())
         outsider.logout()
         val edited = api.editText(identity.id, reply, "Synthetic edited reply")
         assertTrue(edited.edited)

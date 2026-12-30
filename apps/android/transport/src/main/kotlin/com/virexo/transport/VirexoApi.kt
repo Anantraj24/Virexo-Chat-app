@@ -21,7 +21,14 @@ data class ChatMessage(
     val id: String, val senderId: String, val content: String, val deleted: Boolean,
     val replyToId: String? = null, val edited: Boolean = false, val status: String? = null,
     val pinned: Boolean = false, val reactions: List<MessageReaction> = emptyList(),
+    val privateAttachments: List<PrivateAttachment> = emptyList(),
 )
+data class PrivateAttachment(val id: String, val filename: String, val type: String, val size: Int)
+data class PrivateDraft(
+    val accountId: String, val conversationId: String, val id: String, val filename: String,
+    val type: String, val size: Int, val expiresAt: Instant,
+)
+data class PrivateMediaBytes(val mimeType: String, val bytes: ByteArray)
 data class MessageReaction(val userId: String, val emoji: String)
 data class ReactionChange(val message: ChatMessage, val added: Boolean)
 data class SavedMessage(
@@ -55,6 +62,13 @@ class VirexoApi(baseUrl: String, allowLocalHttp: Boolean = false) {
     }
     @Volatile private var session: Session? = null
     private var pendingEmailCode: EmailCodeRequest? = null
+    private val mediaLimit = 10 * 1024 * 1024
+    private val supportedMimeTypes = mapOf(
+        "image/jpeg" to "image", "image/png" to "image", "image/gif" to "image", "image/webp" to "image",
+        "video/mp4" to "video", "video/webm" to "video",
+        "audio/mpeg" to "audio", "audio/wav" to "audio", "audio/webm" to "audio", "audio/ogg" to "audio",
+        "application/pdf" to "document",
+    )
 
     @Synchronized
     fun login(identifier: String, password: String): Identity {
@@ -416,6 +430,119 @@ class VirexoApi(baseUrl: String, allowLocalHttp: Boolean = false) {
             cursor.messageId.matches(Regex("[a-zA-Z0-9_-]{1,100}")) &&
             runCatching { Instant.parse(cursor.timestamp) }.isSuccess
 
+    /** Bounded in-memory upload. Call off the UI thread; the server validates the actual file signature. */
+    fun uploadPrivateDraft(accountId: String, chatId: String, filename: String, mimeType: String, bytes: ByteArray): PrivateDraft {
+        require(bytes.size in 1..mediaLimit)
+        require(filename.length in 1..160 && filename == filename.trim() &&
+            filename.all { it.code in 32..126 && it !in setOf('"', '\\', '/') })
+        val type = supportedMimeTypes[mimeType] ?: throw IllegalArgumentException("Unsupported media type")
+        val upload = Multipart(filename, mimeType, bytes.copyOf())
+        val response = authenticatedCall(accountId) { auth ->
+            request("POST", "/media/conversations/${pathId(chatId)}/drafts", auth = auth, multipart = upload)
+        }
+        val row = response.data["draft"] as? JsonObject ?: throw ApiFailure(0, "INVALID_RESPONSE")
+        val id = row.required("id")
+        if (response.status != 201 || !validMediaId(id) || row.required("conversationId") != chatId ||
+            row.required("filename") != filename || row.required("type") != type || row.mediaSize() != bytes.size) {
+            throw ApiFailure(0, "INVALID_RESPONSE")
+        }
+        return PrivateDraft(accountId, chatId, id, filename, type, bytes.size, row.requiredInstant("expiresAt"))
+    }
+
+    fun discardPrivateDraft(draft: PrivateDraft) {
+        require(validMediaId(draft.id))
+        val response = authenticatedCall(draft.accountId) { auth ->
+            request("DELETE", "/media/drafts/${draft.id}", auth = auth)
+        }
+        if (response.status != 204) throw ApiFailure(0, "INVALID_RESPONSE")
+    }
+
+    /** Keep the original key and exact ticket list for an ambiguous send; do not upload new drafts for a retry. */
+    fun sendPrivateMessage(accountId: String, chatId: String, text: String, sendKey: String, drafts: List<PrivateDraft>): ChatMessage {
+        require(drafts.size in 1..3 && drafts.distinctBy { it.id }.size == drafts.size)
+        require(text.length <= 2000 && sendKey.isNotBlank() && sendKey.length <= 100)
+        if (drafts.any { it.accountId != accountId || it.conversationId != chatId }) throw ApiFailure(403, "DRAFT_SCOPE_CHANGED")
+        require(drafts.all { validMediaId(it.id) && it.size in 1..mediaLimit })
+        val data = authenticated("POST", "/messages", buildJsonObject {
+            put("conversationId", pathId(chatId))
+            put("content", text)
+            put("idempotencyKey", sendKey)
+            put("attachments", buildJsonArray { drafts.forEach { draft -> add(buildJsonObject { put("draftId", draft.id) }) } })
+        }, accountId)
+        val row = data["message"] as? JsonObject ?: throw ApiFailure(0, "INVALID_RESPONSE")
+        val message = row.toChatMessage()
+        val returned = message.privateAttachments.groupingBy { Triple(it.filename, it.type, it.size) }.eachCount()
+        val expected = drafts.groupingBy { Triple(it.filename, it.type, it.size) }.eachCount()
+        if (row.required("conversationId") != chatId || message.senderId != accountId || message.deleted ||
+            message.content != text.trim() || returned != expected) throw ApiFailure(0, "INVALID_RESPONSE")
+        return message
+    }
+
+    fun readPrivateDraft(draft: PrivateDraft): PrivateMediaBytes {
+        require(validMediaId(draft.id))
+        return readMedia(draft.accountId, "/media/drafts/${draft.id}/content", draft.type, draft.size)
+    }
+
+    /** Only accepts a fixed internal attachment ID; never follows a server-supplied host or redirect. */
+    fun readPrivateAttachment(accountId: String, attachment: PrivateAttachment): PrivateMediaBytes {
+        require(validMediaId(attachment.id))
+        return readMedia(accountId, "/media/attachments/${attachment.id}/content", attachment.type, attachment.size)
+    }
+
+    private fun readMedia(accountId: String, path: String, type: String, size: Int): PrivateMediaBytes {
+        require(size in 1..mediaLimit && type in supportedMimeTypes.values)
+        return authenticatedCall(accountId) { auth ->
+            val conn = openRequest("GET", path, auth, false, "application/octet-stream")
+            try {
+                val status = conn.responseCode
+                if (status != 200) throw responseFailure(conn, status)
+                val mime = conn.contentType?.substringBefore(';')?.trim().orEmpty()
+                if (supportedMimeTypes[mime] != type || conn.getHeaderFieldLong("Content-Length", -1L) != size.toLong()) {
+                    throw ApiFailure(status, "INVALID_MEDIA_RESPONSE")
+                }
+                val bytes = conn.inputStream.use { input ->
+                    val content = ByteArray(size)
+                    var offset = 0
+                    while (offset < content.size) {
+                        val length = input.read(content, offset, content.size - offset)
+                        if (length <= 0) throw ApiFailure(status, "INCOMPLETE_MEDIA")
+                        offset += length
+                    }
+                    if (input.read() != -1) throw ApiFailure(status, "INVALID_MEDIA_RESPONSE")
+                    content
+                }
+                PrivateMediaBytes(mime, bytes)
+            } finally {
+                conn.disconnect()
+            }
+        }
+    }
+
+    private fun validMediaId(id: String): Boolean = id.matches(Regex("[a-zA-Z0-9_-]{1,64}"))
+
+    private fun JsonObject.mediaSize(): Int {
+        val size = (this["size"] as? JsonPrimitive)?.takeUnless { it.isString }?.intOrNull
+        if (size == null || size !in 1..mediaLimit) throw ApiFailure(0, "INVALID_MEDIA_RESPONSE")
+        return size
+    }
+
+    private fun JsonObject.privateAttachments(): List<PrivateAttachment> =
+        array("attachments").mapNotNull { item ->
+            val row = item as? JsonObject ?: throw ApiFailure(0, "INVALID_RESPONSE")
+            val url = row.required("url")
+            // Legacy public media is intentionally not fetched by this private transport.
+            if (!url.startsWith("/api/v1/media/attachments/")) return@mapNotNull null
+            val id = row.required("id")
+            val type = row.required("type")
+            if (!validMediaId(id) || url != "/api/v1/media/attachments/$id/content" ||
+                type !in supportedMimeTypes.values) throw ApiFailure(0, "INVALID_MEDIA_RESPONSE")
+            PrivateAttachment(id, row.required("filename"), type, row.mediaSize())
+        }.also { attachments ->
+            if (attachments.size > 3 || attachments.distinctBy { it.id }.size != attachments.size) {
+                throw ApiFailure(0, "INVALID_MEDIA_RESPONSE")
+            }
+        }
+
     private fun messageMutation(
         method: String, messageId: String, suffix: String, payload: JsonObject?, accountId: String,
     ): ChatMessage {
@@ -446,7 +573,8 @@ class VirexoApi(baseUrl: String, allowLocalHttp: Boolean = false) {
         }
         if (reactions.distinct().size != reactions.size) throw ApiFailure(0, "INVALID_RESPONSE")
         return ChatMessage(required("id"), required("senderId"), if (deleted) "" else string("content").orEmpty(),
-            deleted, replyToId, edited, status, !deleted && requiredBoolean("isPinned"), reactions)
+            deleted, replyToId, edited, status, !deleted && requiredBoolean("isPinned"), reactions,
+            if (deleted) emptyList() else privateAttachments())
     }
 
     private fun postText(chatId: String, text: String, sendKey: String, expectedAccountId: String?, replyToId: String? = null): String {
@@ -462,16 +590,20 @@ class VirexoApi(baseUrl: String, allowLocalHttp: Boolean = false) {
 
     private fun authenticated(
         method: String, path: String, payload: JsonObject? = null, expectedAccountId: String? = null,
-    ): JsonObject {
+    ): JsonObject = authenticatedCall(expectedAccountId) { current ->
+        request(method, path, payload, current).data
+    }
+
+    private fun <T> authenticatedCall(expectedAccountId: String?, call: (Session) -> T): T {
         val current = session ?: throw ApiFailure(401, "SIGN_IN_REQUIRED")
         if (expectedAccountId != null && current.accountId != expectedAccountId) {
             throw ApiFailure(401, "SESSION_CHANGED")
         }
         val response = try {
-            request(method, path, payload, current).data
+            call(current)
         } catch (issue: ApiFailure) {
             if (issue.status != 401 || current.refreshCookie == null) throw issue
-            request(method, path, payload, refresh(current)).data
+            call(refresh(current))
         }
         if (session?.generation != current.generation) throw ApiFailure(401, "SESSION_CHANGED")
         return response
@@ -498,20 +630,59 @@ class VirexoApi(baseUrl: String, allowLocalHttp: Boolean = false) {
 
     private data class Result(val data: JsonObject, val refreshCookie: String?, val status: Int)
 
-    private fun request(method: String, path: String, payload: JsonObject? = null, auth: Session? = null, sendCookie: Boolean = false): Result {
+    private data class Multipart(val filename: String, val mime: String, val bytes: ByteArray)
+
+    private fun openRequest(method: String, path: String, auth: Session?, sendCookie: Boolean, accept: String): HttpURLConnection {
         val url = URL(origin.scheme, origin.host, origin.port, "/api/v1$path")
         val conn = url.openConnection() as HttpURLConnection
         conn.connectTimeout = 8_000
         conn.readTimeout = 12_000
         conn.instanceFollowRedirects = false
         conn.requestMethod = method
-        conn.setRequestProperty("Accept", "application/json")
+        conn.setRequestProperty("Accept", accept)
         conn.setRequestProperty("X-Request-ID", UUID.randomUUID().toString())
         if (sendCookie) auth?.refreshCookie?.let { conn.setRequestProperty("Cookie", it) }
         else auth?.let { conn.setRequestProperty("Authorization", "Bearer ${it.accessToken}") }
+        return conn
+    }
 
+    private fun responseFailure(conn: HttpURLConnection, status: Int): ApiFailure {
+        val content = conn.errorStream?.use { input ->
+            val bytes = ByteArrayOutputStream()
+            val buffer = ByteArray(4096)
+            while (true) {
+                val length = input.read(buffer)
+                if (length < 0) break
+                if (bytes.size() + length > 64 * 1024) break
+                bytes.write(buffer, 0, length)
+            }
+            bytes.toByteArray().toString(Charsets.UTF_8)
+        }.orEmpty()
+        val body = runCatching { Json.parseToJsonElement(content).jsonObject }.getOrNull()
+        return ApiFailure(status, (body?.get("error") as? JsonObject)?.string("code") ?: "REQUEST_FAILED")
+    }
+
+    private fun request(
+        method: String, path: String, payload: JsonObject? = null, auth: Session? = null,
+        sendCookie: Boolean = false, multipart: Multipart? = null,
+    ): Result {
+        require(payload == null || multipart == null)
+        val conn = openRequest(method, path, auth, sendCookie, "application/json")
         try {
-            if (payload != null) {
+            if (multipart != null) {
+                val boundary = "Virexo-${UUID.randomUUID()}"
+                val head = ("--$boundary\r\nContent-Disposition: form-data; name=\"file\"; filename=\"${multipart.filename}\"\r\n" +
+                    "Content-Type: ${multipart.mime}\r\n\r\n").toByteArray(Charsets.US_ASCII)
+                val tail = "\r\n--$boundary--\r\n".toByteArray(Charsets.US_ASCII)
+                conn.doOutput = true
+                conn.setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
+                conn.setFixedLengthStreamingMode(head.size + multipart.bytes.size + tail.size)
+                conn.outputStream.use { output ->
+                    output.write(head)
+                    output.write(multipart.bytes)
+                    output.write(tail)
+                }
+            } else if (payload != null) {
                 conn.doOutput = true
                 conn.setRequestProperty("Content-Type", "application/json")
                 conn.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
