@@ -14,6 +14,8 @@ export function requireGroupInvites(_req, res, next) {
 }
 
 async function requireManager(db, conversationId, userId, concealRole = false) {
+  const [room] = await db.$queryRaw`SELECT id FROM "Conversation" WHERE id = ${conversationId} FOR NO KEY UPDATE`;
+  if (!room) throw unavailable();
   const [member] = await db.$queryRaw`
     SELECT m.role, c.type, c."communityId"
     FROM "ConversationMember" m

@@ -61,6 +61,8 @@ router.patch('/:id', updateGroupRules, updateGroup);
 router.post('/:id/members', addMembersRules, addMembers);
 router.delete('/:id/members/:userId', removeMemberRules, removeMember);
 router.patch('/:id/members/:userId/role', updateMemberRoleRules, updateMemberRole);
+// Replacing a role is idempotent; PUT supports clients without PATCH transport.
+router.put('/:id/members/:userId/role', updateMemberRoleRules, updateMemberRole);
 
 // Group lifecycle
 router.post('/:id/leave', leaveGroup);

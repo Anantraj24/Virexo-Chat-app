@@ -16,6 +16,11 @@ data class LoginSession(val id: String, val rotatedAt: Instant, val expiresAt: I
 data class AuthMethods(val emailCode: Boolean, val google: Boolean)
 class EmailCodeRequest internal constructor(val email: String)
 data class Chat(val id: String, val name: String, val announcementOnly: Boolean)
+data class GroupMember(val user: Identity, val role: String)
+data class GroupSnapshot(
+    val id: String, val name: String, val description: String, val communityId: String?,
+    val announcementOnly: Boolean, val members: List<GroupMember>,
+)
 data class DirectChatResult(val chat: Chat, val existing: Boolean)
 data class ChatMessage(
     val id: String, val senderId: String, val content: String, val deleted: Boolean,
@@ -212,6 +217,80 @@ class VirexoApi(baseUrl: String, allowLocalHttp: Boolean = false) {
         if (user.required("id") != recipientId) throw ApiFailure(0, "INVALID_RESPONSE")
         val name = user.string("displayName")?.takeIf(String::isNotBlank) ?: user.required("username")
         return DirectChatResult(Chat(row.required("id"), name, false), data.requiredBoolean("isExisting"))
+    }
+
+    fun createGroup(accountId: String, name: String, description: String, memberIds: List<String>): GroupSnapshot {
+        require(name.trim().length in 1..100 && description.trim().length <= 500)
+        val members = memberIds.distinct().filterNot { it == accountId }.map(::pathId)
+        val result = authenticated("POST", "/conversations/group", buildJsonObject {
+            put("name", name.trim())
+            put("description", description.trim())
+            put("memberIds", buildJsonArray { members.forEach { add(it) } })
+        }, accountId).groupSnapshot(accountId)
+        if (result.communityId != null || result.name != name.trim() ||
+            result.members.map { it.user.id }.toSet() != (members + accountId).toSet() ||
+            result.members.single { it.user.id == accountId }.role != "owner") throw ApiFailure(0, "INVALID_RESPONSE")
+        return result
+    }
+
+    fun groupDetails(accountId: String, groupId: String): GroupSnapshot =
+        authenticated("GET", "/conversations/${pathId(groupId)}", expectedAccountId = accountId).groupSnapshot(accountId, groupId)
+
+    fun addGroupMembers(accountId: String, groupId: String, memberIds: List<String>): GroupSnapshot {
+        require(memberIds.isNotEmpty())
+        val members = memberIds.distinct().map(::pathId)
+        return authenticated("POST", "/conversations/${pathId(groupId)}/members", buildJsonObject {
+            put("memberIds", buildJsonArray { members.forEach { add(it) } })
+        }, accountId).groupSnapshot(accountId, groupId).also {
+            if (!it.members.map { member -> member.user.id }.containsAll(members)) throw ApiFailure(0, "INVALID_RESPONSE")
+        }
+    }
+
+    fun assignGroupRole(accountId: String, groupId: String, userId: String, role: String): GroupSnapshot {
+        require(role in setOf("admin", "moderator", "member") && userId != accountId)
+        return authenticated("PUT", "/conversations/${pathId(groupId)}/members/${pathId(userId)}/role",
+            buildJsonObject { put("role", role) }, accountId).groupSnapshot(accountId, groupId).also {
+            if (it.members.singleOrNull { member -> member.user.id == userId }?.role != role) throw ApiFailure(0, "INVALID_RESPONSE")
+        }
+    }
+
+    fun transferGroupOwnership(accountId: String, groupId: String, newOwnerId: String): GroupSnapshot {
+        require(accountId != newOwnerId)
+        return authenticated("POST", "/conversations/${pathId(groupId)}/transfer-ownership",
+            buildJsonObject { put("newOwnerId", pathId(newOwnerId)) }, accountId).groupSnapshot(accountId, groupId).also {
+            if (it.members.singleOrNull { member -> member.role == "owner" }?.user?.id != newOwnerId) throw ApiFailure(0, "INVALID_RESPONSE")
+        }
+    }
+
+    fun removeGroupMember(accountId: String, groupId: String, userId: String) {
+        require(accountId != userId) // Explicit leave is separate from managing another member.
+        val data = authenticated("DELETE", "/conversations/${pathId(groupId)}/members/${pathId(userId)}", expectedAccountId = accountId)
+        if (data.string("message").isNullOrBlank()) throw ApiFailure(0, "INVALID_RESPONSE")
+    }
+
+    fun leaveGroup(accountId: String, groupId: String) {
+        val data = authenticated("POST", "/conversations/${pathId(groupId)}/leave", expectedAccountId = accountId)
+        if (data.string("message").isNullOrBlank()) throw ApiFailure(0, "INVALID_RESPONSE")
+    }
+
+    private fun JsonObject.groupSnapshot(accountId: String, expectedId: String? = null): GroupSnapshot {
+        val row = this["conversation"] as? JsonObject ?: throw ApiFailure(0, "INVALID_RESPONSE")
+        val id = row.required("id")
+        if (row.required("type") != "group" || (expectedId != null && id != expectedId)) throw ApiFailure(0, "INVALID_RESPONSE")
+        val members = row.array("members").map {
+            val member = it as? JsonObject ?: throw ApiFailure(0, "INVALID_RESPONSE")
+            val user = member["user"] as? JsonObject ?: throw ApiFailure(0, "INVALID_RESPONSE")
+            val userId = member.required("userId")
+            val role = member.required("role")
+            if (user.required("id") != userId || role !in setOf("owner", "admin", "moderator", "member")) {
+                throw ApiFailure(0, "INVALID_RESPONSE")
+            }
+            GroupMember(Identity(userId, user.required("username"), user.string("displayName").orEmpty()), role)
+        }
+        if (members.distinctBy { it.user.id }.size != members.size || members.none { it.user.id == accountId } ||
+            members.count { it.role == "owner" } != 1) throw ApiFailure(0, "INVALID_RESPONSE")
+        return GroupSnapshot(id, row.required("name"), row.required("description"), row.string("communityId"),
+            row.requiredBoolean("announcementOnly"), members)
     }
 
     fun recentMessages(chatId: String): List<ChatMessage> = messagePage(chatId).messages

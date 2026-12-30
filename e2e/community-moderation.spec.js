@@ -11,7 +11,7 @@ async function signup(context, kind) {
   });
   expect(response.status()).toBe(201);
   const { data } = await response.json();
-  return { username, headers: { Authorization: `Bearer ${data.accessToken}` } };
+  return { username, id: data.user.id, headers: { Authorization: `Bearer ${data.accessToken}` } };
 }
 
 test('owner confirmation removes the active channel immediately and lifting a ban does not restore membership', async ({ browser }) => {
@@ -53,4 +53,44 @@ test('owner confirmation removes the active channel immediately and lifting a ba
     expect(oldChannel.status()).toBe(403);
     expect((await join()).status()).toBe(200);
   } finally { await Promise.all([owner.close(), member.close()]); }
+});
+
+test('removing a group member closes the active group on their browser without interrupting their direct chat', async ({ browser }) => {
+  const [owner, member] = await Promise.all(Array.from({ length: 2 }, () => browser.newContext({ baseURL: web })));
+  try {
+    const [a, b] = await Promise.all([signup(owner, 'groupowner'), signup(member, 'groupmember')]);
+    const groupResponse = await owner.request.post(`${api}/conversations/group`, {
+      headers: a.headers, data: { name: 'Lifecycle fixture', memberIds: [b.id] },
+    });
+    expect(groupResponse.status()).toBe(201);
+    const { data: { conversation: group } } = await groupResponse.json();
+    const directResponse = await owner.request.post(`${api}/conversations/direct`, {
+      headers: a.headers, data: { recipientId: b.id },
+    });
+    expect(directResponse.status()).toBe(201);
+    const { data: { conversation: direct } } = await directResponse.json();
+    const [ownerPage, reader] = await Promise.all([owner.newPage(), member.newPage()]);
+    const errors = [];
+    for (const page of [ownerPage, reader]) page.on('pageerror', error => errors.push(error.message));
+    await Promise.all([ownerPage.goto(`/channels/${group.id}`), reader.goto(`/channels/${group.id}`)]);
+    await expect(reader.getByRole('textbox', { name: 'Message' })).toBeEnabled();
+    await ownerPage.getByRole('textbox', { name: 'Message' }).fill('Visible before group removal.');
+    await ownerPage.getByRole('textbox', { name: 'Message' }).press('Enter');
+    await expect(reader.getByText('Visible before group removal.', { exact: true })).toHaveCount(1);
+    const removed = await owner.request.delete(`${api}/conversations/${group.id}/members/${b.id}`, { headers: a.headers });
+    expect(removed.status()).toBe(200);
+    await expect(reader).toHaveURL(new RegExp(`${web}/$`));
+    await expect(reader.getByRole('link', { name: 'Lifecycle fixture' })).toHaveCount(0);
+    expect((await member.request.get(`${api}/messages/conversation/${group.id}`, { headers: b.headers })).status()).toBe(403);
+    await reader.getByRole('navigation', { name: 'Conversations' }).getByRole('link', { name: new RegExp(a.username) }).click();
+    await expect(reader).toHaveURL(new RegExp(`/dms/${direct.id}$`));
+    await expect(reader.getByRole('textbox', { name: 'Message' })).toBeEnabled();
+    await ownerPage.goto(`/dms/${direct.id}`);
+    await ownerPage.getByRole('textbox', { name: 'Message' }).fill('Direct chat still works.');
+    await ownerPage.getByRole('textbox', { name: 'Message' }).press('Enter');
+    await expect(reader.getByText('Direct chat still works.', { exact: true })).toHaveCount(1);
+    expect(errors).toEqual([]);
+  } finally {
+    await Promise.all([owner.close(), member.close()]);
+  }
 });

@@ -74,6 +74,7 @@ Status meanings:
 
 - [x] **VERIFIED** — Discovery, private invites, discussion/announcement channels, access checks, roles/moderation, bans, threads, and polls over local API and Chromium.
 - [x] **VERIFIED** — Visible first thread page refresh and all loaded poll pages revalidate without reload; an older poll closes live in Chromium. Real two-instance Redis community-ban check revokes a channel while an unrelated direct conversation remains usable.
+- [x] **VERIFIED** — Kotlin regular group creation, member lookup/add/remove, role replacement, ownership transfer and leave; concurrent group lifecycle changes serialize, direct pairs cannot use group leave, and ordinary member/moderator constraints hold. Native UI and community-specific transports remain open.
 - [ ] **PARTIALLY IMPLEMENTED** — Older loaded thread pages still require manual refresh; refresh is HTTP revalidation, not a distributed live thread/poll stream. Android parity and notification permissions require additional end-to-end coverage.
 - [ ] **EXTERNALLY BLOCKED** — Staged/production community operation and native device UI.
 

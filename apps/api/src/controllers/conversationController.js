@@ -138,7 +138,7 @@ export async function createGroup(req, res, next) {
     // Verify all member IDs exist
     if (uniqueMemberIds.length > 0) {
       const users = await prisma.user.findMany({
-        where: { id: { in: uniqueMemberIds } }
+        where: { id: { in: uniqueMemberIds }, accountStatus: 'active' }
       });
       if (users.length !== uniqueMemberIds.length) {
         throw new BadRequestError('One or more member IDs are invalid', 'INVALID_MEMBER_IDS');
@@ -343,6 +343,17 @@ export async function updateGroup(req, res, next) {
   }
 }
 
+// Lock group lifecycle writes before inspecting mutable membership or owner roles.
+async function lockGroup(db, id, directCode = 'DIRECT_MEMBERSHIP_UNSUPPORTED') {
+  const [room] = await db.$queryRaw`
+    SELECT "id", "type", "communityId", "name" FROM "Conversation"
+    WHERE "id" = ${id} FOR NO KEY UPDATE
+  `;
+  if (!room) throw new NotFoundError('Conversation not found', 'CONVERSATION_NOT_FOUND');
+  if (room.type === 'direct') throw new BadRequestError('Direct conversations do not support group membership changes.', directCode);
+  return room;
+}
+
 // POST /api/v1/conversations/:id/members — Add Members to Group
 export async function addMembers(req, res, next) {
   try {
@@ -350,54 +361,24 @@ export async function addMembers(req, res, next) {
     const { memberIds } = req.body;
     const currentUserId = req.user.id || req.user.id;
 
-    const conversation = await prisma.conversation.findUnique({
-      where: { id },
-      include: conversationInclude
-    });
-
-    if (!conversation) {
-      throw new NotFoundError('Conversation not found', 'CONVERSATION_NOT_FOUND');
-    }
-
-    if (conversation.type === 'direct') {
-      throw new BadRequestError('Cannot add members to a direct message conversation', 'CANNOT_ADD_TO_DIRECT');
-    }
-
-    const currentMember = conversation.members.find((m) => m.userId === currentUserId);
-    if (!currentMember || (currentMember.role !== 'owner' && currentMember.role !== 'admin')) {
-      throw new ForbiddenError('Only group owners and admins can add members', 'PERMISSION_DENIED');
-    }
-
-    if (conversation.communityId) {
-      throw new ForbiddenError('Members join this channel from its community.', 'COMMUNITY_CHANNEL_MEMBERSHIP');
-    }
-
-    const existingMemberIds = new Set(conversation.members.map((m) => m.userId));
-    const newMemberIds = [...new Set(memberIds)].filter((mId) => !existingMemberIds.has(mId));
-
-    if (newMemberIds.length === 0) {
-      throw new BadRequestError('All specified users are already members of this group', 'ALREADY_MEMBERS');
-    }
-
-    const users = await prisma.user.findMany({ where: { id: { in: newMemberIds } } });
-    if (users.length !== newMemberIds.length) {
-      throw new BadRequestError('One or more user IDs are invalid', 'INVALID_USER_IDS');
-    }
-
-    const membersData = newMemberIds.map((mId) => ({
-      userId: mId,
-      conversationId: id,
-      role: 'member'
-    }));
-
-    await prisma.conversationMember.createMany({
-      data: membersData
-    });
-
-    // We can query again to get updated conversation with new members
-    const updatedConversation = await prisma.conversation.findUnique({
-      where: { id },
-      include: conversationInclude
+    const { conversation: updatedConversation, newMemberIds } = await prisma.$transaction(async db => {
+      const room = await lockGroup(db, id, 'CANNOT_ADD_TO_DIRECT');
+      const [manager] = await db.$queryRaw`
+        SELECT role FROM "ConversationMember" WHERE "conversationId" = ${id} AND "userId" = ${currentUserId} FOR SHARE
+      `;
+      if (!manager || !['owner', 'admin'].includes(manager.role)) {
+        throw new ForbiddenError('Only group owners and admins can add members', 'PERMISSION_DENIED');
+      }
+      if (room.communityId) throw new ForbiddenError('Members join this channel from its community.', 'COMMUNITY_CHANNEL_MEMBERSHIP');
+      const existing = await db.conversationMember.findMany({ where: { conversationId: id }, select: { userId: true } });
+      const existingIds = new Set(existing.map(member => member.userId));
+      const newMemberIds = [...new Set(memberIds)].filter(memberId => !existingIds.has(memberId));
+      if (!newMemberIds.length) throw new BadRequestError('All specified users are already members of this group', 'ALREADY_MEMBERS');
+      const users = await db.user.findMany({ where: { id: { in: newMemberIds }, accountStatus: 'active' }, select: { id: true } });
+      if (users.length !== newMemberIds.length) throw new BadRequestError('One or more user IDs are invalid', 'INVALID_USER_IDS');
+      await db.conversationMember.createMany({ data: newMemberIds.map(userId => ({ userId, conversationId: id, role: 'member' })) });
+      const conversation = await db.conversation.findUniqueOrThrow({ where: { id }, include: conversationInclude });
+      return { conversation, newMemberIds };
     });
 
     newMemberIds.forEach((mId) => {
@@ -407,7 +388,7 @@ export async function addMembers(req, res, next) {
         type: 'group_invite',
         entityId: id,
         entityModel: 'Conversation',
-        content: `You were added to the group "${conversation.name}"`,
+        content: `You were added to the group "${updatedConversation.name}"`,
       }).catch(console.error);
     });
 
@@ -459,6 +440,7 @@ export async function removeMember(req, res, next) {
     const isSelf = userId === currentUserId;
 
     await prisma.$transaction(async (db) => {
+      const room = await lockGroup(db, id);
       const locked = await db.$queryRaw`
         SELECT "userId", role FROM "ConversationMember"
         WHERE "conversationId" = ${id} AND "userId" IN (${currentUserId}, ${userId})
@@ -471,8 +453,9 @@ export async function removeMember(req, res, next) {
       if (!isSelf && !mayRemoveGroupMember(actor.role, target.role)) {
         throw new ForbiddenError('Your group role cannot remove this member', 'PERMISSION_DENIED');
       }
-      if (isSelf && target.role === 'owner' && await db.conversationMember.count({ where: { conversationId: id } }) > 1) {
-        throw new BadRequestError('Group owner must transfer ownership before leaving', 'OWNER_MUST_TRANSFER');
+      if (isSelf && target.role === 'owner') {
+        if (room.communityId) throw new ForbiddenError('Transfer channel ownership before leaving.', 'TRANSFER_CHANNEL_OWNERSHIP_FIRST');
+        throw new BadRequestError('Use the leave-group action or transfer ownership first.', 'OWNER_MUST_TRANSFER');
       }
       await db.conversationMember.delete({ where: { userId_conversationId: { userId, conversationId: id } } });
       if (!isSelf) await db.groupModerationEvent.create({
@@ -520,7 +503,8 @@ export async function updateMemberRole(req, res, next) {
       throw new BadRequestError('Owner role cannot be changed via role update. Use transfer ownership.', 'INVALID_OPERATION');
     }
 
-    await prisma.$transaction(async (db) => {
+    const { conversation: updatedConversation, changed } = await prisma.$transaction(async (db) => {
+      await lockGroup(db, id);
       const locked = await db.$queryRaw`
         SELECT "userId", role FROM "ConversationMember"
         WHERE "conversationId" = ${id} AND "userId" IN (${currentUserId}, ${userId})
@@ -532,7 +516,9 @@ export async function updateMemberRole(req, res, next) {
       const target = locked.find((member) => member.userId === userId);
       if (!target) throw new NotFoundError('Target user is not a member of this conversation', 'TARGET_NOT_MEMBER');
       if (target.role === 'owner') throw new BadRequestError('Use transfer ownership to change the owner', 'INVALID_OPERATION');
-      if (target.role === role) return;
+      if (target.role === role) return {
+        conversation: await db.conversation.findUniqueOrThrow({ where: { id }, include: conversationInclude }), changed: false,
+      };
       await db.conversationMember.update({
         where: { userId_conversationId: { userId, conversationId: id } },
         data: { role },
@@ -541,20 +527,16 @@ export async function updateMemberRole(req, res, next) {
         data: { conversationId: id, actorId: currentUserId, targetId: userId,
           action: 'role_assigned', previousRole: target.role, newRole: role },
       });
+      return { conversation: await db.conversation.findUniqueOrThrow({ where: { id }, include: conversationInclude }), changed: true };
     });
 
-    const updatedConversation = await prisma.conversation.findUnique({
-      where: { id },
-      include: conversationInclude
-    });
-
-    triggerNotification({
+    if (changed) triggerNotification({
       recipientId: userId,
       actorId: currentUserId,
       type: 'role_change',
       entityId: id,
       entityModel: 'Conversation',
-      content: `Your role in "${conversation.name}" was updated to ${role}`,
+      content: `Your role in "${updatedConversation.name}" was updated to ${role}`,
     }).catch(console.error);
 
     res.status(200).json(
@@ -574,59 +556,35 @@ export async function leaveGroup(req, res, next) {
     const { id } = req.params;
     const currentUserId = req.user.id || req.user.id;
 
-    const conversation = await prisma.conversation.findUnique({
-      where: { id },
-      include: conversationInclude
+    const deleted = await prisma.$transaction(async db => {
+      const room = await lockGroup(db, id);
+      const members = await db.$queryRaw`
+        SELECT "userId", role, "joinedAt" FROM "ConversationMember"
+        WHERE "conversationId" = ${id} ORDER BY "userId" FOR UPDATE
+      `;
+      const leaving = members.find(member => member.userId === currentUserId);
+      if (!leaving) throw new ForbiddenError('You are not a member of this conversation', 'NOT_A_MEMBER');
+      if (room.communityId && leaving.role === 'owner') {
+        throw new ForbiddenError('Transfer channel ownership before leaving.', 'TRANSFER_CHANNEL_OWNERSHIP_FIRST');
+      }
+      if (leaving.role === 'owner' && members.length > 1) {
+        const remaining = members.filter(member => member.userId !== currentUserId)
+          .sort((a, b) => Number(b.role === 'admin') - Number(a.role === 'admin')
+            || a.joinedAt.getTime() - b.joinedAt.getTime() || a.userId.localeCompare(b.userId));
+        await db.conversationMember.update({ where: { userId_conversationId: { userId: remaining[0].userId, conversationId: id } },
+          data: { role: 'owner' } });
+      }
+      await db.conversationMember.delete({ where: { userId_conversationId: { userId: currentUserId, conversationId: id } } });
+      if (!room.communityId && members.length === 1) {
+        await db.conversation.delete({ where: { id } });
+        return true;
+      }
+      return false;
     });
-
-    if (!conversation) {
-      throw new NotFoundError('Conversation not found', 'CONVERSATION_NOT_FOUND');
-    }
-
-    const leavingMember = conversation.members.find((m) => m.userId === currentUserId);
-    if (!leavingMember) {
-      throw new ForbiddenError('You are not a member of this conversation', 'NOT_A_MEMBER');
-    }
-
-    if (conversation.communityId && leavingMember.role === 'owner') {
-      throw new ForbiddenError('Transfer channel ownership before leaving.', 'TRANSFER_CHANNEL_OWNERSHIP_FIRST');
-    }
-
-    if (leavingMember.role === 'owner' && conversation.members.length > 1) {
-      // Find earliest admin, or earliest member to promote to owner
-      const otherMembers = conversation.members.filter(m => m.userId !== currentUserId);
-      const nextOwner = otherMembers.find(m => m.role === 'admin') || otherMembers[0];
-      
-      // Use transaction to update next owner and delete current member
-      await prisma.$transaction([
-        prisma.conversationMember.update({
-          where: { userId_conversationId: { userId: nextOwner.userId, conversationId: id } },
-          data: { role: 'owner' }
-        }),
-        prisma.conversationMember.delete({
-          where: { userId_conversationId: { userId: currentUserId, conversationId: id } }
-        })
-      ]);
-    } else {
-      await prisma.conversationMember.delete({
-        where: { userId_conversationId: { userId: currentUserId, conversationId: id } }
-      });
-    }
-
-    // Check if no members remain
-    const remainingCount = await prisma.conversationMember.count({ where: { conversationId: id } });
-    if (!conversation.communityId && remainingCount === 0) {
-      await prisma.conversation.delete({ where: { id } });
-      return res.status(200).json(
-        createApiResponse(true, { message: 'Left group. Conversation deleted as no members remained.' })
-      );
-    }
-
     revokeGroupSubscription(currentUserId, id);
-
-    res.status(200).json(
-      createApiResponse(true, { message: 'You left the group successfully' })
-    );
+    res.status(200).json(createApiResponse(true, {
+      message: deleted ? 'Left group. Conversation deleted as no members remained.' : 'You left the group successfully',
+    }));
   } catch (error) {
     next(error);
   }
@@ -639,44 +597,25 @@ export async function transferOwnership(req, res, next) {
     const { newOwnerId } = req.body;
     const currentUserId = req.user.id || req.user.id;
 
-    const conversation = await prisma.conversation.findUnique({
-      where: { id },
-      include: conversationInclude
-    });
-
-    if (!conversation) {
-      throw new NotFoundError('Conversation not found', 'CONVERSATION_NOT_FOUND');
-    }
-
-    const currentOwner = conversation.members.find((m) => m.userId === currentUserId);
-    if (!currentOwner || currentOwner.role !== 'owner') {
-      throw new ForbiddenError('Only the current group owner can transfer ownership', 'PERMISSION_DENIED');
-    }
-
-    const newOwner = conversation.members.find((m) => m.userId === newOwnerId);
-    if (!newOwner) {
-      throw new BadRequestError('New owner must be an existing member of the group', 'TARGET_NOT_MEMBER');
-    }
-
-    if (newOwnerId === currentUserId) {
-      throw new BadRequestError('You are already the owner of this group', 'ALREADY_OWNER');
-    }
-
-    // Transfer roles using transaction
-    await prisma.$transaction([
-      prisma.conversationMember.update({
-        where: { userId_conversationId: { userId: currentUserId, conversationId: id } },
-        data: { role: 'admin' }
-      }),
-      prisma.conversationMember.update({
-        where: { userId_conversationId: { userId: newOwnerId, conversationId: id } },
-        data: { role: 'owner' }
-      })
-    ]);
-
-    const updatedConversation = await prisma.conversation.findUnique({
-      where: { id },
-      include: conversationInclude
+    if (newOwnerId === currentUserId) throw new BadRequestError('You are already the owner of this group', 'ALREADY_OWNER');
+    const updatedConversation = await prisma.$transaction(async db => {
+      await lockGroup(db, id);
+      const members = await db.$queryRaw`
+        SELECT "userId", role FROM "ConversationMember"
+        WHERE "conversationId" = ${id} AND "userId" IN (${currentUserId}, ${newOwnerId})
+        ORDER BY "userId" FOR UPDATE
+      `;
+      if (members.find(member => member.userId === currentUserId)?.role !== 'owner') {
+        throw new ForbiddenError('Only the current group owner can transfer ownership', 'PERMISSION_DENIED');
+      }
+      if (!members.some(member => member.userId === newOwnerId)) {
+        throw new BadRequestError('New owner must be an existing member of the group', 'TARGET_NOT_MEMBER');
+      }
+      await db.conversationMember.update({ where: { userId_conversationId: { userId: currentUserId, conversationId: id } },
+        data: { role: 'admin' } });
+      await db.conversationMember.update({ where: { userId_conversationId: { userId: newOwnerId, conversationId: id } },
+        data: { role: 'owner' } });
+      return db.conversation.findUniqueOrThrow({ where: { id }, include: conversationInclude });
     });
 
     res.status(200).json(
