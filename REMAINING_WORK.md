@@ -129,3 +129,5 @@ Native Google Credential Manager candidate is staged separately until the actual
 Native Google Credential Manager login, linking and unlinking controls integrated after successful isolated Android and regular CI. Real Google OAuth credentials, configured OAuth signing identity, actual device login/link validation and native integration CI remain separate gates. No APK uploaded.
 
 Native push backend data-only wake and independent per-account device/browser registration limiter tested locally (21/21). Native Firebase client configuration, actual provider delivery, group/mentions/call wake and device logout/permission lifecycle remain open.
+
+Native FCM candidate staged for isolated Android compilation. Provider config must remain opt-in; actual phone delivery, token/installation lifecycle and background behavior are not verified.

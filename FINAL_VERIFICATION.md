@@ -668,3 +668,5 @@ A signed-in user can create a private or public space. Private entries are absen
 
 ## Native push backend
 - Fresh-base 21/21 targeted real disposable PostgreSQL and mocked-provider tests across six files passed; targeted lint passed. The FCM HTTP payload test confirms generic data-only delivery parameters, not a live notification or actual device token. Both registration routes use separate account-limited mutation buckets; no new external services enabled.
+
+- Integrated native Google [regular CI 52694846253](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52694846253) passed all steps. Native FCM isolated candidate exact source passed 20 actual Kotlin tests and two guards/lint; actual SDK build and delivery still pending.

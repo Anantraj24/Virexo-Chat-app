@@ -1,0 +1,520 @@
+diff --git a/apps/android/app/build.gradle.kts b/apps/android/app/build.gradle.kts
+index e153896..e54ecc7 100644
+--- a/apps/android/app/build.gradle.kts
++++ b/apps/android/app/build.gradle.kts
+@@ -22,0 +23,16 @@ android {
++        val firebaseConfig = mapOf(
++            "google_app_id" to providers.gradleProperty("virexoFirebaseAppId").orNull,
++            "google_api_key" to providers.gradleProperty("virexoFirebaseApiKey").orNull,
++            "gcm_defaultSenderId" to providers.gradleProperty("virexoFirebaseSenderId").orNull,
++            "project_id" to providers.gradleProperty("virexoFirebaseProjectId").orNull,
++        )
++        val firebaseConfigured = firebaseConfig.values.all { !it.isNullOrBlank() }
++        require(firebaseConfigured || firebaseConfig.values.all { it.isNullOrBlank() }) { "Supply all four Firebase Android public configuration values or none." }
++        if (firebaseConfigured) {
++            firebaseConfig.forEach { (name, value) ->
++                val configured = requireNotNull(value)
++                require(configured.matches(Regex("[a-zA-Z0-9_:-]{1,160}"))) { "Invalid Firebase Android configuration." }
++                resValue("string", name, configured)
++            }
++        }
++        buildConfigField("boolean", "FIREBASE_CONFIGURED", firebaseConfigured.toString())
+@@ -42,0 +59 @@ dependencies {
++    implementation("com.google.firebase:firebase-messaging:25.1.2")
+diff --git a/apps/android/app/src/main/AndroidManifest.xml b/apps/android/app/src/main/AndroidManifest.xml
+index 1e949f8..bcc5b40 100644
+--- a/apps/android/app/src/main/AndroidManifest.xml
++++ b/apps/android/app/src/main/AndroidManifest.xml
+@@ -2,0 +3 @@
++    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+@@ -3,0 +5,8 @@
++        <meta-data android:name="firebase_messaging_auto_init_enabled" android:value="false" />
++        <meta-data android:name="firebase_analytics_collection_enabled" android:value="false" />
++        <meta-data android:name="firebase_messaging_installation_id_enabled" android:value="true" />
++        <service android:name=".VirexoFirebaseMessagingService" android:exported="false">
++            <intent-filter>
++                <action android:name="com.google.firebase.MESSAGING_EVENT" />
++            </intent-filter>
++        </service>
+diff --git a/apps/android/app/src/main/kotlin/com/virexo/app/ChatViewModel.kt b/apps/android/app/src/main/kotlin/com/virexo/app/ChatViewModel.kt
+index 90b86b3..5b1c6b9 100644
+--- a/apps/android/app/src/main/kotlin/com/virexo/app/ChatViewModel.kt
++++ b/apps/android/app/src/main/kotlin/com/virexo/app/ChatViewModel.kt
+@@ -59,0 +60,3 @@ internal data class ChatUi(
++    val pushSettingsOpen: Boolean = false,
++    val pushServerRegistered: Boolean? = null,
++    val pushConsent: PushConsent? = null,
+@@ -138,0 +142,2 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
++        NativePush.foreground = visible
++        if (visible) NativePush.clearDisplayed(getApplication<Application>())
+@@ -374,0 +380 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
++            NativePush.clearLocal(getApplication<Application>())
+@@ -429,0 +436,51 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
++    fun openPushSettings() {
++        val account = state.identity?.id ?: return
++        if (state.busy || state.room != null || state.pushSettingsOpen) return
++        state = state.copy(pushSettingsOpen = true, pushServerRegistered = null)
++        refreshPushSettings()
++    }
++
++    fun refreshPushSettings() {
++        val account = state.identity?.id ?: return
++        if (state.busy || !state.pushSettingsOpen) return
++        val app = getApplication<Application>()
++        val local = NativePush.consent(app)?.takeIf { it.accountId == account }
++        state = state.copy(pushConsent = local)
++        work { client ->
++            val registered = try { withContext(Dispatchers.IO) { client.androidInstallationRegistered(account) } }
++                catch (failure: ApiFailure) { if (failure.status == 404) null else throw failure }
++            if (state.identity?.id == account && state.pushSettingsOpen) {
++                state = state.copy(pushServerRegistered = registered, pushConsent = NativePush.consent(app)?.takeIf { it.accountId == account })
++            }
++        }
++    }
++
++    fun closePushSettings() {
++        if (state.busy) return
++        state = state.copy(pushSettingsOpen = false, pushConsent = null, pushServerRegistered = null, notice = null)
++        refresh()
++    }
++
++    fun enableNativePush() {
++        val account = state.identity?.id ?: return
++        val app = getApplication<Application>()
++        if (state.busy || !state.pushSettingsOpen || state.pushServerRegistered == null ||
++            !BuildConfig.FIREBASE_CONFIGURED || !NativePush.permit(app)) return
++        work { client ->
++            val queued = NativePush.enable(app, client, account)
++            state = state.copy(pushConsent = NativePush.consent(app), notice =
++                if (queued) "Waiting for Firebase and server registration confirmation." else "Registration could not start. Check configuration and try again.")
++        }
++    }
++
++    fun disableNativePush() {
++        val account = state.identity?.id ?: return
++        if (state.busy || !state.pushSettingsOpen) return
++        val app = getApplication<Application>()
++        work { client ->
++            val revoked = NativePush.disable(app, client, account)
++            state = state.copy(pushConsent = null, pushServerRegistered = if (revoked) false else state.pushServerRegistered,
++                notice = if (revoked) "Background notifications disabled." else "Notifications are disabled on this device; server removal was not confirmed. Retry disable or sign out.")
++        }
++    }
++
+@@ -532,0 +590,10 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
++        val app = getApplication<Application>()
++        val consent = NativePush.consent(app)
++        if (consent != null) {
++            if (consent.accountId != identity.id) NativePush.clearLocal(app)
++            else try {
++                val login = withContext(Dispatchers.IO) { api.loginSessions(identity.id).single { it.current }.id }
++                NativePush.refreshRegistration(app, identity.id, login)
++            } catch (cancelled: CancellationException) { throw cancelled }
++            catch (_: Exception) { /* Do not register until the same login can be verified. */ }
++        }
+@@ -1286,0 +1354 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
++                    NativePush.clearLocal(getApplication<Application>())
+@@ -1301,0 +1370 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
++            NativePush.clearLocal(getApplication<Application>())
+@@ -1604,0 +1674 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
++        NativePush.clearLocal(getApplication<Application>())
+diff --git a/apps/android/app/src/main/kotlin/com/virexo/app/MainActivity.kt b/apps/android/app/src/main/kotlin/com/virexo/app/MainActivity.kt
+index 31dacc0..7850f61 100644
+--- a/apps/android/app/src/main/kotlin/com/virexo/app/MainActivity.kt
++++ b/apps/android/app/src/main/kotlin/com/virexo/app/MainActivity.kt
+@@ -67 +67 @@ private fun VirexoScreen(model: ChatViewModel = viewModel()) {
+-    BackHandler(enabled = !ui.busy && (ui.room != null || ui.googleSettingsOpen || ui.devicesOpen || ui.emailCodeMode || ui.queueOpen || ui.savedOpen || ui.communityState != null || ui.directoryMode != null)) {
++    BackHandler(enabled = !ui.busy && (ui.room != null || ui.pushSettingsOpen || ui.googleSettingsOpen || ui.devicesOpen || ui.emailCodeMode || ui.queueOpen || ui.savedOpen || ui.communityState != null || ui.directoryMode != null)) {
+@@ -68,0 +69 @@ private fun VirexoScreen(model: ChatViewModel = viewModel()) {
++            ui.pushSettingsOpen -> model.closePushSettings()
+@@ -88,0 +90 @@ private fun VirexoScreen(model: ChatViewModel = viewModel()) {
++                    ui.pushSettingsOpen -> "Notifications"
+@@ -101 +103,2 @@ private fun VirexoScreen(model: ChatViewModel = viewModel()) {
+-                    if (ui.googleSettingsOpen) TextButton(onClick = model::closeGoogleSettings, enabled = !ui.busy && ui.googleAttempt == null) { Text("Back") }
++                    if (ui.pushSettingsOpen) TextButton(onClick = model::closePushSettings, enabled = !ui.busy) { Text("Back") }
++                    else if (ui.googleSettingsOpen) TextButton(onClick = model::closeGoogleSettings, enabled = !ui.busy && ui.googleAttempt == null) { Text("Back") }
+@@ -114 +117 @@ private fun VirexoScreen(model: ChatViewModel = viewModel()) {
+-                    if (ui.identity != null && ui.room == null && !ui.googleSettingsOpen && !ui.devicesOpen && !ui.queueOpen && !ui.savedOpen && ui.communityState == null && ui.directoryMode == null) {
++                    if (ui.identity != null && ui.room == null && !ui.pushSettingsOpen && !ui.googleSettingsOpen && !ui.devicesOpen && !ui.queueOpen && !ui.savedOpen && ui.communityState == null && ui.directoryMode == null) {
+@@ -136,0 +140 @@ private fun VirexoScreen(model: ChatViewModel = viewModel()) {
++                ui.pushSettingsOpen -> NativePushScreen(ui, model)
+@@ -162 +166,4 @@ private fun VirexoScreen(model: ChatViewModel = viewModel()) {
+-                    TextButton(onClick = model::openGoogleSettings, enabled = !ui.busy) { Text("Sign-in methods") }
++                    Row {
++                        TextButton(onClick = model::openGoogleSettings, enabled = !ui.busy) { Text("Sign-in methods") }
++                        TextButton(onClick = model::openPushSettings, enabled = !ui.busy) { Text("Notifications") }
++                    }
+diff --git a/apps/android/app/src/main/kotlin/com/virexo/app/NativePush.kt b/apps/android/app/src/main/kotlin/com/virexo/app/NativePush.kt
+new file mode 100644
+index 0000000..3c53401
+--- /dev/null
++++ b/apps/android/app/src/main/kotlin/com/virexo/app/NativePush.kt
+@@ -0,0 +1,215 @@
++package com.virexo.app
++
++import android.Manifest
++import android.app.Application
++import android.app.Notification
++import android.app.NotificationChannel
++import android.app.NotificationManager
++import android.app.PendingIntent
++import android.content.Context
++import android.content.Intent
++import android.content.pm.PackageManager
++import android.os.Build
++import androidx.core.content.ContextCompat
++import androidx.work.BackoffPolicy
++import androidx.work.Constraints
++import androidx.work.CoroutineWorker
++import androidx.work.ExistingWorkPolicy
++import androidx.work.NetworkType
++import androidx.work.OneTimeWorkRequestBuilder
++import androidx.work.WorkManager
++import androidx.work.WorkerParameters
++import androidx.work.workDataOf
++import com.google.android.gms.tasks.Task
++import com.google.firebase.messaging.FirebaseMessaging
++import com.google.firebase.messaging.FirebaseMessagingService
++import com.google.firebase.messaging.RemoteMessage
++import com.virexo.transport.ApiFailure
++import com.virexo.transport.VirexoApi
++import kotlinx.coroutines.CancellationException
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.suspendCancellableCoroutine
++import kotlinx.coroutines.withContext
++import java.util.UUID
++import java.util.concurrent.TimeUnit
++import kotlin.coroutines.resume
++import kotlin.coroutines.resumeWithException
++
++internal object NativePush {
++    const val channel = "virexo_chat_updates"
++    private const val notificationId = 7310
++    private const val tag = "virexo-native-push"
++    private val stateLock = Any()
++    private val networkLock = Any()
++    @Volatile var foreground = false
++
++    private fun prefs(context: Context) = context.getSharedPreferences("virexo-push-consent", Context.MODE_PRIVATE)
++
++    fun consent(context: Context): PushConsent? = synchronized(stateLock) {
++        val saved = prefs(context)
++        val account = saved.getString("account", null) ?: return@synchronized null
++        val login = saved.getString("login", null) ?: return@synchronized null
++        val epoch = saved.getString("epoch", null) ?: return@synchronized null
++        if (!PushConsent.valid(account, login, epoch)) return@synchronized null
++        PushConsent(account, login, epoch, saved.getBoolean("confirmed", false))
++    }
++
++    private fun store(context: Context, scope: PushConsent) = synchronized(stateLock) {
++        check(prefs(context).edit().putString("account", scope.accountId).putString("login", scope.loginId)
++            .putString("epoch", scope.epoch).putBoolean("confirmed", scope.confirmed).commit()) { "Push consent unavailable." }
++    }
++
++    private fun same(context: Context, scope: PushConsent): Boolean =
++        consent(context)?.matches(scope.accountId, scope.loginId, scope.epoch) == true
++
++    fun permit(context: Context): Boolean {
++        val manager = context.getSystemService(NotificationManager::class.java)
++        return manager?.areNotificationsEnabled() == true &&
++            (Build.VERSION.SDK_INT < 33 || ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED)
++    }
++
++    fun clearDisplayed(context: Context) {
++        context.getSystemService(NotificationManager::class.java)?.cancel(notificationId)
++    }
++
++    fun clearLocal(context: Context) {
++        val wasOptedIn = synchronized(stateLock) {
++            val value = consent(context) != null
++            prefs(context).edit().clear().commit()
++            value
++        }
++        clearDisplayed(context)
++        WorkManager.getInstance(context).cancelAllWorkByTag(tag)
++        if (wasOptedIn && BuildConfig.FIREBASE_CONFIGURED) runCatching { FirebaseMessaging.getInstance().unregister() }
++    }
++
++    private fun currentLogin(api: VirexoApi, account: String): String =
++        api.loginSessions(account).single { it.current }.id
++
++    suspend fun enable(context: Context, api: VirexoApi, account: String): Boolean = withContext(Dispatchers.IO) {
++        if (!BuildConfig.FIREBASE_CONFIGURED || !permit(context)) return@withContext false
++        val login = currentLogin(api, account)
++        val scope = PushConsent(account, login, UUID.randomUUID().toString())
++        store(context, scope)
++        try {
++            FirebaseMessaging.getInstance().register().complete()
++            // onRegistered uploads the FID asynchronously; never mark success at provider acceptance.
++            true
++        } catch (cancelled: CancellationException) { throw cancelled }
++        catch (_: Exception) { if (same(context, scope)) clearLocal(context); false }
++    }
++
++    suspend fun disable(context: Context, api: VirexoApi, account: String): Boolean {
++        clearLocal(context)
++        return withContext(Dispatchers.IO) {
++            synchronized(networkLock) {
++                try { api.revokeAndroidInstallation(account); true }
++                catch (_: Exception) { false }
++            }
++        }
++    }
++
++    fun refreshRegistration(context: Context, account: String, loginId: String) {
++        val scope = consent(context) ?: return
++        if (!scope.matches(account, loginId, scope.epoch) || !permit(context)) {
++            clearLocal(context)
++        } else if (BuildConfig.FIREBASE_CONFIGURED) {
++            // FID auto-init is disabled. Trigger a fresh callback only for this explicit saved opt-in.
++            runCatching { FirebaseMessaging.getInstance().register() }
++        }
++    }
++
++    fun enqueue(context: Context, operation: String, fid: String? = null) {
++        val scope = consent(context) ?: return
++        if (!BuildConfig.FIREBASE_CONFIGURED || !permit(context) || operation == "register" && !PushConsent.validFid(fid) ||
++            operation == "wake" && !scope.confirmed) return
++        val request = OneTimeWorkRequestBuilder<NativePushWorker>()
++            .setInputData(workDataOf("operation" to operation, "account" to scope.accountId,
++                "login" to scope.loginId, "epoch" to scope.epoch, "fid" to fid))
++            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
++            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 10, TimeUnit.SECONDS)
++            .addTag(tag).build()
++        WorkManager.getInstance(context).enqueueUniqueWork("$tag-$operation-${scope.epoch}",
++            if (operation == "register") ExistingWorkPolicy.APPEND_OR_REPLACE else ExistingWorkPolicy.KEEP, request)
++    }
++
++    fun runWorker(context: Context, api: VirexoApi, scope: PushConsent, operation: String, fid: String?): Boolean =
++        synchronized(networkLock) {
++            if (!same(context, scope) || !permit(context)) return@synchronized true
++            if (api.resumeSessionForAccount(scope.accountId)?.id != scope.accountId ||
++                currentLogin(api, scope.accountId) != scope.loginId) {
++                if (same(context, scope)) clearLocal(context)
++                return@synchronized true
++            }
++            if (!same(context, scope)) return@synchronized true
++            when (operation) {
++                "register" -> {
++                    if (!PushConsent.validFid(fid)) return@synchronized true
++                    val registered = api.registerAndroidInstallation(requireNotNull(fid), scope.accountId)
++                    synchronized(stateLock) {
++                        if (same(context, scope) && registered) store(context, scope.copy(confirmed = true))
++                    }
++                    registered
++                }
++                "wake" -> {
++                    val registered = api.androidInstallationRegistered(scope.accountId)
++                    synchronized(stateLock) {
++                        if (PushConsent.canNotify(consent(context), scope.accountId, scope.loginId, scope.epoch,
++                                registered, permit(context), foreground)) showGeneric(context)
++                    }
++                    true
++                }
++                else -> true
++            }
++        }
++
++    private fun showGeneric(context: Context) {
++        val manager = context.getSystemService(NotificationManager::class.java) ?: return
++        manager.createNotificationChannel(NotificationChannel(channel, "Chat updates", NotificationManager.IMPORTANCE_DEFAULT))
++        val intent = Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
++        val open = PendingIntent.getActivity(context, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
++        val notice = Notification.Builder(context, channel).setSmallIcon(android.R.drawable.ic_dialog_email)
++            .setContentTitle("Virexo").setContentText("You have a chat update.")
++            .setVisibility(Notification.VISIBILITY_SECRET).setContentIntent(open).setAutoCancel(true).build()
++        try { manager.notify(notificationId, notice) } catch (_: SecurityException) { /* Permission changed while posting. */ }
++    }
++}
++
++private suspend fun Task<Void>.complete(): Unit = suspendCancellableCoroutine { continuation ->
++    addOnCompleteListener { task ->
++        if (continuation.isActive) {
++            if (task.isSuccessful) continuation.resume(Unit)
++            else continuation.resumeWithException(task.exception ?: IllegalStateException("Firebase registration unavailable"))
++        }
++    }
++}
++
++class VirexoFirebaseMessagingService : FirebaseMessagingService() {
++    override fun onRegistered(installationId: String) {
++        NativePush.enqueue(applicationContext, "register", installationId)
++    }
++
++    override fun onMessageReceived(message: RemoteMessage) {
++        if (message.data["kind"] == "sync_messages") NativePush.enqueue(applicationContext, "wake")
++    }
++}
++
++class NativePushWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
++    override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
++        val account = inputData.getString("account") ?: return@withContext Result.success()
++        val login = inputData.getString("login") ?: return@withContext Result.success()
++        val epoch = inputData.getString("epoch") ?: return@withContext Result.success()
++        val operation = inputData.getString("operation") ?: return@withContext Result.success()
++        if (!PushConsent.valid(account, login, epoch)) return@withContext Result.success()
++        val app = applicationContext as? Application ?: return@withContext Result.success()
++        val api = AppSessionClient.get(app) ?: return@withContext Result.success()
++        try {
++            if (NativePush.runWorker(app, api, PushConsent(account, login, epoch), operation, inputData.getString("fid"))) Result.success()
++            else Result.retry()
++        } catch (cancelled: CancellationException) { throw cancelled }
++        catch (failure: ApiFailure) {
++            if (failure.status in setOf(401, 403, 404, 409)) Result.success()
++            else if (failure.status in setOf(0, 408, 429) || failure.status >= 500) Result.retry() else Result.failure()
++        } catch (_: java.io.IOException) { Result.retry() }
++    }
++}
+diff --git a/apps/android/app/src/main/kotlin/com/virexo/app/NativePushScreen.kt b/apps/android/app/src/main/kotlin/com/virexo/app/NativePushScreen.kt
+new file mode 100644
+index 0000000..d5040fd
+--- /dev/null
++++ b/apps/android/app/src/main/kotlin/com/virexo/app/NativePushScreen.kt
+@@ -0,0 +1,49 @@
++package com.virexo.app
++
++import android.Manifest
++import android.os.Build
++import androidx.activity.compose.rememberLauncherForActivityResult
++import androidx.activity.result.contract.ActivityResultContracts
++import androidx.compose.foundation.layout.*
++import androidx.compose.material3.*
++import androidx.compose.runtime.*
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.platform.LocalContext
++import androidx.compose.ui.unit.dp
++import kotlinx.coroutines.delay
++
++@Composable
++internal fun NativePushScreen(ui: ChatUi, model: ChatViewModel) {
++    val context = LocalContext.current
++    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
++        if (granted) model.enableNativePush()
++    }
++    val pending = ui.pushConsent != null && ui.pushConsent.confirmed != true
++    LaunchedEffect(ui.identity?.id, pending) {
++        if (pending) repeat(12) {
++            delay(5_000)
++            model.refreshPushSettings()
++        }
++    }
++    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
++        Text("Background chat updates", style = MaterialTheme.typography.titleLarge)
++        Text("Optional notifications for unread direct messages. They show a generic update without names or message previews. Tapping opens Virexo.")
++        Text(when {
++            !BuildConfig.FIREBASE_CONFIGURED -> "Firebase is not configured in this build."
++            ui.pushServerRegistered == null -> "Server registration unavailable. Refresh to check."
++            pending -> "Waiting for registration confirmation."
++            ui.pushConsent?.confirmed == true && ui.pushServerRegistered == true -> "Enabled for this login."
++            else -> "Disabled on this device."
++        }, style = MaterialTheme.typography.bodyMedium)
++        if (BuildConfig.FIREBASE_CONFIGURED && ui.pushServerRegistered != null && (ui.pushConsent?.confirmed != true || ui.pushServerRegistered != true)) {
++            Button(onClick = {
++                if (Build.VERSION.SDK_INT >= 33 && !NativePush.permit(context)) permission.launch(Manifest.permission.POST_NOTIFICATIONS)
++                else model.enableNativePush()
++            }, enabled = !ui.busy) { Text(if (pending) "Retry registration" else "Enable notifications") }
++        }
++        if (ui.pushConsent != null || ui.pushServerRegistered == true) {
++            OutlinedButton(onClick = model::disableNativePush, enabled = !ui.busy) { Text("Disable notifications") }
++        }
++        TextButton(onClick = model::refreshPushSettings, enabled = !ui.busy) { Text("Refresh status") }
++    }
++}
+diff --git a/apps/android/app/src/main/kotlin/com/virexo/app/PushConsent.kt b/apps/android/app/src/main/kotlin/com/virexo/app/PushConsent.kt
+new file mode 100644
+index 0000000..d6bd318
+--- /dev/null
++++ b/apps/android/app/src/main/kotlin/com/virexo/app/PushConsent.kt
+@@ -0,0 +1,19 @@
++package com.virexo.app
++
++internal data class PushConsent(val accountId: String, val loginId: String, val epoch: String, val confirmed: Boolean = false) {
++    fun matches(account: String?, login: String?, revision: String?) =
++        accountId == account && loginId == login && epoch == revision
++
++    companion object {
++        fun valid(accountId: String, loginId: String, epoch: String) =
++            accountId.matches(Regex("[a-zA-Z0-9_-]{1,128}")) &&
++                loginId.matches(Regex("[a-fA-F0-9]{8}(-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}")) &&
++                epoch.matches(Regex("[a-fA-F0-9]{8}(-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}"))
++
++        fun validFid(fid: String?) = fid?.matches(Regex("[a-zA-Z0-9_-]{20,128}")) == true
++        fun canNotify(consent: PushConsent?, account: String?, login: String?, epoch: String?,
++            serverRegistered: Boolean, permission: Boolean, visible: Boolean): Boolean =
++            consent?.matches(account, login, epoch) == true && consent.confirmed &&
++                serverRegistered && permission && !visible
++    }
++}
+diff --git a/apps/android/app/src/test/kotlin/com/virexo/app/PushConsentTest.kt b/apps/android/app/src/test/kotlin/com/virexo/app/PushConsentTest.kt
+new file mode 100644
+index 0000000..287cfed
+--- /dev/null
++++ b/apps/android/app/src/test/kotlin/com/virexo/app/PushConsentTest.kt
+@@ -0,0 +1,31 @@
++package com.virexo.app
++
++import org.junit.Assert.*
++import org.junit.Test
++
++class PushConsentTest {
++    private val login = "00000000-0000-4000-8000-000000000001"
++    private val epoch = "00000000-0000-4000-8000-000000000002"
++    private val opted = PushConsent("account", login, epoch, confirmed = true)
++
++    @Test fun notificationRequiresExactSessionCurrentOptInPermissionAndProviderConfirmation() {
++        assertTrue(PushConsent.canNotify(opted, "account", login, epoch, true, true, false))
++        assertFalse(PushConsent.canNotify(null, "account", login, epoch, true, true, false))
++        assertFalse(PushConsent.canNotify(opted, "different", login, epoch, true, true, false))
++        assertFalse(PushConsent.canNotify(opted, "account", epoch, epoch, true, true, false))
++        assertFalse(PushConsent.canNotify(opted, "account", login, login, true, true, false))
++        assertFalse(PushConsent.canNotify(opted.copy(confirmed = false), "account", login, epoch, true, true, false))
++        assertFalse(PushConsent.canNotify(opted, "account", login, epoch, false, true, false))
++        assertFalse(PushConsent.canNotify(opted, "account", login, epoch, true, false, false))
++        assertFalse(PushConsent.canNotify(opted, "account", login, epoch, true, true, true))
++    }
++
++    @Test fun validatesScopeAndFirebaseInstallationIdentifierBeforeScheduling() {
++        assertTrue(PushConsent.valid("account", login, epoch))
++        assertFalse(PushConsent.valid("bad account", login, epoch))
++        assertFalse(PushConsent.valid("account", "bad", epoch))
++        assertTrue(PushConsent.validFid("SyntheticFcmInstallation01"))
++        assertFalse(PushConsent.validFid("short"))
++        assertFalse(PushConsent.validFid(null))
++    }
++}
+diff --git a/apps/android/transport/src/main/kotlin/com/virexo/transport/VirexoApi.kt b/apps/android/transport/src/main/kotlin/com/virexo/transport/VirexoApi.kt
+index b881ed7..d80f043 100644
+--- a/apps/android/transport/src/main/kotlin/com/virexo/transport/VirexoApi.kt
++++ b/apps/android/transport/src/main/kotlin/com/virexo/transport/VirexoApi.kt
+@@ -450,2 +450,2 @@ class VirexoApi(
+-    fun loginSessions(): List<LoginSession> {
+-        val rows = authenticated("GET", "/auth/sessions").array("sessions")
++    fun loginSessions(expectedAccountId: String? = null): List<LoginSession> {
++        val rows = authenticated("GET", "/auth/sessions", expectedAccountId = expectedAccountId).array("sessions")
+@@ -942 +942 @@ class VirexoApi(
+-    fun registerAndroidInstallation(installationId: String): Boolean {
++    fun registerAndroidInstallation(installationId: String, expectedAccountId: String? = null): Boolean {
+@@ -946 +946 @@ class VirexoApi(
+-        }))
++        }, expectedAccountId))
+@@ -949 +949 @@ class VirexoApi(
+-    fun androidInstallationRegistered(): Boolean = readRegistration(authenticated("GET", "/push/devices/current"))
++    fun androidInstallationRegistered(expectedAccountId: String? = null): Boolean = readRegistration(authenticated("GET", "/push/devices/current", expectedAccountId = expectedAccountId))
+@@ -951,2 +951,2 @@ class VirexoApi(
+-    fun revokeAndroidInstallation() {
+-        authenticated("DELETE", "/push/devices/current")
++    fun revokeAndroidInstallation(expectedAccountId: String? = null) {
++        authenticated("DELETE", "/push/devices/current", expectedAccountId = expectedAccountId)
+diff --git a/apps/android/transport/src/test/kotlin/com/virexo/transport/LocalBackendTest.kt b/apps/android/transport/src/test/kotlin/com/virexo/transport/LocalBackendTest.kt
+index 9eb9ad1..4f80988 100644
+--- a/apps/android/transport/src/test/kotlin/com/virexo/transport/LocalBackendTest.kt
++++ b/apps/android/transport/src/test/kotlin/com/virexo/transport/LocalBackendTest.kt
+@@ -391 +391,7 @@ class LocalBackendTest {
+-            assertEquals(false, api.androidInstallationRegistered())
++            assertEquals(false, api.androidInstallationRegistered(identity.id))
++            assertEquals("SESSION_CHANGED", assertFailsWith<ApiFailure> {
++                api.androidInstallationRegistered("other_account")
++            }.code)
++            assertEquals("SESSION_CHANGED", assertFailsWith<ApiFailure> {
++                api.registerAndroidInstallation("SyntheticFcmInstallation01", "other_account")
++            }.code)
