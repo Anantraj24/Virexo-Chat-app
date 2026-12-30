@@ -176,3 +176,5 @@
 - Add an opt-in account-closure API and web confirmation screen, current password and device-bound reauthentication, ownership protection and private state cleanup; preserve shared history via an anonymized tombstone. Guard concurrent account/member writes and prevent automatic retry on reauthentication failures.
 
 - Integrate native capability-gated account closure: explicit current-password and typed confirmation, one account-bound request, no automatic replay, live recheck on uncertainty and scoped local cleanup on confirmed closure.
+
+- Add a foreground native call audio output picker with Android-reported compatible devices, observed route state, stale/rejected request feedback, legacy default/speaker fallback and listener/route cleanup.

@@ -16,7 +16,7 @@ internal data class NativeCallUi(
     val status: String? = null,
     val micMuted: Boolean = false,
     val cameraOff: Boolean = false,
-    val speaker: Boolean = false,
+    val audioRoutes: CallAudioRoutes = CallAudioRoutes(),
     val localVideo: VideoTrack? = null,
     val remoteVideo: VideoTrack? = null,
     val mediaConnected: Boolean = false,
@@ -70,7 +70,7 @@ internal class NativeCallController(
         media?.close(); media = null
         mediaLoading = false
         signals.clear()
-        state = state.copy(localVideo = null, remoteVideo = null, mediaConnected = false, micMuted = false, cameraOff = false, speaker = false)
+        state = state.copy(localVideo = null, remoteVideo = null, mediaConnected = false, micMuted = false, cameraOff = false, audioRoutes = CallAudioRoutes())
     }
 
     fun socketLost() {
@@ -252,7 +252,8 @@ internal class NativeCallController(
                             else -> state = state.copy(status = status.name.lowercase().replaceFirstChar { it.uppercase() })
                         }
                     } },
-                    onError = { scope.launch { if (active()) failMedia(call) } })
+                    onError = { scope.launch { if (active()) failMedia(call) } },
+                    onAudioRoutes = { routes -> scope.launch { if (active() && media != null) state = state.copy(audioRoutes = routes) } })
                 media = engine
                 engine.start(caller = call.callerId == user)
                 signals.toList().also { signals.clear() }.forEach(engine::receive)
@@ -278,10 +279,9 @@ internal class NativeCallController(
         val off = !state.cameraOff
         engine.cameraEnabled(!off); state = state.copy(cameraOff = off)
     }
-    fun speaker() {
+    fun selectAudioRoute(id: Int) {
         val engine = media ?: return
-        val enabled = !state.speaker
-        engine.speaker(enabled); state = state.copy(speaker = enabled)
+        if (state.mediaConnected && CallAudioRoutePolicy.mayRequest(state.audioRoutes, id)) engine.selectAudioRoute(id)
     }
     fun switchCamera() { media?.switchCamera() }
 }

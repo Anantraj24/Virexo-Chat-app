@@ -2,8 +2,11 @@ package com.virexo.app
 
 import android.content.Context
 import android.media.AudioDeviceInfo
+import android.media.AudioDeviceCallback
 import android.media.AudioManager
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import com.virexo.transport.CallIceConfig
 import com.virexo.transport.CallSignal
 import org.webrtc.*
@@ -21,6 +24,7 @@ internal class NativePeerMedia(
     private val emit: (CallSignal) -> Unit, private val onVideo: (VideoTrack?, VideoTrack?) -> Unit,
     private val onConnection: (PeerConnection.PeerConnectionState) -> Unit,
     private val onError: () -> Unit,
+    private val onAudioRoutes: (CallAudioRoutes) -> Unit,
 ) : AutoCloseable {
     private val app = context.applicationContext
     private val executor = Executors.newSingleThreadExecutor()
@@ -42,6 +46,8 @@ internal class NativePeerMedia(
     private val audio = app.getSystemService(AudioManager::class.java)
     private var originalMode: Int? = null
     private var originalSpeaker: Boolean? = null
+    private var deviceCallback: AudioDeviceCallback? = null
+    private var removeRouteListener: (() -> Unit)? = null
 
     private fun submit(action: () -> Unit) {
         if (closed.get()) return
@@ -72,6 +78,7 @@ internal class NativePeerMedia(
             originalMode = it.mode
             originalSpeaker = it.isSpeakerphoneOn
             it.mode = AudioManager.MODE_IN_COMMUNICATION
+            observeAudioRoutes(it)
         }
         val mic = createdFactory.createAudioSource(MediaConstraints())
         audioSource = mic
@@ -184,14 +191,75 @@ internal class NativePeerMedia(
         else if (!enabled && capturing) { capturer.stopCapture(); capturing = false }
     }
     fun switchCamera() = submit { if (capturing) camera?.switchCamera(null) }
-    fun speaker(enabled: Boolean) = submit {
-        audio?.let { manager ->
-            if (Build.VERSION.SDK_INT >= 31) {
-                if (enabled) manager.availableCommunicationDevices.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
-                    ?.let { manager.setCommunicationDevice(it) }
-                else manager.clearCommunicationDevice()
-            } else manager.isSpeakerphoneOn = enabled
+    private fun routeLabel(device: AudioDeviceInfo): String {
+        val kind = when (device.type) {
+            AudioDeviceInfo.TYPE_BUILTIN_EARPIECE -> "Earpiece"
+            AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> "Speaker"
+            AudioDeviceInfo.TYPE_BLUETOOTH_SCO, AudioDeviceInfo.TYPE_BLE_HEADSET,
+            AudioDeviceInfo.TYPE_BLE_SPEAKER, AudioDeviceInfo.TYPE_HEARING_AID -> "Bluetooth"
+            AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_WIRED_HEADPHONES -> "Wired audio"
+            AudioDeviceInfo.TYPE_USB_DEVICE, AudioDeviceInfo.TYPE_USB_HEADSET -> "USB audio"
+            else -> "Other audio"
         }
+        // System-provided display name stays in the call UI, never sent or logged.
+        val name = device.productName?.toString()?.trim()?.take(48).orEmpty()
+        return if (kind in setOf("Bluetooth", "Wired audio", "USB audio", "Other audio") && name.isNotEmpty()) "$kind: $name" else kind
+    }
+
+    private fun readRoutes(manager: AudioManager, feedback: String? = null): CallAudioRoutes =
+        if (Build.VERSION.SDK_INT >= 31) {
+            val devices = manager.availableCommunicationDevices.filter { it.isSink }.map { CallAudioRoute(it.id, routeLabel(it)) }
+            val current = manager.communicationDevice?.let { CallAudioRoute(it.id, routeLabel(it)) }
+            CallAudioRoutePolicy.modern(devices, current, feedback)
+        } else CallAudioRoutePolicy.legacy(manager.isSpeakerphoneOn, feedback)
+
+    private fun publishRoutes(manager: AudioManager, feedback: String? = null) {
+        if (!closed.get()) onAudioRoutes(runCatching { readRoutes(manager, feedback) }
+            .getOrElse { CallAudioRoutes(feedback = "Audio route unavailable on this device.") })
+    }
+
+    private fun observeAudioRoutes(manager: AudioManager) {
+        if (Build.VERSION.SDK_INT >= 31) {
+            // Notify only while this foreground media engine owns the call; no Bluetooth scanning.
+            val listener = AudioManager.OnCommunicationDeviceChangedListener { publishRoutes(manager) }
+            runCatching {
+                manager.addOnCommunicationDeviceChangedListener(executor, listener)
+                removeRouteListener = { manager.removeOnCommunicationDeviceChangedListener(listener) }
+            }
+            val callback = object : AudioDeviceCallback() {
+                override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) { submit { publishRoutes(manager) } }
+                override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) { submit { publishRoutes(manager) } }
+            }
+            runCatching {
+                manager.registerAudioDeviceCallback(callback, Handler(Looper.getMainLooper()))
+                deviceCallback = callback
+            }
+        }
+        publishRoutes(manager)
+    }
+
+    fun selectAudioRoute(id: Int) = submit {
+        val manager = audio ?: return@submit
+        val outcome = runCatching {
+            if (!CallAudioRoutePolicy.mayRequest(readRoutes(manager), id)) return@runCatching "Audio output is no longer available."
+            if (Build.VERSION.SDK_INT >= 31) {
+                if (id == CallAudioRoutePolicy.SYSTEM_DEFAULT) {
+                    manager.clearCommunicationDevice()
+                    null
+                } else {
+                    val device = manager.availableCommunicationDevices.firstOrNull { it.isSink && it.id == id }
+                        ?: return@runCatching "Audio output is no longer available."
+                    if (!manager.setCommunicationDevice(device)) "Audio output selection was rejected."
+                    else if (manager.communicationDevice?.id != id) "Waiting for the system route."
+                    else null
+                }
+            } else {
+                manager.isSpeakerphoneOn = id == CallAudioRoutePolicy.LEGACY_SPEAKER
+                if (manager.isSpeakerphoneOn != (id == CallAudioRoutePolicy.LEGACY_SPEAKER)) "Audio output selection was not confirmed."
+                else null
+            }
+        }.getOrElse { "Audio output unavailable on this device." }
+        publishRoutes(manager, outcome)
     }
 
     override fun close() {
@@ -212,9 +280,13 @@ internal class NativePeerMedia(
             runCatching { audioSource?.dispose() }
             runCatching { texture?.dispose() }
             runCatching { factory?.dispose() }
+            runCatching { removeRouteListener?.invoke() }
+            removeRouteListener = null
+            runCatching { deviceCallback?.let { audio?.unregisterAudioDeviceCallback(it) } }
+            deviceCallback = null
             runCatching {
-                if (Build.VERSION.SDK_INT >= 31) audio?.clearCommunicationDevice()
-                originalSpeaker?.let { audio?.isSpeakerphoneOn = it }
+                if (originalMode != null && Build.VERSION.SDK_INT >= 31) audio?.clearCommunicationDevice()
+                if (Build.VERSION.SDK_INT < 31) originalSpeaker?.let { audio?.isSpeakerphoneOn = it }
                 originalMode?.let { audio?.mode = it }
             }
             executor.shutdown()

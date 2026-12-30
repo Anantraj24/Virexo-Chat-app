@@ -45,6 +45,7 @@ internal fun NativeCallControls(ui: ChatUi, model: ChatViewModel, room: Chat? = 
     val context = LocalContext.current
     var pending by remember(ui.identity?.id) { mutableStateOf<String?>(null) }
     var permissionDenied by remember(ui.identity?.id) { mutableStateOf(false) }
+    var routeMenu by remember(state.call?.id) { mutableStateOf(false) }
     fun required(action: String) = if (action == "video" || action == "accept-video")
         arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA) else arrayOf(Manifest.permission.RECORD_AUDIO)
     fun allowed(action: String) = required(action).all { ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED }
@@ -85,8 +86,22 @@ internal fun NativeCallControls(ui: ChatUi, model: ChatViewModel, room: Chat? = 
                     if (call.state == "active" && call.selectedSession && state.mediaConnected) {
                         Row {
                             TextButton(onClick = controller::mute) { Text(if (state.micMuted) "Unmute" else "Mute") }
-                            TextButton(onClick = controller::speaker) { Text(if (state.speaker) "Earpiece" else "Speaker") }
+                            Box {
+                                TextButton(onClick = { routeMenu = true }, enabled = state.audioRoutes.choices.isNotEmpty()) {
+                                    Text("Audio output")
+                                }
+                                DropdownMenu(expanded = routeMenu && state.audioRoutes.choices.isNotEmpty(), onDismissRequest = { routeMenu = false }) {
+                                    state.audioRoutes.choices.forEach { route ->
+                                        DropdownMenuItem(text = { Text(route.label) }, onClick = {
+                                            routeMenu = false
+                                            controller.selectAudioRoute(route.id)
+                                        })
+                                    }
+                                }
+                            }
                         }
+                        Text("Current audio: ${state.audioRoutes.selectedLabel}", style = MaterialTheme.typography.bodySmall)
+                        state.audioRoutes.feedback?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                         if (call.kind == "video") Row {
                             TextButton(onClick = controller::camera) { Text(if (state.cameraOff) "Camera on" else "Camera off") }
                             TextButton(onClick = controller::switchCamera) { Text("Switch camera") }

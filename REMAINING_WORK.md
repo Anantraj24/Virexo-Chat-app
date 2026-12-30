@@ -229,3 +229,5 @@ Native account closure has reviewed exact source and synthetic local transport e
 Protected raw upload recovery passed integrated Android and web/API CI. Account closure API/web passed full hosted regression; native guarded closure source passed isolated SDK and local transport evidence. Integrated gates and actual physical cleanup, provider retention and approved production staging remain. Keep the feature off.
 
 Native foreground audio route selection has source and pure route-policy evidence, including platform-observed choices and safe legacy default/speaker behavior. Await isolated Android SDK and physical Bluetooth/route-change verification; background calls remain separate.
+
+Native account closure passed integrated Android and web/API CI. Foreground communication route selection has local policy and isolated Android SDK evidence. Verify physical Bluetooth/wired/USB/earpiece/speaker changes and legacy system routing separately; background ringing is not covered by this control.
