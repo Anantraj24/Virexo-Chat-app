@@ -1,0 +1,408 @@
+diff --git a/apps/android/app/src/main/kotlin/com/virexo/app/ChatViewModel.kt b/apps/android/app/src/main/kotlin/com/virexo/app/ChatViewModel.kt
+index aa37f03..d72c8bb 100644
+--- a/apps/android/app/src/main/kotlin/com/virexo/app/ChatViewModel.kt
++++ b/apps/android/app/src/main/kotlin/com/virexo/app/ChatViewModel.kt
+@@ -118,0 +119 @@ internal data class ChatUi(
++    val galleryState: SharedMediaWindow? = null,
+@@ -168,0 +170 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
++    private var pendingGalleryExport: AttachmentTarget? = null
+@@ -214 +216,2 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
+-        state = state.copy(realtimeStatus = RealtimeStatus.OFFLINE, joinedRoomId = null, typingUsers = emptySet())
++        state = state.copy(realtimeStatus = RealtimeStatus.OFFLINE, joinedRoomId = null, typingUsers = emptySet(),
++            galleryState = state.galleryState?.clear())
+@@ -269 +272,2 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
+-        state = state.copy(realtimeStatus = RealtimeStatus.RECONNECTING, joinedRoomId = null, typingUsers = emptySet())
++        state = state.copy(realtimeStatus = RealtimeStatus.RECONNECTING, joinedRoomId = null, typingUsers = emptySet(),
++            galleryState = state.galleryState?.clear())
+@@ -308 +312,2 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
+-                state = state.copy(joinedRoomId = null, typingUsers = emptySet(), room = null, forwardText = null, reportDraft = null, syncedDraft = null, draftSyncNotice = null, cachedHistory = false, cachedAt = null, groupState = null, threadState = null, pollState = null, searchState = null, mediaDraft = null, imagePreview = null, reactionUncertain = emptySet(),
++                pendingGalleryExport = null
++                state = state.copy(joinedRoomId = null, typingUsers = emptySet(), room = null, forwardText = null, reportDraft = null, syncedDraft = null, draftSyncNotice = null, cachedHistory = false, cachedAt = null, groupState = null, threadState = null, pollState = null, searchState = null, galleryState = null, mediaDraft = null, imagePreview = null, reactionUncertain = emptySet(),
+@@ -327 +332,2 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
+-                    state = state.copy(room = null, forwardText = null, reportDraft = null, syncedDraft = null, draftSyncNotice = null, cachedHistory = false, cachedAt = null, groupState = null, threadState = null, pollState = null, searchState = null, mediaDraft = null, imagePreview = null, reactionUncertain = emptySet(), joinedRoomId = null, typingUsers = emptySet(),
++                    pendingGalleryExport = null
++                    state = state.copy(room = null, forwardText = null, reportDraft = null, syncedDraft = null, draftSyncNotice = null, cachedHistory = false, cachedAt = null, groupState = null, threadState = null, pollState = null, searchState = null, galleryState = null, mediaDraft = null, imagePreview = null, reactionUncertain = emptySet(), joinedRoomId = null, typingUsers = emptySet(),
+@@ -339,0 +346 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
++                    state.galleryState?.let { state = state.copy(galleryState = it.clear()) }
+@@ -975 +982 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
+-            room = room, forwardText = null, reportDraft = null, syncedDraft = null, draftSyncNotice = null, cachedHistory = false, cachedAt = null, groupState = null, threadState = null, pollState = null, searchState = null, mediaDraft = null, imagePreview = null, reactionUncertain = emptySet(), messages = emptyList(), composer = "", replyTarget = null, olderCursor = null, unreadCount = null)
++            room = room, forwardText = null, reportDraft = null, syncedDraft = null, draftSyncNotice = null, cachedHistory = false, cachedAt = null, groupState = null, threadState = null, pollState = null, searchState = null, galleryState = null, mediaDraft = null, imagePreview = null, reactionUncertain = emptySet(), messages = emptyList(), composer = "", replyTarget = null, olderCursor = null, unreadCount = null)
+@@ -1230 +1237 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
+-                state = state.copy(room = null, forwardText = null, reportDraft = null, syncedDraft = null, draftSyncNotice = null, cachedHistory = false, cachedAt = null, groupState = null, threadState = null, pollState = null, searchState = null, messages = emptyList(),
++                state = state.copy(room = null, forwardText = null, reportDraft = null, syncedDraft = null, draftSyncNotice = null, cachedHistory = false, cachedAt = null, groupState = null, threadState = null, pollState = null, searchState = null, galleryState = null, messages = emptyList(),
+@@ -1237,0 +1245,74 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
++    fun openGallery() {
++        val account = state.identity?.id ?: return
++        val roomId = state.room?.id ?: return
++        if (!foreground || state.busy || state.cachedHistory || state.mediaDraft != null || voiceDraft != null ||
++            state.imagePreview != null || state.forwardText != null || state.reportDraft != null || calls.state.call != null) return
++        state = state.copy(galleryState = SharedMediaWindow(account, roomId))
++        refreshGallery()
++    }
++
++    fun closeGallery() {
++        if (state.busy) return
++        pendingGalleryExport = null
++        state = state.copy(galleryState = null, notice = null)
++    }
++
++    fun filterGallery(type: String?) {
++        if (state.busy) return
++        val gallery = state.galleryState ?: return
++        pendingGalleryExport = null
++        state = state.copy(galleryState = gallery.clear(type))
++        refreshGallery()
++    }
++
++    fun refreshGallery() = loadGallery(false)
++    fun moreGallery() = loadGallery(true)
++
++    private fun loadGallery(older: Boolean) {
++        val gallery = state.galleryState ?: return
++        if (!foreground || state.busy || !gallery.scoped(state.identity?.id, state.room?.id)) return
++        val boundary = if (older) gallery.next ?: return else null
++        work { client ->
++            val page = withContext(Dispatchers.IO) { client.sharedMedia(gallery.accountId, gallery.roomId, gallery.type, boundary) }
++            if (foreground && state.galleryState == gallery && gallery.scoped(state.identity?.id, state.room?.id)) {
++                state = state.copy(galleryState = if (older) gallery.append(page) else gallery.replace(page))
++            }
++        }
++    }
++
++    fun beginGalleryExport(attachmentId: String): String? {
++        val gallery = state.galleryState ?: return null
++        if (!foreground || state.busy || state.cachedHistory || pendingGalleryExport != null ||
++            pendingExport != null || pendingPicker != null || !gallery.scoped(state.identity?.id, state.room?.id)) return null
++        val entry = gallery.entries?.singleOrNull { it.attachment.id == attachmentId } ?: return null
++        val target = AttachmentTarget(gallery.accountId, gallery.roomId, entry.messageId, entry.attachment)
++        pendingGalleryExport = target
++        return target.suggestedFilename()
++    }
++
++    fun exportGalleryAttachment(uri: Uri?) {
++        val target = pendingGalleryExport
++        pendingGalleryExport = null
++        if (target == null || uri == null || uri.scheme != "content" || state.busy) return
++        fun stillScoped() = state.identity?.id == target.accountId && state.room?.id == target.roomId &&
++            state.galleryState?.scoped(target.accountId, target.roomId) == true && !state.cachedHistory
++        if (!stillScoped()) return
++        work { client ->
++            val content = withContext(Dispatchers.IO) { client.readPrivateAttachment(target.accountId, target.attachment) }
++            try {
++                if (!stillScoped()) return@work
++                withContext(Dispatchers.IO) {
++                    getApplication<Application>().contentResolver.openOutputStream(uri, "w")?.use { it.write(content.bytes) }
++                        ?: throw java.io.IOException("Unable to open destination.")
++                }
++                if (stillScoped()) state = state.copy(notice = "File copy saved to your selected location.")
++            } catch (cancelled: CancellationException) {
++                throw cancelled
++            } catch (_: Exception) {
++                if (stillScoped()) state = state.copy(notice = "Could not save the file. The selected location may contain a partial copy.")
++            } finally {
++                content.bytes.fill(0)
++            }
++        }
++    }
++
+@@ -1654 +1735 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
+-        state = state.copy(room = room, forwardText = null, reportDraft = null, syncedDraft = null, draftSyncNotice = null, cachedHistory = false, cachedAt = null, groupState = null, threadState = null, pollState = null, searchState = null, mediaDraft = null, imagePreview = null, reactionUncertain = emptySet(), messages = emptyList(), composer = "", replyTarget = null, olderCursor = null, unreadCount = null)
++        state = state.copy(room = room, forwardText = null, reportDraft = null, syncedDraft = null, draftSyncNotice = null, cachedHistory = false, cachedAt = null, groupState = null, threadState = null, pollState = null, searchState = null, galleryState = null, mediaDraft = null, imagePreview = null, reactionUncertain = emptySet(), messages = emptyList(), composer = "", replyTarget = null, olderCursor = null, unreadCount = null)
+@@ -1668,0 +1750 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
++        pendingGalleryExport = null
+@@ -1674 +1756 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
+-        state = state.copy(joinedRoomId = null, typingUsers = emptySet(), room = null, forwardText = null, reportDraft = null, syncedDraft = null, draftSyncNotice = null, cachedHistory = false, cachedAt = null, groupState = null, threadState = null, pollState = null, searchState = null, mediaDraft = null, imagePreview = null, reactionUncertain = emptySet(), messages = emptyList(), composer = "", replyTarget = null, olderCursor = null, unreadCount = null, notice = null)
++        state = state.copy(joinedRoomId = null, typingUsers = emptySet(), room = null, forwardText = null, reportDraft = null, syncedDraft = null, draftSyncNotice = null, cachedHistory = false, cachedAt = null, groupState = null, threadState = null, pollState = null, searchState = null, galleryState = null, mediaDraft = null, imagePreview = null, reactionUncertain = emptySet(), messages = emptyList(), composer = "", replyTarget = null, olderCursor = null, unreadCount = null, notice = null)
+@@ -2245 +2327 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
+-                    state = state.copy(room = null, forwardText = null, reportDraft = null, syncedDraft = null, draftSyncNotice = null, cachedHistory = false, cachedAt = null, groupState = null, threadState = null, pollState = null, searchState = null, mediaDraft = null, imagePreview = null, reactionUncertain = emptySet(), messages = emptyList(),
++                    state = state.copy(room = null, forwardText = null, reportDraft = null, syncedDraft = null, draftSyncNotice = null, cachedHistory = false, cachedAt = null, groupState = null, threadState = null, pollState = null, searchState = null, galleryState = null, mediaDraft = null, imagePreview = null, reactionUncertain = emptySet(), messages = emptyList(),
+@@ -2286,0 +2369 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
++        pendingGalleryExport = null
+@@ -2448 +2531 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
+-                    state = state.copy(room = null, forwardText = null, reportDraft = null, syncedDraft = null, draftSyncNotice = null, cachedHistory = false, cachedAt = null, groupState = null, threadState = null, pollState = null, searchState = null, mediaDraft = null, imagePreview = null, reactionUncertain = emptySet(), messages = emptyList(), olderCursor = null,
++                    state = state.copy(room = null, forwardText = null, reportDraft = null, syncedDraft = null, draftSyncNotice = null, cachedHistory = false, cachedAt = null, groupState = null, threadState = null, pollState = null, searchState = null, galleryState = null, mediaDraft = null, imagePreview = null, reactionUncertain = emptySet(), messages = emptyList(), olderCursor = null,
+@@ -2479 +2562 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
+-                    threadState = null, pollState = null, searchState = null,
++                    threadState = null, pollState = null, searchState = null, galleryState = null,
+@@ -2547 +2630 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
+-                        room = null, forwardText = null, reportDraft = null, syncedDraft = null, draftSyncNotice = null, cachedHistory = false, cachedAt = null, groupState = null, threadState = null, pollState = null, searchState = null, mediaDraft = null, imagePreview = null, reactionUncertain = emptySet(), messages = emptyList(), composer = "", replyTarget = null, olderCursor = null, unreadCount = null,
++                        room = null, forwardText = null, reportDraft = null, syncedDraft = null, draftSyncNotice = null, cachedHistory = false, cachedAt = null, groupState = null, threadState = null, pollState = null, searchState = null, galleryState = null, mediaDraft = null, imagePreview = null, reactionUncertain = emptySet(), messages = emptyList(), composer = "", replyTarget = null, olderCursor = null, unreadCount = null,
+@@ -2556 +2639 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
+-                state = copy.copy(groupState = copy.groupState?.clear(), threadState = copy.threadState?.clear(),
++                state = copy.copy(galleryState = copy.galleryState?.clear(), groupState = copy.groupState?.clear(), threadState = copy.threadState?.clear(),
+@@ -2560 +2643 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
+-                    searchState = state.searchState?.invalidate(), groupState = state.groupState?.clear(),
++                    searchState = state.searchState?.invalidate(), galleryState = state.galleryState?.clear(), groupState = state.groupState?.clear(),
+@@ -2567 +2650 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
+-                if (state.identity == null) { discardVoice(); closePlayback(); discardCameraCapture(); pendingPicker = null; pendingExport = null; googleLinkPassword = null; calls.reset(); stopRealtime() }
++                if (state.identity == null) { discardVoice(); closePlayback(); discardCameraCapture(); pendingPicker = null; pendingExport = null; pendingGalleryExport = null; googleLinkPassword = null; calls.reset(); stopRealtime() }
+diff --git a/apps/android/app/src/main/kotlin/com/virexo/app/MainActivity.kt b/apps/android/app/src/main/kotlin/com/virexo/app/MainActivity.kt
+index 36f506f..93f3c7f 100644
+--- a/apps/android/app/src/main/kotlin/com/virexo/app/MainActivity.kt
++++ b/apps/android/app/src/main/kotlin/com/virexo/app/MainActivity.kt
+@@ -92,0 +93 @@ private fun VirexoScreen(model: ChatViewModel = viewModel()) {
++            ui.galleryState != null -> model.closeGallery()
+@@ -117,0 +119 @@ private fun VirexoScreen(model: ChatViewModel = viewModel()) {
++                    ui.galleryState != null -> "Shared media"
+@@ -133,0 +136 @@ private fun VirexoScreen(model: ChatViewModel = viewModel()) {
++                    else if (ui.galleryState != null) TextButton(onClick = model::closeGallery, enabled = !ui.busy) { Text("Back") }
+@@ -189,0 +193 @@ private fun VirexoScreen(model: ChatViewModel = viewModel()) {
++                ui.galleryState != null -> SharedMediaScreen(ui, model)
+@@ -538,0 +543 @@ private fun ConversationPane(ui: ChatUi, model: ChatViewModel) {
++        TextButton(onClick = model::openGallery, enabled = !ui.busy && !ui.cachedHistory && ui.mediaDraft == null) { Text("Shared media") }
+diff --git a/apps/android/app/src/main/kotlin/com/virexo/app/SharedMediaScreen.kt b/apps/android/app/src/main/kotlin/com/virexo/app/SharedMediaScreen.kt
+new file mode 100644
+index 0000000..ed65d24
+--- /dev/null
++++ b/apps/android/app/src/main/kotlin/com/virexo/app/SharedMediaScreen.kt
+@@ -0,0 +1,71 @@
++package com.virexo.app
++
++import androidx.activity.compose.rememberLauncherForActivityResult
++import androidx.activity.result.contract.ActivityResultContracts
++import androidx.compose.foundation.layout.*
++import androidx.compose.foundation.lazy.LazyColumn
++import androidx.compose.foundation.lazy.items
++import androidx.compose.material3.*
++import androidx.compose.runtime.*
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.text.style.TextOverflow
++import androidx.compose.ui.unit.dp
++import java.time.ZoneId
++import java.time.format.DateTimeFormatter
++import java.time.format.FormatStyle
++
++@Composable
++internal fun SharedMediaScreen(ui: ChatUi, model: ChatViewModel) {
++    val gallery = ui.galleryState ?: return
++    if (!gallery.scoped(ui.identity?.id, ui.room?.id) || ui.cachedHistory) return
++    val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) {
++        model.exportGalleryAttachment(it)
++    }
++    val format = remember { DateTimeFormatter.ofLocalizedDateTime(FormatStyle.SHORT).withZone(ZoneId.systemDefault()) }
++    val categories = listOf(null to "All files", "image" to "Images", "video" to "Videos", "audio" to "Audio", "document" to "Documents")
++    var filtersOpen by remember(gallery.accountId, gallery.roomId) { mutableStateOf(false) }
++    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
++        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
++            Box {
++                OutlinedButton(onClick = { filtersOpen = true }, enabled = !ui.busy) {
++                    Text(categories.first { it.first == gallery.type }.second)
++                }
++                DropdownMenu(expanded = filtersOpen, onDismissRequest = { filtersOpen = false }) {
++                    categories.forEach { (kind, title) ->
++                        DropdownMenuItem(text = { Text(title) }, onClick = { filtersOpen = false; model.filterGallery(kind) })
++                    }
++                }
++            }
++            TextButton(onClick = model::refreshGallery, enabled = !ui.busy) { Text("Refresh") }
++        }
++        if (gallery.entries == null && !ui.busy) Text("Refresh to check the latest shared files.")
++        if (gallery.entries?.isEmpty() == true) Text("No shared private files in this category.")
++        Text("Choose a file to save a copy. Access is checked again before downloading.",
++            style = MaterialTheme.typography.bodySmall)
++        LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
++            items(gallery.entries.orEmpty(), key = { it.attachment.id }) { entry ->
++                val file = entry.attachment
++                Card(Modifier.fillMaxWidth()) {
++                    Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
++                        Column(Modifier.weight(1f)) {
++                            Text(file.filename, maxLines = 2, overflow = TextOverflow.Ellipsis)
++                            Text("${file.type.replaceFirstChar { it.uppercase() }} · ${(file.size + 1023) / 1024} KiB",
++                                style = MaterialTheme.typography.bodySmall)
++                            Text(format.format(entry.createdAt), style = MaterialTheme.typography.bodySmall)
++                        }
++                        TextButton(onClick = {
++                            model.beginGalleryExport(file.id)?.let { filename ->
++                                try { export.launch(filename) }
++                                catch (_: android.content.ActivityNotFoundException) { model.exportGalleryAttachment(null) }
++                                catch (_: SecurityException) { model.exportGalleryAttachment(null) }
++                            }
++                        }, enabled = !ui.busy) { Text("Save copy") }
++                    }
++                }
++            }
++            if (gallery.next != null) item(key = "gallery-more") {
++                TextButton(onClick = model::moreGallery, enabled = !ui.busy) { Text("Older files") }
++            }
++        }
++    }
++}
+diff --git a/apps/android/app/src/main/kotlin/com/virexo/app/SharedMediaWindow.kt b/apps/android/app/src/main/kotlin/com/virexo/app/SharedMediaWindow.kt
+new file mode 100644
+index 0000000..0128a93
+--- /dev/null
++++ b/apps/android/app/src/main/kotlin/com/virexo/app/SharedMediaWindow.kt
+@@ -0,0 +1,22 @@
++package com.virexo.app
++
++import com.virexo.transport.SharedMediaCursor
++import com.virexo.transport.SharedMediaEntry
++import com.virexo.transport.SharedMediaPage
++
++internal data class SharedMediaWindow(
++    val accountId: String,
++    val roomId: String,
++    val type: String? = null,
++    val entries: List<SharedMediaEntry>? = null,
++    val next: SharedMediaCursor? = null,
++    val revision: Long = 0,
++) {
++    fun scoped(account: String?, room: String?) = account == accountId && room == roomId
++    fun clear(type: String? = this.type) = copy(type = type, entries = null, next = null, revision = revision + 1)
++    fun replace(page: SharedMediaPage) = copy(entries = page.files, next = page.next)
++    fun append(page: SharedMediaPage): SharedMediaWindow {
++        val rows = (entries.orEmpty() + page.files).distinctBy { it.attachment.id }.take(96)
++        return copy(entries = rows, next = page.next.takeIf { rows.size < 96 })
++    }
++}
+diff --git a/apps/android/app/src/test/kotlin/com/virexo/app/SharedMediaWindowTest.kt b/apps/android/app/src/test/kotlin/com/virexo/app/SharedMediaWindowTest.kt
+new file mode 100644
+index 0000000..4cc1766
+--- /dev/null
++++ b/apps/android/app/src/test/kotlin/com/virexo/app/SharedMediaWindowTest.kt
+@@ -0,0 +1,38 @@
++package com.virexo.app
++
++import com.virexo.transport.PrivateAttachment
++import com.virexo.transport.SharedMediaCursor
++import com.virexo.transport.SharedMediaEntry
++import com.virexo.transport.SharedMediaPage
++import java.time.Instant
++import org.junit.Test
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertFalse
++import org.junit.Assert.assertNull
++import org.junit.Assert.assertTrue
++
++class SharedMediaWindowTest {
++    private fun row(i: Int) = SharedMediaEntry("message-$i",
++        PrivateAttachment("file-$i", "image-$i.png", "image", 20), Instant.EPOCH)
++    private val cursor = SharedMediaCursor("file", "1970-01-01T00:00:00.000Z")
++
++    @Test fun pageStateIsScopedAndClearedOnFilterOrRevocation() {
++        val gallery = SharedMediaWindow("account", "room").replace(SharedMediaPage(listOf(row(1)), cursor))
++        assertTrue(gallery.scoped("account", "room"))
++        assertFalse(gallery.scoped("different", "room"))
++        assertFalse(gallery.scoped("account", "different"))
++        val clear = gallery.clear("video")
++        assertEquals("video", clear.type)
++        assertNull(clear.entries)
++        assertNull(clear.next)
++        assertEquals(gallery.revision + 1, clear.revision)
++    }
++
++    @Test fun paginationDeduplicatesAndNeverKeepsMoreThan96Entries() {
++        val gallery = SharedMediaWindow("account", "room").replace(SharedMediaPage((1..50).map(::row), cursor))
++        val next = gallery.append(SharedMediaPage((50..100).map(::row), cursor))
++        assertEquals(96, next.entries?.size)
++        assertEquals(96, next.entries?.distinctBy { it.attachment.id }?.size)
++        assertNull(next.next)
++    }
++}
+diff --git a/apps/android/transport/src/main/kotlin/com/virexo/transport/VirexoApi.kt b/apps/android/transport/src/main/kotlin/com/virexo/transport/VirexoApi.kt
+index 1c72c84..8fcdb86 100644
+--- a/apps/android/transport/src/main/kotlin/com/virexo/transport/VirexoApi.kt
++++ b/apps/android/transport/src/main/kotlin/com/virexo/transport/VirexoApi.kt
+@@ -69,0 +70,3 @@ data class PrivateMediaBytes(val mimeType: String, val bytes: ByteArray)
++data class SharedMediaEntry(val messageId: String, val attachment: PrivateAttachment, val createdAt: Instant)
++data class SharedMediaCursor(val cursor: String, val before: String)
++data class SharedMediaPage(val files: List<SharedMediaEntry>, val next: SharedMediaCursor?)
+@@ -1435,0 +1439,44 @@ class VirexoApi(
++    /** Lists only authenticated, non-deleted private files in the selected conversation. */
++    fun sharedMedia(accountId: String, roomId: String, type: String? = null,
++        olderThan: SharedMediaCursor? = null, limit: Int = 24): SharedMediaPage {
++        require(limit in 1..50 && (type == null || type in supportedMimeTypes.values))
++        val path = buildString {
++            append("/conversations/${pathId(roomId)}/media?limit=$limit")
++            type?.let { append("&type=$it") }
++            olderThan?.let {
++                require(validMediaId(it.cursor) && validSavedCursor(SavedCursor(it.before, it.cursor)))
++                append("&cursor=${it.cursor}&before=${URLEncoder.encode(it.before, "UTF-8")}")
++            }
++        }
++        val data = authenticated("GET", path, expectedAccountId = accountId)
++        val rows = data.array("files").map { item ->
++            val row = item as? JsonObject ?: throw ApiFailure(0, "INVALID_RESPONSE")
++            val id = row.required("id")
++            val kind = row.required("type")
++            val name = row.required("filename")
++            if (!validMediaId(id) || kind !in supportedMimeTypes.values || (type != null && kind != type) ||
++                row.required("url") != "/api/v1/media/attachments/$id/content" || name.isBlank() || name.length > 255)
++                throw ApiFailure(0, "INVALID_MEDIA_RESPONSE")
++            SharedMediaEntry(row.requiredCommunityId("messageId"), PrivateAttachment(id, name, kind, row.mediaSize()),
++                row.requiredInstant("createdAt"))
++        }
++        if (rows.size > limit || rows.distinctBy { it.attachment.id }.size != rows.size ||
++            rows.zipWithNext().any { (a, b) -> a.createdAt < b.createdAt ||
++                (a.createdAt == b.createdAt && a.attachment.id <= b.attachment.id) })
++            throw ApiFailure(0, "INVALID_RESPONSE")
++        if (olderThan != null && rows.any {
++                val boundary = Instant.parse(olderThan.before)
++                it.createdAt > boundary || (it.createdAt == boundary && it.attachment.id >= olderThan.cursor)
++            }) throw ApiFailure(0, "INVALID_RESPONSE")
++        val next = when (val value = data["nextPage"]) {
++            JsonNull -> null
++            is JsonObject -> SharedMediaCursor(value.required("cursor"), value.required("before")).also {
++                if (!validMediaId(it.cursor) || !validSavedCursor(SavedCursor(it.before, it.cursor)) ||
++                    rows.size != limit || rows.lastOrNull()?.attachment?.id != it.cursor ||
++                    rows.lastOrNull()?.createdAt != Instant.parse(it.before)) throw ApiFailure(0, "INVALID_RESPONSE")
++            }
++            else -> throw ApiFailure(0, "INVALID_RESPONSE")
++        }
++        return SharedMediaPage(rows, next)
++    }
++
+diff --git a/apps/android/transport/src/test/kotlin/com/virexo/transport/SharedMediaTransportTest.kt b/apps/android/transport/src/test/kotlin/com/virexo/transport/SharedMediaTransportTest.kt
+new file mode 100644
+index 0000000..154d609
+--- /dev/null
++++ b/apps/android/transport/src/test/kotlin/com/virexo/transport/SharedMediaTransportTest.kt
+@@ -0,0 +1,48 @@
++package com.virexo.transport
++
++import org.junit.Assume.assumeTrue
++import kotlin.test.Test
++import kotlin.test.assertEquals
++import kotlin.test.assertFailsWith
++import kotlin.test.assertNotNull
++import kotlin.test.assertTrue
++
++class SharedMediaTransportTest {
++    @Test fun listsPagesDownloadsAndRevokesPrivateConversationMedia() {
++        val origin = System.getenv("VIREXO_ANDROID_TEST_ORIGIN")
++        assumeTrue("Disposable API only", origin != null)
++        val local = requireNotNull(origin)
++        require(local.matches(Regex("http://127\\.0\\.0\\.1:[0-9]{1,5}")))
++        val password = requireNotNull(System.getenv("VIREXO_ANDROID_TEST_PASSWORD"))
++        val owner = VirexoApi(local, allowLocalHttp = true)
++        val peer = VirexoApi(local, allowLocalHttp = true)
++        val outsider = VirexoApi(local, allowLocalHttp = true)
++        val a = owner.login(requireNotNull(System.getenv("VIREXO_ANDROID_TEST_USER")), password)
++        val b = peer.login(requireNotNull(System.getenv("VIREXO_ANDROID_TEST_PEER_USER")), password)
++        val c = outsider.login(requireNotNull(System.getenv("VIREXO_ANDROID_TEST_OUTSIDER_USER")), password)
++        try {
++            val room = owner.createGroup(a.id, "Shared media transport fixture", "", listOf(b.id)).id
++            val png = java.util.Base64.getDecoder().decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/lGQAAAAASUVORK5CYII=")
++            val drafts = (1..2).map { owner.uploadPrivateDraft(a.id, room, "gallery-$it.png", "image/png", png) }
++            val first = owner.sendPrivateMessage(a.id, room, "", "gallery-1-fixture", listOf(drafts[0]))
++            val second = owner.sendPrivateMessage(a.id, room, "", "gallery-2-fixture", listOf(drafts[1]))
++            val complete = peer.sharedMedia(b.id, room, "image")
++            assertEquals(setOf(first.id, second.id), complete.files.map { it.messageId }.toSet())
++            val page = peer.sharedMedia(b.id, room, "image", limit = 1)
++            val older = peer.sharedMedia(b.id, room, "image", assertNotNull(page.next), limit = 1)
++            assertEquals(complete.files, page.files + older.files)
++            assertEquals(null, older.next)
++            assertTrue(peer.sharedMedia(b.id, room, "audio").files.isEmpty())
++            assertEquals(404, assertFailsWith<ApiFailure> { outsider.sharedMedia(c.id, room) }.status)
++            assertEquals("SESSION_CHANGED", assertFailsWith<ApiFailure> { peer.sharedMedia(a.id, room) }.code)
++            assertTrue(peer.readPrivateAttachment(b.id, complete.files.first().attachment).bytes.contentEquals(png))
++            owner.deleteForEveryone(a.id, first.id)
++            assertEquals(listOf(second.id), peer.sharedMedia(b.id, room).files.map { it.messageId })
++            owner.removeGroupMember(a.id, room, b.id)
++            assertEquals(404, assertFailsWith<ApiFailure> { peer.sharedMedia(b.id, room) }.status)
++            assertEquals(404, assertFailsWith<ApiFailure> { peer.readPrivateAttachment(b.id, second.privateAttachments.single()) }.status)
++        } finally {
++            listOf(owner, peer, outsider).forEach { runCatching { it.logout() } }
++        }
++    }
++}

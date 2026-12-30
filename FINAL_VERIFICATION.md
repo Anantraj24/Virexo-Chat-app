@@ -781,3 +781,6 @@ Isolated native Android 52752597327 passed (63,884,024-byte debug APK, SHA-256 7
 
 ## Native signup and recovery integration
 Corrected regular 52753894357 passed, including workspace browser checks. Isolated Android 52752597327 compiled the identical candidate, lint/tests/instrumentation APK passing (40 guarded app checks). Fresh integrated 28/28 real local API/Kotlin checks, three mailbox guard tests and targeted lint passed. Successful synthetic signup and reset invalidating two old sessions are not evidence of real provider delivery or physical device use. Integrated hosted CI pending.
+
+## Native shared media gallery candidate
+Integrated signup/recovery Android 52755538194 and web/API 52755538169 both passed; actual Android APK 63,884,024 bytes SHA-256 608badf8ec5b4b27beba7c46b5929725a140e0fc36559b825bb63795215726b0 and 40 guarded app tests. Shared media candidate exact source applied/reverse-checked and byte-compared across seven files; fresh real disposable local transport 29/29 passed and earlier two pure JUnit state fixtures passed. Filtered pages, authorized byte access, deletion/membership denial verified on synthetic API. Actual SDK and physical UI/file-export testing remain separate.

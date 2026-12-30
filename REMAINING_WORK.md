@@ -187,3 +187,5 @@ Historical in-app notification visibility is locally verified for recipient and 
 Native account signup and reset candidate passed fresh real transport tests on the actual integrated notification-history source. Await isolated SDK verification and subsequent integration; real provider email delivery and device interaction remain separate.
 
 Native signup and password recovery source integrated after isolated Android and corrected regular CI passed; fresh local 28/28 checks. Real delivery, device UI and integrated CI remain separate.
+
+Native shared media gallery candidate staged; local authorized metadata pagination and byte retrieval verified, SDK and physical file export remain pending. Native thumbnails and persistent upload recovery remain separate.
