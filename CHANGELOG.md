@@ -103,3 +103,5 @@
 - Defer the authenticated workspace and command search bundles, lowering the initial cost of public routes while keeping keyboard search available in the chat workspace.
 
 - Native: build-verified conversation history pagination, real message metadata, read and edit/delete controls with account and membership revalidation.
+
+- Native: build-verified user search, direct conversation creation/reuse and confirmed group creation with selected members.

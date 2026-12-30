@@ -189,3 +189,5 @@ Use only test credentials and a disposable local API. The Room test uses a uniqu
 The queued-reply migration instrumentation test constructs the exact version-1 synthetic Room table, upgrades to v2 without deleting legacy rows and checks nullable reply parent, review status and account-isolated retry/discard. Compile success alone is not a migration test pass.
 
 Native conversation history/mark-read/edit/delete source integrated after [isolated Android build, lint, app unit tests and instrumentation compilation](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52666619899) passed. Repeat integrated CI and actual device execution remain pending; no APK uploaded or published.
+
+Native people directory and real direct/group creation controls integrated after [isolated Android build and tests](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52670205155) passed. Repeat CI and actual Android interaction remain pending.

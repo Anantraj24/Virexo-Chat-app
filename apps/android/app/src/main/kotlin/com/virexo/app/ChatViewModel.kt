@@ -43,6 +43,13 @@ internal data class ChatUi(
     val olderCursor: HistoryCursor? = null,
     val unreadCount: Int? = null,
     val latestRevision: Long = 0,
+    val directoryMode: NewConversationMode? = null,
+    val directoryQuery: String = "",
+    val directoryResults: List<Identity>? = null,
+    val selectedPeople: List<Identity> = emptyList(),
+    val groupName: String = "",
+    val groupDescription: String = "",
+    val groupCreateUncertain: Boolean = false,
 )
 /** One process, one transport and protected vault. Activity recreation must not race refreshes. */
 private object AppSessionClient {
@@ -163,6 +170,114 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
         state = ChatUi(identity = identity, busy = true)
         syncQueue(api)
         loadInbox(api)
+    }
+
+    fun openDirectory(mode: NewConversationMode) {
+        if (state.identity == null || state.busy || state.room != null || state.queueOpen || state.devicesOpen) return
+        if (mode == NewConversationMode.GROUP && state.groupCreateUncertain) {
+            state = state.copy(notice = "Group creation was not confirmed. Refresh chats and check your conversations first.")
+            return
+        }
+        state = state.copy(directoryMode = mode, directoryQuery = "", directoryResults = null,
+            selectedPeople = emptyList(), groupName = "", groupDescription = "", notice = null)
+    }
+
+    fun closeDirectory() {
+        if (state.busy) return
+        state = state.copy(directoryMode = null, directoryQuery = "", directoryResults = null,
+            selectedPeople = emptyList(), groupName = "", groupDescription = "", notice = null)
+        refresh()
+    }
+
+    fun editDirectoryQuery(value: String) {
+        if (!state.busy && state.directoryMode != null) {
+            state = state.copy(directoryQuery = value.take(200), directoryResults = null, notice = null)
+        }
+    }
+
+    fun searchPeople() {
+        val accountId = state.identity?.id ?: return
+        val query = state.directoryQuery.trim()
+        if (state.directoryMode == null || query.length < 2) return
+        work { api ->
+            state = state.copy(directoryResults = null)
+            val hits = withContext(Dispatchers.IO) { api.searchUsers(accountId, query) }
+            if (state.identity?.id == accountId && state.directoryMode != null && state.directoryQuery.trim() == query) {
+                state = state.copy(directoryResults = PeopleSelection.results(accountId, hits))
+            }
+        }
+    }
+
+    fun editGroupName(value: String) {
+        if (!state.busy && state.directoryMode == NewConversationMode.GROUP && !state.groupCreateUncertain)
+            state = state.copy(groupName = value.take(100))
+    }
+
+    fun editGroupDescription(value: String) {
+        if (!state.busy && state.directoryMode == NewConversationMode.GROUP && !state.groupCreateUncertain)
+            state = state.copy(groupDescription = value.take(500))
+    }
+
+    fun toggleGroupMember(id: String) {
+        val accountId = state.identity?.id ?: return
+        if (state.busy || state.directoryMode != NewConversationMode.GROUP || state.groupCreateUncertain) return
+        val person = state.selectedPeople.firstOrNull { it.id == id }
+            ?: state.directoryResults?.firstOrNull { it.id == id } ?: return
+        state = state.copy(selectedPeople = PeopleSelection.toggle(accountId, state.selectedPeople, person))
+    }
+
+    fun startDirect(personId: String) {
+        val accountId = state.identity?.id ?: return
+        if (state.directoryMode != NewConversationMode.DIRECT ||
+            state.directoryResults?.any { it.id == personId && it.id != accountId } != true) return
+        work { api ->
+            val result = try {
+                withContext(Dispatchers.IO) { api.openDirect(accountId, personId) }
+            } catch (failure: ApiFailure) {
+                if (failure.code == "DIRECT_MESSAGE_RESTRICTED") {
+                    state = state.copy(notice = "This person does not accept new direct chats from you.")
+                    return@work
+                }
+                throw failure
+            }
+            openCreatedRoom(api, result.chat)
+        }
+    }
+
+    fun createGroup() {
+        val accountId = state.identity?.id ?: return
+        if (state.directoryMode != NewConversationMode.GROUP || state.groupCreateUncertain ||
+            !PeopleSelection.validGroup(state.groupName, state.groupDescription, state.selectedPeople)) return
+        val name = state.groupName.trim()
+        val description = state.groupDescription.trim()
+        val selected = state.selectedPeople.map(Identity::id)
+        work { api ->
+            val created = try {
+                withContext(Dispatchers.IO) { api.createGroup(accountId, name, description, selected) }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: ApiFailure) {
+                if (failure.status == 0 || failure.status in 200..299 || failure.status == 408 || failure.status >= 500) {
+                    state = state.copy(groupCreateUncertain = true,
+                        notice = "Group creation outcome is unknown. Return to chats and refresh before creating it again.")
+                    return@work
+                }
+                throw failure
+            } catch (_: Exception) {
+                state = state.copy(groupCreateUncertain = true,
+                    notice = "Group creation outcome is unknown. Return to chats and refresh before creating it again.")
+                return@work
+            }
+            openCreatedRoom(api, Chat(created.id, created.name, created.announcementOnly))
+        }
+    }
+
+    private suspend fun openCreatedRoom(api: VirexoApi, room: Chat) {
+        state = state.copy(directoryMode = null, directoryResults = null, directoryQuery = "",
+            selectedPeople = emptyList(), groupName = "", groupDescription = "",
+            chats = listOf(room) + state.chats.filterNot { it.id == room.id },
+            room = room, messages = emptyList(), composer = "", replyTarget = null, olderCursor = null, unreadCount = null)
+        loadRoom(api, room)
     }
 
     fun openDevices() {
@@ -327,7 +442,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
 
     private suspend fun loadInbox(api: VirexoApi) {
         val chats = withContext(Dispatchers.IO) { api.conversations() }
-        state = state.copy(chats = chats)
+        state = state.copy(chats = chats, groupCreateUncertain = false)
     }
 
     fun loadOlder() {

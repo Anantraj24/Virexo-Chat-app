@@ -109,3 +109,5 @@ The hosted build succeeded using preinstalled SDK and existing license files. Ne
 In parallel, continue repository-only work: account lifecycle checks; native SDK-free contracts; source integration when buildable; remaining web UI and multi-client regressions; local sustained workload/large-history checks. Re-evaluate after each verified commit. No phase is fully release-verified merely because its local tests are green.
 
 Native conversation history/mark-read/edit/delete source integrated after [isolated Android build, lint, app unit tests and instrumentation compilation](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52666619899) passed. Repeat integrated CI and actual device execution remain pending; no APK uploaded or published.
+
+Native people directory and real direct/group creation controls integrated after [isolated Android build and tests](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52670205155) passed. Repeat CI and actual Android interaction remain pending.

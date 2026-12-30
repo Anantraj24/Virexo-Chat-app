@@ -42,8 +42,9 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun VirexoScreen(model: ChatViewModel = viewModel()) {
     val ui = model.state
-    BackHandler(enabled = !ui.busy && (ui.room != null || ui.devicesOpen || ui.emailCodeMode || ui.queueOpen)) {
+    BackHandler(enabled = !ui.busy && (ui.room != null || ui.devicesOpen || ui.emailCodeMode || ui.queueOpen || ui.directoryMode != null)) {
         when {
+            ui.directoryMode != null -> model.closeDirectory()
             ui.queueOpen -> model.closeQueue()
             ui.devicesOpen -> model.closeDevices()
             ui.emailCodeMode -> model.cancelEmailCode()
@@ -53,14 +54,21 @@ private fun VirexoScreen(model: ChatViewModel = viewModel()) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(if (ui.queueOpen) "Pending messages" else if (ui.devicesOpen) "Linked devices" else ui.room?.name ?: "Virexo") },
+                title = { Text(when {
+                    ui.directoryMode == NewConversationMode.DIRECT -> "New chat"
+                    ui.directoryMode == NewConversationMode.GROUP -> "New group"
+                    ui.queueOpen -> "Pending messages"
+                    ui.devicesOpen -> "Linked devices"
+                    else -> ui.room?.name ?: "Virexo"
+                }) },
                 navigationIcon = {
-                    if (ui.queueOpen) TextButton(onClick = model::closeQueue, enabled = !ui.busy) { Text("Back") }
+                    if (ui.directoryMode != null) TextButton(onClick = model::closeDirectory, enabled = !ui.busy) { Text("Chats") }
+                    else if (ui.queueOpen) TextButton(onClick = model::closeQueue, enabled = !ui.busy) { Text("Back") }
                     else if (ui.devicesOpen) TextButton(onClick = model::closeDevices, enabled = !ui.busy) { Text("Chats") }
                     else if (ui.room != null) TextButton(onClick = model::backToInbox, enabled = !ui.busy) { Text("Chats") }
                 },
                 actions = {
-                    if (ui.identity != null && ui.room == null && !ui.devicesOpen && !ui.queueOpen) {
+                    if (ui.identity != null && ui.room == null && !ui.devicesOpen && !ui.queueOpen && ui.directoryMode == null) {
                         TextButton(onClick = model::logout, enabled = !ui.busy) { Text("Sign out") }
                     }
                 },
@@ -75,6 +83,7 @@ private fun VirexoScreen(model: ChatViewModel = viewModel()) {
                 ui.identity == null -> if (ui.emailCodeMode) {
                     EmailCodeScreen(ui, model::requestCode, model::verifyCode, model::cancelEmailCode)
                 } else LoginScreen(ui.busy, model::login, model::openEmailCode)
+                ui.directoryMode != null -> PeopleDirectoryScreen(ui, model)
                 ui.queueOpen -> PendingMessagesScreen(ui, model::refresh, model::retryQueued, model::discardQueued)
                 ui.devicesOpen -> DevicesScreen(ui, model::openDevices, model::revokeDevice, model::logoutAll)
                 ui.room == null -> {
@@ -85,6 +94,12 @@ private fun VirexoScreen(model: ChatViewModel = viewModel()) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         TextButton(onClick = model::openDevices, enabled = !ui.busy) { Text("Linked devices") }
                         TextButton(onClick = model::openQueue, enabled = !ui.busy) { Text("Queue (${ui.queuedCount})") }
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = { model.openDirectory(NewConversationMode.DIRECT) }, enabled = !ui.busy,
+                            modifier = Modifier.weight(1f)) { Text("New chat") }
+                        OutlinedButton(onClick = { model.openDirectory(NewConversationMode.GROUP) },
+                            enabled = !ui.busy && !ui.groupCreateUncertain, modifier = Modifier.weight(1f)) { Text("New group") }
                     }
                     if (ui.chats.isEmpty() && !ui.busy) Text("No conversations yet.")
                     LazyColumn {
@@ -100,6 +115,77 @@ private fun VirexoScreen(model: ChatViewModel = viewModel()) {
                 else -> key(ui.room.id) { ConversationPane(ui, model) }
             }
         }
+    }
+}
+
+@Composable
+private fun PeopleDirectoryScreen(ui: ChatUi, model: ChatViewModel) {
+    val groupMode = ui.directoryMode == NewConversationMode.GROUP
+    val selected = ui.selectedPeople.mapTo(HashSet()) { it.id }
+    val results = ui.directoryResults
+    val enabled = !ui.busy && !ui.groupCreateUncertain
+    var confirmGroup by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (groupMode) item(key = "group-fields") {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(ui.groupName, model::editGroupName, Modifier.fillMaxWidth(),
+                        label = { Text("Group name") }, singleLine = true, enabled = enabled)
+                    OutlinedTextField(ui.groupDescription, model::editGroupDescription, Modifier.fillMaxWidth(),
+                        label = { Text("Description (optional)") }, maxLines = 3, enabled = enabled)
+                    Text("Selected members (${ui.selectedPeople.size}/${PeopleSelection.maxMembers})",
+                        style = MaterialTheme.typography.titleMedium)
+                    if (ui.selectedPeople.isEmpty()) Text("Search for people to add.")
+                    ui.selectedPeople.forEach { person ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text(person.displayName.ifBlank { person.username }, modifier = Modifier.weight(1f))
+                            TextButton(onClick = { model.toggleGroupMember(person.id) }, enabled = enabled) { Text("Remove") }
+                        }
+                    }
+                }
+            }
+            item(key = "people-search") {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(if (groupMode) "Find members" else "Find someone to message", style = MaterialTheme.typography.titleLarge)
+                    OutlinedTextField(ui.directoryQuery, model::editDirectoryQuery, Modifier.fillMaxWidth(),
+                        label = { Text("Name or username") }, singleLine = true, enabled = enabled)
+                    Button(onClick = model::searchPeople, enabled = enabled && ui.directoryQuery.trim().length >= 2) {
+                        Text("Search people")
+                    }
+                    if (results != null && results.isEmpty() && !ui.busy) Text("No matching people.")
+                }
+            }
+            items(results.orEmpty(), key = { "person:${it.id}" }) { person ->
+                val chosen = person.id in selected
+                OutlinedCard(Modifier.fillMaxWidth()) {
+                    Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Column(Modifier.weight(1f).padding(end = 6.dp)) {
+                            Text(person.displayName.ifBlank { person.username }, style = MaterialTheme.typography.titleMedium)
+                            Text("@${person.username}", style = MaterialTheme.typography.bodySmall)
+                        }
+                        TextButton(
+                            onClick = { if (groupMode) model.toggleGroupMember(person.id) else model.startDirect(person.id) },
+                            enabled = enabled && (!groupMode || chosen || selected.size < PeopleSelection.maxMembers),
+                        ) { Text(if (!groupMode) "Message" else if (chosen) "Remove" else "Add") }
+                    }
+                }
+            }
+        }
+        if (groupMode) {
+            Button(onClick = { confirmGroup = true }, modifier = Modifier.fillMaxWidth(),
+                enabled = enabled && PeopleSelection.validGroup(ui.groupName, ui.groupDescription, ui.selectedPeople)) {
+                Text("Create group")
+            }
+        }
+    }
+    if (confirmGroup) {
+        AlertDialog(
+            onDismissRequest = { confirmGroup = false },
+            title = { Text("Create this group?") },
+            text = { Text("This creates a group named ${ui.groupName.trim()} with ${ui.selectedPeople.size} selected members.") },
+            confirmButton = { TextButton(onClick = { confirmGroup = false; model.createGroup() }, enabled = enabled) { Text("Create") } },
+            dismissButton = { TextButton(onClick = { confirmGroup = false }) { Text("Cancel") } },
+        )
     }
 }
 

@@ -31,3 +31,5 @@ The queued-reply/review candidate passed [native CI 52664610773](https://github.
 A staged history and message controls candidate has verified local transport and pure history-policy tests. Android-specific source is awaiting isolated compilation and device testing.
 
 Native conversation history/mark-read/edit/delete source integrated after [isolated Android build, lint, app unit tests and instrumentation compilation](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52666619899) passed. Repeat integrated CI and actual device execution remain pending; no APK uploaded or published.
+
+Native people directory and real direct/group creation controls integrated after [isolated Android build and tests](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52670205155) passed. Repeat CI and actual Android interaction remain pending.
