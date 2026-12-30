@@ -613,3 +613,8 @@ Original `main`: `b0718d00850e33c9412ad7450c45e77bd5fa13d5`. This is an incremen
 ### Native direct contact controls
 - Integrated account-private blocked-contact list and direct conversation block/unblock with explicit confirmation, online account validation and scope invalidation. Fresh integrated disposable transport 31/31 (16 XML suites, no failures/errors/skips), targeted lint and mailbox guards.
 - Retain old conversations and successfully committed idempotent retries; prevent new direct communication and calls while blocked. Shared group behavior is independent. Physical-device screen checks and live push delivery remain open.
+
+### Durable attempted media send recovery — isolated Android candidate
+- Protect the exact account/room upload ticket, stable client send key and caption with the account-specific Android Keystore and no-backup storage before the first send. Reconcile an ambiguous attempt explicitly after restart; preserve authorization, room revocation and account generation boundaries. No automatic send or persisted raw audio/file bytes in this checkpoint.
+- Exact six reviewed app files matched the earlier local 33/33 transport and codec checks. Isolated SDK workflow must pass before app integration; actual Keystore recovery on a physical device remains unverified.
+- Fresh exact actual-main synthetic PostgreSQL/Kotlin fixture passed 33/33 (17 XML suites; no failures/errors/skips), including two pure codec tests and existing transport regressions; mailbox guards and lint passed.

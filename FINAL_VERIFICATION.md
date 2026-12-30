@@ -811,3 +811,6 @@ Fresh real 31/31 Kotlin transport tests on corrected direct block base; zero XML
 
 ## Native direct contact controls integration
 [Isolated Android run 52773732373](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52773732373) passed exact candidate APK assembly (63,933,176 bytes; SHA-256 2c26ee6d8ba4b013512a68148d99f12b763865a8fb8aba2de542279a7918a8f9), lint, 42 guarded app unit checks and instrumentation APK compilation. Fresh integrated disposable transport 31/31 across 16 XML suites, zero failures/errors/skips, mailbox guards and targeted lint. Integrated hosted workflow still required. No physical-device instrumentation or live-provider test, production deployment or APK publication was performed.
+
+## Native direct contact controls — integrated gates
+Main 53c12e548471f166993c86e775ad1e9aa3b71efd passed both [web/API run 52775271243](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52775271243) and [Android run 52775271362](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52775271362). Integrated debug APK 63,933,176 bytes, SHA-256 a309556fae34f7e3aa38ccbe587129611c180a6971742deaf546ae76eaec27e3; 42 guarded app checks, lint, instrumentation APK compilation. No device execution/publication.

@@ -203,3 +203,5 @@ Direct contact blocks implemented for API and web, local verification passed; ho
 Native direct contact controls and blocked account list prepared and transport verified; isolated native SDK and integrated CI remain pending.
 
 Native contact block source integrated locally and disposable API/transport verified. Await integrated hosted gates and physical Android checks; continue durable pending-media recovery, explicit group/mention notification choices, protected account closure, and full release verification.
+
+Durable attempted-media recovery staged for isolated Android verification; unsent ticket retention and encrypted raw upload retry remain subsequent independent checkpoints.
