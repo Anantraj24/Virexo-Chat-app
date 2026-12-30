@@ -33,6 +33,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.concurrent.atomic.AtomicReference
 import com.virexo.transport.PendingText
+import com.virexo.transport.SyncedDraft
 
 internal enum class RealtimeStatus { OFFLINE, CONNECTING, CONNECTED, RECONNECTING }
 
@@ -52,6 +53,8 @@ internal data class ChatUi(
     val notice: String? = null,
     val queuedCount: Int = 0,
     val composer: String = "",
+    val syncedDraft: SyncedDraft? = null,
+    val draftSyncNotice: String? = null,
     val emailCodeMode: Boolean = false,
     val codeEmail: String? = null,
     val resendDeadline: Long = 0L,
@@ -264,7 +267,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
             is RealtimeEvent.RoomRejected -> if (state.room?.id == event.roomId) {
                 pendingPicker = null
                 pendingExport = null
-                state = state.copy(joinedRoomId = null, typingUsers = emptySet(), room = null, cachedHistory = false, cachedAt = null, groupState = null, threadState = null, pollState = null, searchState = null, mediaDraft = null, imagePreview = null, reactionUncertain = emptySet(),
+                state = state.copy(joinedRoomId = null, typingUsers = emptySet(), room = null, syncedDraft = null, draftSyncNotice = null, cachedHistory = false, cachedAt = null, groupState = null, threadState = null, pollState = null, searchState = null, mediaDraft = null, imagePreview = null, reactionUncertain = emptySet(),
                     messages = emptyList(), olderCursor = null, unreadCount = null, replyTarget = null,
                     composer = "", notice = "Could not rejoin this conversation. Refresh chats to check access.")
                 dirtyInbox = true
@@ -279,7 +282,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
                 if (state.room?.id == event.roomId) {
                     pendingPicker = null
                     pendingExport = null
-                    state = state.copy(room = null, cachedHistory = false, cachedAt = null, groupState = null, threadState = null, pollState = null, searchState = null, mediaDraft = null, imagePreview = null, reactionUncertain = emptySet(), joinedRoomId = null, typingUsers = emptySet(),
+                    state = state.copy(room = null, syncedDraft = null, draftSyncNotice = null, cachedHistory = false, cachedAt = null, groupState = null, threadState = null, pollState = null, searchState = null, mediaDraft = null, imagePreview = null, reactionUncertain = emptySet(), joinedRoomId = null, typingUsers = emptySet(),
                         messages = emptyList(), olderCursor = null, unreadCount = null, replyTarget = null,
                         composer = "", notice = "Access to this conversation was revoked.")
                     dirtyRoom = null
@@ -760,7 +763,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
         state = state.copy(directoryMode = null, directoryResults = null, directoryQuery = "",
             selectedPeople = emptyList(), groupName = "", groupDescription = "",
             chats = listOf(room) + state.chats.filterNot { it.id == room.id },
-            room = room, cachedHistory = false, cachedAt = null, groupState = null, threadState = null, pollState = null, searchState = null, mediaDraft = null, imagePreview = null, reactionUncertain = emptySet(), messages = emptyList(), composer = "", replyTarget = null, olderCursor = null, unreadCount = null)
+            room = room, syncedDraft = null, draftSyncNotice = null, cachedHistory = false, cachedAt = null, groupState = null, threadState = null, pollState = null, searchState = null, mediaDraft = null, imagePreview = null, reactionUncertain = emptySet(), messages = emptyList(), composer = "", replyTarget = null, olderCursor = null, unreadCount = null)
         loadRoom(api, room)
     }
 
@@ -1015,7 +1018,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
             withContext(Dispatchers.IO) { client.leaveGroup(current.accountId, current.roomId) }
             if (currentGroup() == cleared) {
                 connection?.leave(current.roomId)
-                state = state.copy(room = null, cachedHistory = false, cachedAt = null, groupState = null, threadState = null, pollState = null, searchState = null, messages = emptyList(),
+                state = state.copy(room = null, syncedDraft = null, draftSyncNotice = null, cachedHistory = false, cachedAt = null, groupState = null, threadState = null, pollState = null, searchState = null, messages = emptyList(),
                     composer = "", replyTarget = null, olderCursor = null, unreadCount = null, joinedRoomId = null,
                     typingUsers = emptySet(), reactionUncertain = emptySet(), imagePreview = null, mediaDraft = null)
                 loadInbox(client)
@@ -1376,7 +1379,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
             val room = withContext(Dispatchers.IO) { client.conversationDetails(account, saved.conversationId) }
             if (state.savedOpen && state.identity?.id == account) {
                 state = state.copy(savedOpen = false, savedRows = null, savedCursor = null,
-                    room = room, messages = emptyList(), composer = "", replyTarget = null,
+                    room = room, syncedDraft = null, draftSyncNotice = null, messages = emptyList(), composer = "", replyTarget = null,
                     olderCursor = null, unreadCount = null, reactionUncertain = emptySet())
                 loadRoom(client, room)
             }
@@ -1439,7 +1442,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
     }
 
     fun open(room: Chat) = work { api ->
-        state = state.copy(room = room, cachedHistory = false, cachedAt = null, groupState = null, threadState = null, pollState = null, searchState = null, mediaDraft = null, imagePreview = null, reactionUncertain = emptySet(), messages = emptyList(), composer = "", replyTarget = null, olderCursor = null, unreadCount = null)
+        state = state.copy(room = room, syncedDraft = null, draftSyncNotice = null, cachedHistory = false, cachedAt = null, groupState = null, threadState = null, pollState = null, searchState = null, mediaDraft = null, imagePreview = null, reactionUncertain = emptySet(), messages = emptyList(), composer = "", replyTarget = null, olderCursor = null, unreadCount = null)
         loadRoom(api, room)
     }
 
@@ -1456,7 +1459,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
         dirtyRoom = null
         lastDeliveredRoom = null
         lastDeliveredId = null
-        state = state.copy(joinedRoomId = null, typingUsers = emptySet(), room = null, cachedHistory = false, cachedAt = null, groupState = null, threadState = null, pollState = null, searchState = null, mediaDraft = null, imagePreview = null, reactionUncertain = emptySet(), messages = emptyList(), composer = "", replyTarget = null, olderCursor = null, unreadCount = null, notice = null)
+        state = state.copy(joinedRoomId = null, typingUsers = emptySet(), room = null, syncedDraft = null, draftSyncNotice = null, cachedHistory = false, cachedAt = null, groupState = null, threadState = null, pollState = null, searchState = null, mediaDraft = null, imagePreview = null, reactionUncertain = emptySet(), messages = emptyList(), composer = "", replyTarget = null, olderCursor = null, unreadCount = null, notice = null)
         refresh()
     }
 
@@ -1465,6 +1468,56 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
             state = state.copy(composer = text.take(2000))
             emitTyping(state.composer)
         }
+    }
+
+    private fun draftTarget(): Pair<String, String>? {
+        val account = state.identity?.id ?: return null
+        val room = state.room?.takeIf { it.canPost } ?: return null
+        if (state.cachedHistory || state.mediaDraft != null || state.replyTarget != null) return null
+        return account to room.id
+    }
+
+    fun refreshSyncedDraft() {
+        val target = draftTarget() ?: return
+        work { api ->
+            try {
+                val draft = withContext(Dispatchers.IO) { api.syncedDraft(target.first, target.second) }
+                if (draftTarget() == target) state = state.copy(syncedDraft = draft,
+                    draftSyncNotice = if (draft.body == null) "No saved draft." else "Saved draft available.")
+            } catch (failure: ApiFailure) {
+                if (failure.code != "DRAFT_SYNC_UNAVAILABLE") throw failure
+                state = state.copy(syncedDraft = null, draftSyncNotice = "Draft sync is not enabled on this server.")
+            }
+        }
+    }
+
+    fun saveSyncedDraft(clear: Boolean = false) {
+        val target = draftTarget() ?: return
+        val draft = state.syncedDraft?.takeIf { it.accountId == target.first && it.chatId == target.second } ?: return
+        val text = if (clear) null else state.composer.takeIf(String::isNotBlank) ?: return
+        work { api ->
+            try {
+                val updated = withContext(Dispatchers.IO) { api.saveSyncedDraft(draft, text) }
+                if (draftTarget() == target) state = state.copy(syncedDraft = updated,
+                    draftSyncNotice = if (clear) "Saved draft cleared." else "Draft saved for your other devices.")
+            } catch (failure: ApiFailure) {
+                when (failure.code) {
+                    "DRAFT_CONFLICT" -> state = state.copy(syncedDraft = null,
+                        draftSyncNotice = "Another device changed the draft. Refresh to review it; your text is unchanged.")
+                    "DRAFT_SYNC_UNAVAILABLE" -> state = state.copy(syncedDraft = null,
+                        draftSyncNotice = "Draft sync is not enabled on this server.")
+                    else -> throw failure
+                }
+            }
+        }
+    }
+
+    fun useSyncedDraft() {
+        if (state.busy || state.composer.isNotEmpty()) return
+        val target = draftTarget() ?: return
+        val draft = state.syncedDraft?.takeIf { it.accountId == target.first && it.chatId == target.second } ?: return
+        val text = draft.body ?: return
+        state = state.copy(composer = text, draftSyncNotice = "Draft loaded. Clear the saved copy explicitly when finished.")
     }
 
     fun chooseReply(messageId: String) {
@@ -1689,7 +1742,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (check: Exception) {
-                    state = state.copy(room = null, cachedHistory = false, cachedAt = null, groupState = null, threadState = null, pollState = null, searchState = null, mediaDraft = null, imagePreview = null, reactionUncertain = emptySet(), messages = emptyList(),
+                    state = state.copy(room = null, syncedDraft = null, draftSyncNotice = null, cachedHistory = false, cachedAt = null, groupState = null, threadState = null, pollState = null, searchState = null, mediaDraft = null, imagePreview = null, reactionUncertain = emptySet(), messages = emptyList(),
                         olderCursor = null, unreadCount = null, replyTarget = null, composer = "")
                     throw check
                 }
@@ -1889,7 +1942,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
                     loadRoom(api, room)
                 } catch (check: Exception) {
                     // Do not retain private room content when an access denial cannot be revalidated.
-                    state = state.copy(room = null, cachedHistory = false, cachedAt = null, groupState = null, threadState = null, pollState = null, searchState = null, mediaDraft = null, imagePreview = null, reactionUncertain = emptySet(), messages = emptyList(), olderCursor = null,
+                    state = state.copy(room = null, syncedDraft = null, draftSyncNotice = null, cachedHistory = false, cachedAt = null, groupState = null, threadState = null, pollState = null, searchState = null, mediaDraft = null, imagePreview = null, reactionUncertain = emptySet(), messages = emptyList(), olderCursor = null,
                         unreadCount = null, replyTarget = null, composer = "")
                     throw check
                 }
@@ -1988,7 +2041,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
                     }
                     403, 404 -> state.copy(
                         communityState = null, savedRows = null, savedCursor = null,
-                        room = null, cachedHistory = false, cachedAt = null, groupState = null, threadState = null, pollState = null, searchState = null, mediaDraft = null, imagePreview = null, reactionUncertain = emptySet(), messages = emptyList(), composer = "", replyTarget = null, olderCursor = null, unreadCount = null,
+                        room = null, syncedDraft = null, draftSyncNotice = null, cachedHistory = false, cachedAt = null, groupState = null, threadState = null, pollState = null, searchState = null, mediaDraft = null, imagePreview = null, reactionUncertain = emptySet(), messages = emptyList(), composer = "", replyTarget = null, olderCursor = null, unreadCount = null,
                         notice = "This action or conversation is not available. Refresh the inbox.",
                     )
                     429 -> state.copy(notice = "Too many attempts. Wait before trying again.")

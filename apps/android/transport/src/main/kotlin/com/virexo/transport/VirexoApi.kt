@@ -489,6 +489,39 @@ class VirexoApi(
         }
     }
 
+    /** Account/member-scoped draft snapshot. An old scope/revision cannot overwrite newer text. */
+    fun syncedDraft(accountId: String, chatId: String): SyncedDraft =
+        authenticated("GET", "/conversations/${pathId(chatId)}/draft", expectedAccountId = accountId)
+            .draftSnapshot(accountId, chatId)
+
+    fun saveSyncedDraft(previous: SyncedDraft, body: String?): SyncedDraft {
+        require(previous.scope.matches(Regex("[a-zA-Z0-9_-]{1,100}")))
+        require(previous.revision in 0 until Int.MAX_VALUE)
+        require(body == null || (body.length <= 2000 && '\u0000' !in body))
+        val normalized = body?.takeIf(String::isNotBlank)
+        val result = authenticated("PUT", "/conversations/${pathId(previous.chatId)}/draft", buildJsonObject {
+            put("scope", previous.scope)
+            put("revision", previous.revision)
+            put("body", normalized?.let(::JsonPrimitive) ?: JsonNull)
+        }, previous.accountId).draftSnapshot(previous.accountId, previous.chatId)
+        if (result.scope != previous.scope || result.body != normalized ||
+            result.revision !in previous.revision..(previous.revision + 1)) throw ApiFailure(0, "INVALID_RESPONSE")
+        return result
+    }
+
+    private fun JsonObject.draftSnapshot(accountId: String, chatId: String): SyncedDraft {
+        val row = this["draft"] as? JsonObject ?: throw ApiFailure(0, "INVALID_RESPONSE")
+        val scope = row.required("scope").takeIf { it.matches(Regex("[a-zA-Z0-9_-]{1,100}")) }
+            ?: throw ApiFailure(0, "INVALID_RESPONSE")
+        val body = when (val raw = row["body"]) {
+            JsonNull -> null
+            is JsonPrimitive -> raw.takeIf { it.isString && it.content.length <= 2000 && '\u0000' !in it.content }
+                ?.content ?: throw ApiFailure(0, "INVALID_RESPONSE")
+            else -> throw ApiFailure(0, "INVALID_RESPONSE")
+        }
+        return SyncedDraft(accountId, chatId, scope, row.requiredNonnegativeInt("revision"), body)
+    }
+
     /** Revalidate names and posting permissions against current membership before opening a room. */
     fun conversationDetails(accountId: String, chatId: String): Chat {
         val data = authenticated("GET", "/conversations/${pathId(chatId)}", expectedAccountId = accountId)

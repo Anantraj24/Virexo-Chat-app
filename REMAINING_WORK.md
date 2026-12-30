@@ -143,3 +143,5 @@ Native foreground one-to-one WebRTC candidate staged for isolated Android compil
 Native foreground one-to-one voice/video source integrated after isolated Android and regular CI passes. Native physical-device media, Android-to-web and Android-to-Android transmitted audio/video, forced relay, Bluetooth, reconnect continuity, incoming/background notifications and call lifecycle verification remain open. This is not a claim of device-ready calling; the backend flags remain opt-in.
 
 Native explicit synchronized draft controls staged for isolated Android compilation. Shared API version/replay/clear and separate account tests passed, but actual Android UI, cross-device live UI refresh, offline drafts and auto-save are not verified or implemented as applicable.
+
+Native explicit synchronized drafts integrated after isolated Android and regular CI passed. Manual refresh/save/load/clear and shared server version logic have local transport coverage; automatic synchronized UI refresh, autosave, persistent offline draft and actual Android device verification remain open.

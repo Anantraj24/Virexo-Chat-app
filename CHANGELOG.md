@@ -111,3 +111,5 @@
 - Native: opt-in encrypted, bounded offline text and inbox cache for a verified session; fresh online snapshots replace stale data, with account/session/membership invalidation.
 
 - Native: foreground one-to-one WebRTC voice/video call candidate integrated after Android build and signaling checks, with explicit permission checks, selected-session signaling, media controls and cleanup.
+
+- Native: explicit synchronized drafts with account/room scope, version conflict protection, refresh/save/load and confirmed clear.

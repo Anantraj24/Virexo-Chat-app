@@ -620,6 +620,36 @@ private fun ConversationPane(ui: ChatUi, model: ChatViewModel) {
                     }
                 }, enabled = !ui.busy) { Text("Attach a file (10 MiB max)") }
             }
+            if (selected == null && ui.replyTarget == null && !ui.cachedHistory) {
+                var draftToolsOpen by remember(room.id) { mutableStateOf(false) }
+                var confirmClearDraft by remember(room.id) { mutableStateOf(false) }
+                TextButton(onClick = { draftToolsOpen = !draftToolsOpen }, enabled = !ui.busy) {
+                    Text(if (draftToolsOpen) "Hide synced draft" else "Synced draft")
+                }
+                if (draftToolsOpen) {
+                    val snapshot = ui.syncedDraft?.takeIf { it.accountId == account.id && it.chatId == room.id }
+                    ui.draftSyncNotice?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                    TextButton(onClick = model::refreshSyncedDraft, enabled = !ui.busy) { Text("Refresh saved draft") }
+                    if (snapshot != null) {
+                        Row {
+                            TextButton(onClick = { model.saveSyncedDraft() }, enabled = !ui.busy && ui.composer.isNotBlank()) {
+                                Text("Save draft")
+                            }
+                            if (snapshot.body != null) {
+                                TextButton(onClick = model::useSyncedDraft, enabled = !ui.busy && ui.composer.isEmpty()) { Text("Load") }
+                                TextButton(onClick = { confirmClearDraft = true }, enabled = !ui.busy) { Text("Clear") }
+                            }
+                        }
+                    }
+                }
+                if (confirmClearDraft) AlertDialog(
+                    onDismissRequest = { confirmClearDraft = false },
+                    title = { Text("Clear saved draft?") },
+                    text = { Text("This removes the saved draft on your other devices, not the text in this composer.") },
+                    confirmButton = { TextButton(onClick = { confirmClearDraft = false; model.saveSyncedDraft(clear = true) }) { Text("Clear saved draft") } },
+                    dismissButton = { TextButton(onClick = { confirmClearDraft = false }) { Text("Cancel") } },
+                )
+            }
             Row(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
                 OutlinedTextField(
                     selected?.attempt?.caption ?: ui.composer, model::editComposer, Modifier.weight(1f),
