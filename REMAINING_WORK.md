@@ -114,7 +114,7 @@ Native people directory and real direct/group creation controls integrated after
 
 Native foreground Socket.IO connection and reconnect source integrated after [isolated Android build and tests](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52672752983) passed. Real local JVM socket tests cover three clients; physical Android lifecycle and network behavior still need device verification.
 
-Native private attachment picker/upload/send retry, bounded image preview and explicit save-copy source integrated after [isolated Android build, lint and actual app unit checks](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52676706040) passed. Native runtime/physical-device, interrupted media queue persistence, voice and playback remain open. Real Cloudinary remains externally blocked.
+Native private attachment picker/upload/send retry, bounded image preview and explicit save-copy source integrated after [isolated Android build, lint and actual app unit checks](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52676706040) passed. Native runtime/physical-device, interrupted media queue persistence and voice recording remain open. Real Cloudinary remains externally blocked.
 
 Native reactions, pin/unpin, saved-message list/removal and search source integrated after [isolated Android build, lint and app unit tests](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52679222687) passed. Actual Android runtime, native forwarding, richer profile/settings, background queue, calls and provider delivery remain open.
 
@@ -163,3 +163,5 @@ Native bounded multipart upload progress and active cancellation integrated afte
 Native scoped camera capture integrated after isolated Android and regular CI passed. Camera-specific instrumentation APK compiled; actual camera capture, permission denial, cleanup lifecycle and device upload still require physical or emulator verification. Web history candidate hosted Chromium checks passed and the reviewed source is now integrated.
 
 Private web call history integrated after successful isolated hosted Chromium verification; explicit refresh and pagination, terminal call outcomes, participant-only access and outsider isolation verified in isolated local services. Integrated CI pending. Cross-network and real provider/device calls remain open.
+
+Native bounded private audio/video playback integrated after successful isolated Android build and local real transport checks; actual playback, focus, decoder and cleanup lifecycle still require physical or emulator testing.

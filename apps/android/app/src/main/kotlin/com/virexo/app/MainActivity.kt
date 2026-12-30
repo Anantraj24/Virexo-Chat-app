@@ -62,6 +62,13 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun VirexoScreen(model: ChatViewModel = viewModel()) {
     val ui = model.state
+    val playback = model.playback
+    val playbackAllowed = playback?.target?.matches(ui.identity?.id, ui.room?.id, ui.messages) == true &&
+        !ui.cachedHistory && model.calls.state.call == null
+    LaunchedEffect(playback, playbackAllowed) {
+        if (playback != null && !playbackAllowed) model.closePlayback()
+    }
+    if (playback != null && playbackAllowed) PrivatePlaybackDialog(playback, model::closePlayback)
     GoogleCredentialFlow(ui, model)
     LaunchedEffect(ui.identity, ui.restoreLocked, ui.busy, ui.googleCapabilitiesChecked) {
         if (ui.identity == null && !ui.restoreLocked && !ui.busy && !ui.googleCapabilitiesChecked) model.refreshGoogleAvailability()
@@ -564,6 +571,9 @@ private fun ConversationPane(ui: ChatUi, model: ChatViewModel) {
                                     TextButton(onClick = { model.previewAttachment(message.id, attachment.id) }, enabled = !ui.busy) {
                                         Text("Preview image")
                                     }
+                                } else if (attachment.type in setOf("audio", "video")) {
+                                    TextButton(onClick = { model.previewAudioVideo(message.id, attachment.id) },
+                                        enabled = !ui.busy && model.calls.state.call == null) { Text(if (attachment.type == "video") "Preview video" else "Play audio") }
                                 }
                                 TextButton(onClick = {
                                     model.beginAttachmentExport(message.id, attachment.id)?.let { filename ->

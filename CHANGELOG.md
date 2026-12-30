@@ -127,3 +127,5 @@
 - Native: explicit camera capture with narrow FileProvider cache, account/room checks, cleanup and explicit private media send.
 
 - Web: flag-gated private paginated direct-call history with direction, outcome, duration, explicit refresh and denial cleanup.
+
+- Native: explicit authorized private audio/video playback with bounded memory, play/pause/seek, audio focus and scoped cleanup.

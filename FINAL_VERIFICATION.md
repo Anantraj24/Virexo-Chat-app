@@ -732,3 +732,6 @@ Isolated hosted candidate 52722443022 passed full API/web tests, workspace/brows
 
 ## Native private playback candidate
 Integrated camera Android/regular CI 52724482984 / 52724482983 passed (63,802,104-byte APK SHA-256 1aaedefb110b2ed51a997647c7db73d2507e45522f2f7718ceedfeb1aee510d1). Native private audio/video candidate passed exact base apply/reverse/file comparisons, 24/24 real Kotlin transport regressions (zero errors/fails/skips), two mailbox guards and lint. Actual Android SDK build pending; MediaDataSource, audio focus, video surface and lifecycle behavior require Android device testing.
+
+## Integrated native private audio/video playback
+Isolated Android 52728373247 passed debug assembly (63,818,488-byte APK SHA-256 b1aef079f8497107b44fbf60f017c536cad911c36b6eca3c98fb100b8f5cb1d3), lint, 34 guarded app unit checks and instrumentation APK compilation. Exact integrated local actual transport 24/24 zero failures/errors/skips, two mailbox guards and targeted lint. Android decoder, audio focus, video rendering and source lifecycle still need actual device/emulator tests. Integrated hosted CI pending.

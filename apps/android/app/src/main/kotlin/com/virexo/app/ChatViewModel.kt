@@ -158,6 +158,8 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
     ))
         private set
     val calls = NativeCallController(application, viewModelScope, api, { state.identity?.id }, { connection })
+    var playback by mutableStateOf<AttachmentPlayback?>(null)
+        private set
 
     init {
         if (api != null) restoreSavedSession()
@@ -170,6 +172,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
         if (visible) NativePush.clearDisplayed(getApplication<Application>())
         if (visible) beginRealtime()
         else {
+            closePlayback()
             currentManagement()?.let { setManagement(it, it.clear()) }
             currentGroup()?.let { setGroup(it, it.clear()) }
             state = state.copy(threadState = state.threadState?.clear(), pollState = state.pollState?.clear())
@@ -282,6 +285,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
             }
             is RealtimeEvent.RoomRejected -> if (state.room?.id == event.roomId) {
                 activeUpload?.cancel()
+                closePlayback()
                 discardCameraCapture()
                 pendingPicker = null
                 pendingExport = null
@@ -299,6 +303,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
                 }
                 if (state.room?.id == event.roomId) {
                     activeUpload?.cancel()
+                    closePlayback()
                     discardCameraCapture()
                     pendingPicker = null
                     pendingExport = null
@@ -386,6 +391,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
 
     override fun onCleared() {
         activeUpload?.cancel()
+        closePlayback()
         discardCameraCapture()
         foreground = false
         calls.foreground(false)
@@ -1582,6 +1588,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
             state = state.copy(notice = "Send or remove the selected attachment before leaving this chat.")
             return
         }
+        closePlayback()
         discardCameraCapture()
         pendingPicker = null
         pendingExport = null
@@ -1699,6 +1706,30 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
             state = state.copy(notice = if (changed) "Removed from this device's queue. A server copy, if any, was not deleted."
                 else "This message is no longer queued.")
         }
+    }
+
+    fun previewAudioVideo(messageId: String, attachmentId: String) {
+        val account = state.identity?.id ?: return
+        val roomId = state.room?.id ?: return
+        if (state.busy || state.cachedHistory || !foreground || calls.state.call != null || playback != null) return
+        val message = state.messages.firstOrNull { it.id == messageId && !it.deleted } ?: return
+        val attachment = message.privateAttachments.singleOrNull {
+            it.id == attachmentId && it.type in setOf("audio", "video")
+        } ?: return
+        val target = AttachmentTarget(account, roomId, messageId, attachment)
+        work { client ->
+            val bytes = withContext(Dispatchers.IO) { client.readPrivateAttachment(account, attachment).bytes }
+            if (target.matches(state.identity?.id, state.room?.id, state.messages)
+                && foreground && !state.cachedHistory && calls.state.call == null) {
+                playback = AttachmentPlayback(target, bytes)
+            } else bytes.fill(0)
+        }
+    }
+
+    fun closePlayback() {
+        val old = playback
+        playback = null
+        old?.source?.close()
     }
 
     fun previewAttachment(messageId: String, attachmentId: String) {
@@ -1979,6 +2010,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
     }
 
     fun logout() = work { api ->
+        closePlayback()
         discardCameraCapture()
         pendingPicker = null
         pendingExport = null
@@ -2262,7 +2294,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
                     savedCursor = if (state.savedOpen) null else state.savedCursor)
             } finally {
                 state = state.copy(busy = false)
-                if (state.identity == null) { discardCameraCapture(); pendingPicker = null; pendingExport = null; googleLinkPassword = null; calls.reset(); stopRealtime() }
+                if (state.identity == null) { closePlayback(); discardCameraCapture(); pendingPicker = null; pendingExport = null; googleLinkPassword = null; calls.reset(); stopRealtime() }
                 else if (foreground) {
                     beginRealtime()
                     scheduleLiveRefresh()
