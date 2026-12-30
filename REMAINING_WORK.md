@@ -1,7 +1,7 @@
 # Virexo 2.0 remaining work and release gates
 
 **Release verdict: PARTIALLY COMPLETE — not release-ready.** Updated Dec 30, 2026 (IST).
-Evidence baseline: [e8608dedaf76ae30b54e0b451fc14371ae5fd150](https://github.com/Anantraj24/Virexo-Chat-app/commit/e8608dedaf76ae30b54e0b451fc14371ae5fd150).
+Evidence baseline: [535069d35fab1ff68214ac9468000cb5544298e3](https://github.com/Anantraj24/Virexo-Chat-app/commit/535069d35fab1ff68214ac9468000cb5544298e3).
 The original ten phases remain in scope. This checklist separates source
 implementation, isolated test evidence, physical-device verification and live
 provider/deployment verification. It is not a percentage estimate.
@@ -16,7 +16,7 @@ Status meanings:
 ## Checkpoint recovery
 
 - [x] **VERIFIED** — Recovered visible thread refresh and remote-media playback recovery from the web checkpoint; see main commits `ee3fb96` and `c2fda11`.
-- [x] **VERIFIED** — Recovered Compose/Room checkpoint passed hosted debug assembly and lint as an isolated patch against current transport. Exact app source integrated under `apps/android/app`; integration CI pending. No device behavior claimed.
+- [x] **VERIFIED** — Recovered Compose/Room checkpoint passed hosted debug assembly and lint as an isolated patch against current transport. Exact app source integrated under `apps/android/app`; integrated native CI passed. No device behavior claimed.
 - [x] **VERIFIED** — Preinstalled SDK checks, debug assembly, lint and instrumentation APK compilation passed in [hosted run 52651637249](https://github.com/Anantraj24/Virexo-Chat-app/actions/runs/52651637249). No new SDK license acceptance performed. See [manual tasks](MANUAL_TASKS.md).
 - [x] **VERIFIED** — Subsequent web, transport, benchmark and Redis checkpoints are on main; the hosted workflow passed on the evidence baseline. Keep direct main pushes recoverable; no force pushes, release publication or production data operations.
 
@@ -41,7 +41,7 @@ Status meanings:
 - [x] **VERIFIED** — Email OTP and Google sign-in/linking exercised with isolated test identities and provider doubles; production switches remain off.
 - [x] **VERIFIED** — Google unlink via authenticated API and web Settings; a working password and active bound session are required, with account locking, password-reset/session-revocation races, challenge cleanup and subsequent Google-login denial verified locally. Existing sessions remain active by design; revoke them separately.
 - [x] **VERIFIED** — Local password recovery: real reset token captured in synthetic mailbox; canonical configured origin, no raw token logs, cooldown, provider failure cleanup, single-use reset and account-isolated session revocation tested.
-- [ ] **PARTIALLY IMPLEMENTED** — Complete account deletion confirmation, expired-session UX and cross-device checks; native auth and profile setup are not app-verified. SDK-free Kotlin auth capability discovery, email-code request/verify (synthetic provider), and linked-device list/revoke/all-device logout are locally verified; no Android settings UI, provider delivery or restored session is claimed. Do not add phone/SMS login.
+- [ ] **PARTIALLY IMPLEMENTED** — Complete account deletion confirmation, expired-session UX and cross-device checks; native auth and profile setup are not app-verified. SDK-free Kotlin auth capability discovery, email-code request/verify (synthetic provider), and linked-device list/revoke/all-device logout are locally verified; native email-code and linked-device UI staged for isolated compile/lint checks, not active source; provider delivery and restored session remain open. Do not add phone/SMS login.
 - [ ] **EXTERNALLY BLOCKED** — Verify real Google consent/link/login and verified sender OTP and password recovery delivery in approved staging; use provider credentials only in a secret store.
 
 ## 04 — Realtime messaging
@@ -86,7 +86,7 @@ Status meanings:
 - [ ] **IMPLEMENTED BUT UNVERIFIED** — Integrated opt-in Compose/Room app: initial password login, inbox, text conversation and account-scoped foreground outbox. Build verified as exact isolated source, device UI and Room instrumentation runtime not tested.
 - [ ] **MISSING** — Secure Keystore credential restoration, WorkManager synchronization, Socket.IO client, Android Google/email OTP & profile/device flows, native messaging/media/community screens and settings, call UI/RTC, FCM device registration/refresh and background notification/deep links. Implementation must reuse existing backend contracts.
 - [ ] **PARTIALLY IMPLEMENTED** — Notification feature parity, mentions, incoming calls, group preferences, muted chat and preview privacy/cleanup must be verified end-to-end across providers and devices.
-- [ ] **PARTIALLY IMPLEMENTED** — Preinstalled SDK Platform 36 / Build Tools 35.0.0, debug assembly, lint and test APK compilation passed for the exact candidate; repeat for integrated main then run emulator/real-device and signed-in isolated workflows. Debug binary built but not published or delivered.
+- [ ] **PARTIALLY IMPLEMENTED** — Preinstalled SDK Platform 36 / Build Tools 35.0.0, debug assembly, lint and test APK compilation passed for the exact candidate; repeated successfully on integrated main; now run emulator/real-device and signed-in isolated workflows. Debug binary built but not published or delivered.
 
 ## 09 — Direct voice and video calls
 

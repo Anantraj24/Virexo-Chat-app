@@ -1,0 +1,363 @@
+diff --git a/apps/android/app/build.gradle.kts b/apps/android/app/build.gradle.kts
+index 1e2e780..084b146 100644
+--- a/apps/android/app/build.gradle.kts
++++ b/apps/android/app/build.gradle.kts
+@@ -42,0 +43 @@ dependencies {
++    testImplementation("junit:junit:4.13.2")
+diff --git a/apps/android/app/src/main/kotlin/com/virexo/app/ChatViewModel.kt b/apps/android/app/src/main/kotlin/com/virexo/app/ChatViewModel.kt
+index 2025372..68cd3e3 100644
+--- a/apps/android/app/src/main/kotlin/com/virexo/app/ChatViewModel.kt
++++ b/apps/android/app/src/main/kotlin/com/virexo/app/ChatViewModel.kt
+@@ -3,0 +4 @@ import android.app.Application
++import android.os.SystemClock
+@@ -12,0 +14,2 @@ import com.virexo.transport.Identity
++import com.virexo.transport.EmailCodeRequest
++import com.virexo.transport.LoginSession
+@@ -29,0 +33,5 @@ data class ChatUi(
++    val emailCodeMode: Boolean = false,
++    val codeEmail: String? = null,
++    val resendDeadline: Long = 0L,
++    val devicesOpen: Boolean = false,
++    val devices: List<LoginSession>? = null,
+@@ -32,0 +41 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
++    private var emailAttempt: EmailCodeRequest? = null
+@@ -38,2 +47,53 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
+-    fun login(identifier: String, password: String) = work {
+-        val identity = withContext(Dispatchers.IO) { it.login(identifier, password) }
++    fun login(identifier: String, password: String) {
++        if (state.identity != null || state.emailCodeMode) return
++        work { api ->
++            val identity = withContext(Dispatchers.IO) { api.login(identifier, password) }
++            signedIn(api, identity)
++        }
++    }
++
++    fun openEmailCode() {
++        if (state.identity != null || state.emailCodeMode) return
++        work { api ->
++            val available = withContext(Dispatchers.IO) { api.authMethods().emailCode }
++            state = if (available) state.copy(emailCodeMode = true)
++                else state.copy(notice = "Email-code sign-in is unavailable. Use your password.")
++        }
++    }
++
++    fun requestCode(email: String) {
++        if (state.identity != null || !state.emailCodeMode || state.busy) return
++        val normalized = EmailCodeInput.normalizedEmail(email) ?: return
++        if (SystemClock.elapsedRealtime() < state.resendDeadline) return
++        work { api ->
++            // A resend replaces the previous attempt. Do not leave a stale UI after a failure.
++            emailAttempt = null
++            state = state.copy(codeEmail = null)
++            val attempt = withContext(Dispatchers.IO) { api.requestEmailCode(normalized) }
++            emailAttempt = attempt
++            state = state.copy(codeEmail = attempt.email,
++                resendDeadline = SystemClock.elapsedRealtime() + EmailCodeInput.resendDelayMillis,
++                notice = "If your account supports email-code sign-in, a code will be sent.")
++        }
++    }
++
++    fun verifyCode(code: String) {
++        if (state.identity != null || !state.emailCodeMode || !EmailCodeInput.validCode(code)) return
++        val attempt = emailAttempt ?: return
++        work { api ->
++            val identity = withContext(Dispatchers.IO) { api.verifyEmailCode(attempt, code) }
++            emailAttempt = null
++            signedIn(api, identity)
++        }
++    }
++
++    fun cancelEmailCode() {
++        if (state.identity != null || !state.emailCodeMode) return
++        work { api ->
++            withContext(Dispatchers.IO) { api.cancelEmailCode() }
++            emailAttempt = null
++            state = ChatUi(busy = true)
++        }
++    }
++
++    private suspend fun signedIn(api: VirexoApi, identity: Identity) {
+@@ -41,2 +101,44 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
+-        syncQueue(it)
+-        loadInbox(it)
++        syncQueue(api)
++        loadInbox(api)
++    }
++
++    fun openDevices() {
++        if (state.identity == null) return
++        work { api ->
++            state = state.copy(devicesOpen = true, devices = null)
++            state = state.copy(devices = withContext(Dispatchers.IO) { api.loginSessions() })
++        }
++    }
++
++    fun closeDevices() {
++        if (state.busy) return
++        state = state.copy(devicesOpen = false, devices = null, notice = null)
++        refresh()
++    }
++
++    fun revokeDevice(id: String) {
++        val target = state.devices?.firstOrNull { it.id == id } ?: return
++        if (!state.devicesOpen || target.current) return
++        work { api ->
++            state = state.copy(devices = null)
++            val current = withContext(Dispatchers.IO) { api.revokeLoginSession(target.id) }
++            if (current) {
++                // Fail closed if the server identifies the supposedly remote device as ours.
++                val accountId = state.identity?.id
++                state = ChatUi(busy = true)
++                if (accountId != null) withContext(Dispatchers.IO) { store.discardAccount(accountId) }
++            } else {
++                state = state.copy(devices = null, notice = "Session revoked.")
++                state = state.copy(devices = withContext(Dispatchers.IO) { api.loginSessions() })
++            }
++        }
++    }
++
++    fun logoutAll() {
++        val accountId = state.identity?.id ?: return
++        if (!state.devicesOpen) return
++        work { api ->
++            withContext(Dispatchers.IO) { api.logoutAll() }
++            state = ChatUi(busy = true, notice = "All sessions signed out.")
++            withContext(Dispatchers.IO) { store.discardAccount(accountId) }
++        }
+@@ -128,2 +230,13 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
+-                    401 -> if (state.identity == null) ChatUi(notice = "Sign-in did not succeed. Check your credentials.")
+-                           else ChatUi(notice = "Your session expired. Sign in again.")
++                    401 -> when {
++                        state.identity != null -> {
++                            emailAttempt = null
++                            ChatUi(notice = "Your session expired. Sign in again.")
++                        }
++                        state.emailCodeMode && failure.code == "INVALID_EMAIL_CODE" ->
++                            state.copy(notice = "That code is invalid or expired. Check it or request a new code.")
++                        state.emailCodeMode -> {
++                            emailAttempt = null
++                            state.copy(codeEmail = null, notice = "Request a new sign-in code.")
++                        }
++                        else -> ChatUi(notice = "Sign-in did not succeed. Check your credentials.")
++                    }
+@@ -133,0 +247,3 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
++                    429 -> state.copy(notice = "Too many attempts. Wait before trying again.")
++                    503 -> state.copy(notice = if (state.emailCodeMode) "Email-code sign-in is unavailable. Use your password or retry later."
++                        else "The service is temporarily unavailable. Try again.")
+diff --git a/apps/android/app/src/main/kotlin/com/virexo/app/EmailCodeInput.kt b/apps/android/app/src/main/kotlin/com/virexo/app/EmailCodeInput.kt
+new file mode 100644
+index 0000000..801838c
+--- /dev/null
++++ b/apps/android/app/src/main/kotlin/com/virexo/app/EmailCodeInput.kt
+@@ -0,0 +1,17 @@
++package com.virexo.app
++
++import java.util.Locale
++
++internal object EmailCodeInput {
++    const val resendDelayMillis = 60_000L
++
++    fun normalizedEmail(value: String): String? = value.trim().lowercase(Locale.ROOT)
++        .takeIf { it.length in 3..254 && it.matches(Regex("[^\\s@]+@[^\\s@]+")) }
++
++    fun digits(value: String): String = value.filter { it in '0'..'9' }.take(6)
++
++    fun validCode(value: String): Boolean = value.length == 6 && value.all { it in '0'..'9' }
++
++    fun resendSeconds(deadline: Long, now: Long): Long = (deadline - now)
++        .coerceAtLeast(0L).let { (it + 999L) / 1000L }
++}
+diff --git a/apps/android/app/src/main/kotlin/com/virexo/app/MainActivity.kt b/apps/android/app/src/main/kotlin/com/virexo/app/MainActivity.kt
+index f41d021..5d9b401 100644
+--- a/apps/android/app/src/main/kotlin/com/virexo/app/MainActivity.kt
++++ b/apps/android/app/src/main/kotlin/com/virexo/app/MainActivity.kt
+@@ -3,0 +4 @@ import android.os.Bundle
++import android.os.SystemClock
+@@ -8,0 +10,2 @@ import androidx.compose.foundation.isSystemInDarkTheme
++import androidx.compose.foundation.rememberScrollState
++import androidx.compose.foundation.verticalScroll
+@@ -19,0 +23,5 @@ import androidx.lifecycle.viewmodel.compose.viewModel
++import com.virexo.transport.LoginSession
++import kotlinx.coroutines.delay
++import java.time.ZoneId
++import java.time.format.DateTimeFormatter
++import java.time.format.FormatStyle
+@@ -36 +44,7 @@ private fun VirexoScreen(model: ChatViewModel = viewModel()) {
+-    BackHandler(enabled = ui.room != null && !ui.busy) { model.backToInbox() }
++    BackHandler(enabled = !ui.busy && (ui.room != null || ui.devicesOpen || ui.emailCodeMode)) {
++        when {
++            ui.devicesOpen -> model.closeDevices()
++            ui.emailCodeMode -> model.cancelEmailCode()
++            else -> model.backToInbox()
++        }
++    }
+@@ -40 +54 @@ private fun VirexoScreen(model: ChatViewModel = viewModel()) {
+-                title = { Text(ui.room?.name ?: "Virexo") },
++                title = { Text(if (ui.devicesOpen) "Linked devices" else ui.room?.name ?: "Virexo") },
+@@ -42 +56,2 @@ private fun VirexoScreen(model: ChatViewModel = viewModel()) {
+-                    if (ui.room != null) TextButton(onClick = model::backToInbox, enabled = !ui.busy) { Text("Chats") }
++                    if (ui.devicesOpen) TextButton(onClick = model::closeDevices, enabled = !ui.busy) { Text("Chats") }
++                    else if (ui.room != null) TextButton(onClick = model::backToInbox, enabled = !ui.busy) { Text("Chats") }
+@@ -45 +60 @@ private fun VirexoScreen(model: ChatViewModel = viewModel()) {
+-                    if (ui.identity != null && ui.room == null) {
++                    if (ui.identity != null && ui.room == null && !ui.devicesOpen) {
+@@ -54 +69 @@ private fun VirexoScreen(model: ChatViewModel = viewModel()) {
+-            ui.notice?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(vertical = 10.dp)) }
++            ui.notice?.let { Text(it, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(vertical = 10.dp)) }
+@@ -56 +71,4 @@ private fun VirexoScreen(model: ChatViewModel = viewModel()) {
+-                ui.identity == null -> LoginScreen(ui.busy, model::login)
++                ui.identity == null -> if (ui.emailCodeMode) {
++                    EmailCodeScreen(ui, model::requestCode, model::verifyCode, model::cancelEmailCode)
++                } else LoginScreen(ui.busy, model::login, model::openEmailCode)
++                ui.devicesOpen -> DevicesScreen(ui, model::openDevices, model::revokeDevice, model::logoutAll)
+@@ -61,0 +80 @@ private fun VirexoScreen(model: ChatViewModel = viewModel()) {
++                    TextButton(onClick = model::openDevices, enabled = !ui.busy) { Text("Linked devices") }
+@@ -106 +125 @@ private fun VirexoScreen(model: ChatViewModel = viewModel()) {
+-private fun LoginScreen(busy: Boolean, login: (String, String) -> Unit) {
++private fun LoginScreen(busy: Boolean, login: (String, String) -> Unit, openEmailCode: () -> Unit) {
+@@ -109 +128 @@ private fun LoginScreen(busy: Boolean, login: (String, String) -> Unit) {
+-    Column(Modifier.fillMaxWidth().padding(vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
++    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+@@ -118,0 +138,106 @@ private fun LoginScreen(busy: Boolean, login: (String, String) -> Unit) {
++        TextButton(onClick = openEmailCode, enabled = !busy) { Text("Use an email code instead") }
++    }
++}
++
++@Composable
++private fun EmailCodeScreen(
++    ui: ChatUi,
++    request: (String) -> Unit,
++    verify: (String) -> Unit,
++    cancel: () -> Unit,
++) {
++    var email by remember { mutableStateOf(ui.codeEmail.orEmpty()) }
++    var code by remember(ui.codeEmail) { mutableStateOf("") }
++    var remaining by remember(ui.resendDeadline) {
++        mutableLongStateOf(EmailCodeInput.resendSeconds(ui.resendDeadline, SystemClock.elapsedRealtime()))
++    }
++    LaunchedEffect(ui.resendDeadline) {
++        while (true) {
++            remaining = EmailCodeInput.resendSeconds(ui.resendDeadline, SystemClock.elapsedRealtime())
++            if (remaining == 0L) break
++            delay(250)
++        }
++    }
++    Column(
++        Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 16.dp),
++        verticalArrangement = Arrangement.spacedBy(12.dp),
++    ) {
++        Text("Sign in with a code", style = MaterialTheme.typography.headlineMedium)
++        Text("Use the verified email address on your Virexo account.")
++        val requestedEmail = ui.codeEmail
++        if (requestedEmail == null) {
++            OutlinedTextField(email, { email = it.take(254) }, Modifier.fillMaxWidth(),
++                label = { Text("Email address") }, singleLine = true, enabled = !ui.busy,
++                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email))
++            Button(onClick = { request(email) },
++                enabled = !ui.busy && remaining == 0L && EmailCodeInput.normalizedEmail(email) != null) {
++                Text(if (remaining == 0L) "Request code" else "Wait ${remaining}s")
++            }
++        } else {
++            Text("Email: $requestedEmail", style = MaterialTheme.typography.bodyMedium)
++            Text("Enter the six-digit code if you receive one. It expires in ten minutes.")
++            OutlinedTextField(code, { code = EmailCodeInput.digits(it) }, Modifier.fillMaxWidth(),
++                label = { Text("Sign-in code") }, singleLine = true, enabled = !ui.busy,
++                visualTransformation = PasswordVisualTransformation(),
++                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword))
++            Button(onClick = { verify(code); code = "" },
++                enabled = !ui.busy && EmailCodeInput.validCode(code)) { Text("Verify and sign in") }
++            TextButton(onClick = { code = ""; request(requestedEmail) },
++                enabled = !ui.busy && remaining == 0L) {
++                Text(if (remaining == 0L) "Request another code" else "Request again in ${remaining}s")
++            }
++        }
++        TextButton(onClick = cancel, enabled = !ui.busy) { Text("Back to password sign-in") }
++    }
++}
++
++@Composable
++private fun DevicesScreen(
++    ui: ChatUi,
++    refresh: () -> Unit,
++    revoke: (String) -> Unit,
++    logoutAll: () -> Unit,
++) {
++    var selected by remember { mutableStateOf<LoginSession?>(null) }
++    var all by remember { mutableStateOf(false) }
++    val format = remember { DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM).withZone(ZoneId.systemDefault()) }
++    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
++        Text("Manage active sign-ins", style = MaterialTheme.typography.titleLarge)
++        Text("Sign out a session you no longer recognize. The server must confirm removal.")
++        TextButton(onClick = refresh, enabled = !ui.busy) { Text("Refresh sessions") }
++        if (ui.devices == null && !ui.busy) Text("Sessions not loaded. Try refreshing.")
++        LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
++            items(ui.devices.orEmpty(), key = { it.id }) { session ->
++                OutlinedCard(Modifier.fillMaxWidth()) {
++                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
++                        Text(if (session.current) "This device" else "Other sign-in", style = MaterialTheme.typography.titleMedium)
++                        Text("Session: …${session.id.takeLast(8)}", style = MaterialTheme.typography.labelMedium)
++                        Text("Updated: ${format.format(session.rotatedAt)}")
++                        Text("Expires: ${format.format(session.expiresAt)}")
++                        if (!session.current) TextButton(onClick = { selected = session }, enabled = !ui.busy) {
++                            Text("Sign out session")
++                        }
++                    }
++                }
++            }
++        }
++        OutlinedButton(onClick = { all = true }, enabled = !ui.busy, modifier = Modifier.fillMaxWidth()) {
++            Text("Sign out all devices")
++        }
++    }
++    val target = selected
++    if (target != null || all) {
++        AlertDialog(
++            onDismissRequest = { selected = null; all = false },
++            title = { Text(if (all) "Sign out everywhere?" else "Sign out this session?") },
++            text = { Text(if (all) "This will end every active sign-in, including this device." else
++                "The other session will lose access after the server confirms.") },
++            confirmButton = {
++                TextButton(onClick = {
++                    if (all) logoutAll() else target?.let { revoke(it.id) }
++                    selected = null
++                    all = false
++                }, enabled = !ui.busy) { Text("Sign out") }
++            },
++            dismissButton = { TextButton(onClick = { selected = null; all = false }) { Text("Cancel") } },
++        )
+diff --git a/apps/android/app/src/test/kotlin/com/virexo/app/EmailCodeInputTest.kt b/apps/android/app/src/test/kotlin/com/virexo/app/EmailCodeInputTest.kt
+new file mode 100644
+index 0000000..044d3fa
+--- /dev/null
++++ b/apps/android/app/src/test/kotlin/com/virexo/app/EmailCodeInputTest.kt
+@@ -0,0 +1,30 @@
++package com.virexo.app
++
++import org.junit.Assert.*
++import org.junit.Test
++
++class EmailCodeInputTest {
++    @Test
++    fun normalizesEmailWithoutAcceptingInvalidAddresses() {
++        assertEquals("user@example.test", EmailCodeInput.normalizedEmail(" User@Example.Test "))
++        listOf("", "a@", "@example.test", "a b@example.test", "a@b@c", "x".repeat(255) + "@example.test")
++            .forEach { assertNull(EmailCodeInput.normalizedEmail(it)) }
++    }
++
++    @Test
++    fun retainsLeadingZeroAndAsciiDigitsOnly() {
++        assertEquals("012345", EmailCodeInput.digits("01a2-3 4５56"))
++        assertTrue(EmailCodeInput.validCode("012345"))
++        assertFalse(EmailCodeInput.validCode("12345"))
++        assertFalse(EmailCodeInput.validCode("12345５"))
++        assertFalse(EmailCodeInput.validCode("1234567"))
++    }
++
++    @Test
++    fun roundsCooldownUpUntilDeadline() {
++        assertEquals(60L, EmailCodeInput.resendSeconds(61_000L, 1_000L))
++        assertEquals(1L, EmailCodeInput.resendSeconds(61_000L, 60_999L))
++        assertEquals(0L, EmailCodeInput.resendSeconds(61_000L, 61_000L))
++        assertEquals(0L, EmailCodeInput.resendSeconds(61_000L, 62_000L))
++    }
++}
