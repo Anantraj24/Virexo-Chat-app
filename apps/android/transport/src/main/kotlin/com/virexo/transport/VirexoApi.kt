@@ -13,8 +13,14 @@ import java.util.Locale
 
 data class Identity(val id: String, val username: String, val displayName: String)
 data class LoginSession(val id: String, val rotatedAt: Instant, val expiresAt: Instant, val current: Boolean)
-data class AuthMethods(val emailCode: Boolean, val google: Boolean)
+data class AuthMethods(val emailCode: Boolean, val google: Boolean, val googleAndroid: Boolean = false)
 class EmailCodeRequest internal constructor(val email: String)
+class GoogleAndroidChallenge internal constructor(
+    val clientId: String, val nonce: String, internal val proof: String,
+    internal val accountId: String?, internal val sessionGeneration: UUID?,
+) {
+    override fun toString(): String = "GoogleAndroidChallenge([redacted])"
+}
 data class Chat(val id: String, val name: String, val announcementOnly: Boolean, val canPost: Boolean = !announcementOnly,
     val canPin: Boolean = false, val canManagePins: Boolean = false, val isGroup: Boolean = false, val isCommunityChannel: Boolean = false)
 data class CommunitySummary(val id: String, val name: String, val description: String, val visibility: String, val viewerRole: String?)
@@ -95,6 +101,7 @@ class VirexoApi(
     @Volatile private var session: Session? = null
     private var activeRealtime: RealtimeConnection? = null
     private var pendingEmailCode: EmailCodeRequest? = null
+    private var pendingGoogle: GoogleAndroidChallenge? = null
     private val mediaLimit = 10 * 1024 * 1024
     private val supportedMimeTypes = mapOf(
         "image/jpeg" to "image", "image/png" to "image", "image/gif" to "image", "image/webp" to "image",
@@ -106,6 +113,7 @@ class VirexoApi(
     @Synchronized
     fun login(identifier: String, password: String): Identity {
         pendingEmailCode = null
+        pendingGoogle = null
         val result = request("POST", "/auth/login", buildJsonObject {
             put("identifier", identifier)
             put("password", password)
@@ -118,10 +126,93 @@ class VirexoApi(
         return identity
     }
 
+    /** The native proof is a one-use secret held only in this process, separate from web cookies. */
+    @Synchronized
+    fun beginGoogleAndroid(accountId: String? = null): GoogleAndroidChallenge {
+        pendingGoogle = null
+        pendingEmailCode = null
+        val current = if (accountId == null) {
+            if (session != null) throw ApiFailure(401, "SESSION_CHANGED")
+            null
+        } else {
+            if (resumeSessionForAccount(accountId)?.id != accountId) throw ApiFailure(401, "SESSION_CHANGED")
+            session ?: throw ApiFailure(401, "SIGN_IN_REQUIRED")
+        }
+        val purpose = if (current == null) "login" else "link"
+        val response = request("POST", "/auth/google/android/$purpose/challenge", buildJsonObject {}, auth = current)
+        val client = response.data.required("clientId")
+        val nonce = response.data.required("nonce")
+        val proof = response.data.required("proof")
+        response.data.requiredInstant("expiresAt")
+        if (!client.matches(Regex("[0-9]{1,30}-[a-zA-Z0-9_-]{8,128}[.]apps[.]googleusercontent[.]com")) ||
+            !nonce.matches(Regex("[a-zA-Z0-9_-]{43}")) || !proof.matches(Regex("[a-zA-Z0-9_-]{43}")))
+            throw ApiFailure(0, "INVALID_RESPONSE")
+        return GoogleAndroidChallenge(client, nonce, proof, accountId, current?.generation).also { pendingGoogle = it }
+    }
+
+    @Synchronized
+    fun cancelGoogleAndroid(attempt: GoogleAndroidChallenge) { if (pendingGoogle === attempt) pendingGoogle = null }
+
+    private fun consumeGoogleAttempt(attempt: GoogleAndroidChallenge, credential: String) {
+        if (pendingGoogle !== attempt) throw ApiFailure(401, "GOOGLE_CHALLENGE_CHANGED")
+        pendingGoogle = null
+        require(credential.length in 1..8192 && credential.matches(Regex("[a-zA-Z0-9_-]+[.][a-zA-Z0-9_-]+[.][a-zA-Z0-9_-]+")))
+        if (session?.generation != attempt.sessionGeneration || session?.accountId != attempt.accountId) {
+            throw ApiFailure(401, "SESSION_CHANGED")
+        }
+    }
+
+    @Synchronized
+    fun finishGoogleAndroidLogin(attempt: GoogleAndroidChallenge, credential: String): Identity {
+        if (attempt.accountId != null) throw ApiFailure(401, "GOOGLE_CHALLENGE_CHANGED")
+        consumeGoogleAttempt(attempt, credential)
+        val result = request("POST", "/auth/google/android/login/complete", buildJsonObject {
+            put("proof", attempt.proof)
+            put("credential", credential)
+        })
+        val row = result.data["user"] as? JsonObject ?: throw ApiFailure(0, "INVALID_RESPONSE")
+        val identity = Identity(row.required("id"), row.required("username"), row.string("displayName").orEmpty())
+        val token = result.data.required("accessToken")
+        if (identity.id.isBlank() || identity.username.isBlank() || !tokenSafe(token) || result.refreshCookie == null) {
+            throw ApiFailure(0, "INVALID_RESPONSE")
+        }
+        installNewSession(Session(identity.id, token, result.refreshCookie, UUID.randomUUID()))
+        return identity
+    }
+
+    @Synchronized
+    fun finishGoogleAndroidLink(attempt: GoogleAndroidChallenge, credential: String, password: String) {
+        val account = attempt.accountId ?: throw ApiFailure(401, "GOOGLE_CHALLENGE_CHANGED")
+        require(password.isNotBlank() && password.length <= 512)
+        if (resumeSessionForAccount(account)?.id != account) throw ApiFailure(401, "SESSION_CHANGED")
+        consumeGoogleAttempt(attempt, credential)
+        val current = session ?: throw ApiFailure(401, "SIGN_IN_REQUIRED")
+        // Never automatically retry an already consumed challenge after a password or proof rejection.
+        val result = request("POST", "/auth/google/android/link/complete", buildJsonObject {
+            put("proof", attempt.proof)
+            put("credential", credential)
+            put("password", password)
+        }, auth = current)
+        if (!result.data.requiredBoolean("linked")) throw ApiFailure(0, "INVALID_RESPONSE")
+    }
+
+    fun googleLinked(accountId: String): Boolean =
+        authenticated("GET", "/auth/google/link", expectedAccountId = accountId).requiredBoolean("linked")
+
+    @Synchronized
+    fun unlinkGoogle(accountId: String, password: String) {
+        require(password.isNotBlank() && password.length <= 512)
+        if (resumeSessionForAccount(accountId)?.id != accountId) throw ApiFailure(401, "SESSION_CHANGED")
+        val current = session ?: throw ApiFailure(401, "SIGN_IN_REQUIRED")
+        val result = request("DELETE", "/auth/google/link", buildJsonObject { put("password", password) }, auth = current)
+        if (result.data.requiredBoolean("linked")) throw ApiFailure(0, "INVALID_RESPONSE")
+    }
+
     /** The server acknowledges a request without confirming eligibility or actual delivery. */
     @Synchronized
     fun requestEmailCode(email: String): EmailCodeRequest {
         pendingEmailCode = null
+        pendingGoogle = null
         val normalized = email.trim().lowercase(Locale.ROOT)
         require(normalized.length in 3..254 && normalized.matches(Regex("[^\\s@]+@[^\\s@]+")))
         val response = request("POST", "/auth/email-code/request", buildJsonObject { put("email", normalized) })
@@ -282,6 +373,7 @@ class VirexoApi(
     }
 
     private fun installNewSession(candidate: Session) {
+        pendingGoogle = null
         activeRealtime?.close()
         activeRealtime = null
         if (vault != null) {
@@ -295,6 +387,7 @@ class VirexoApi(
     private fun clearLocalSession() {
         session = null
         pendingEmailCode = null
+        pendingGoogle = null
         activeRealtime?.close()
         activeRealtime = null
         try { vault?.clear() } catch (_: Exception) {
@@ -349,6 +442,7 @@ class VirexoApi(
         return AuthMethods(
             data.requiredBoolean("emailCode"),
             if ("google" in data) data.requiredBoolean("google") else false,
+            if ("googleAndroid" in data) data.requiredBoolean("googleAndroid") else false,
         )
     }
 

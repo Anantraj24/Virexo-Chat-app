@@ -57,6 +57,7 @@ jobs:
           test ! -e verification/android-message-tools-candidate.patch
           test ! -e verification/android-community-tools-candidate.patch
           test ! -e verification/android-background-outbox-candidate.patch
+          test ! -e verification/android-google-native-candidate.patch
       - name: Assemble native debug app with bounded build memory
         shell: bash
         working-directory: apps/android

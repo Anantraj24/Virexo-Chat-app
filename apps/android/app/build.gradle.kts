@@ -40,6 +40,9 @@ dependencies {
     implementation(project(":transport")) { exclude(group = "org.json", module = "json") }
     implementation("androidx.room:room-runtime:2.7.2")
     implementation("androidx.work:work-runtime:2.10.1")
+    implementation("androidx.credentials:credentials:1.5.0")
+    implementation("androidx.credentials:credentials-play-services-auth:1.5.0")
+    implementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")
     kapt("androidx.room:room-compiler:2.7.2")
     testImplementation("junit:junit:4.13.2")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")

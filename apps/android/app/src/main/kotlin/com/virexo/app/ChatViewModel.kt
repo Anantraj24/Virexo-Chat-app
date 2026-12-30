@@ -20,6 +20,7 @@ import com.virexo.transport.SavedMessage
 import com.virexo.transport.SavedCursor
 import com.virexo.transport.CommunitySummary
 import com.virexo.transport.EmailCodeRequest
+import com.virexo.transport.GoogleAndroidChallenge
 import com.virexo.transport.LoginSession
 import com.virexo.transport.VirexoApi
 import com.virexo.transport.RealtimeConnection
@@ -52,6 +53,11 @@ internal data class ChatUi(
     val devicesOpen: Boolean = false,
     val devices: List<LoginSession>? = null,
     val restoreLocked: Boolean = false,
+    val googleAvailable: Boolean = false,
+    val googleCapabilitiesChecked: Boolean = false,
+    val googleAttempt: GoogleAndroidChallenge? = null,
+    val googleSettingsOpen: Boolean = false,
+    val googleLinked: Boolean? = null,
     val replyTarget: ChatMessage? = null,
     val queueOpen: Boolean = false,
     val queueItems: List<QueueItem>? = null,
@@ -99,6 +105,7 @@ internal object AppSessionClient {
 internal class ChatViewModel(application: Application) : AndroidViewModel(application) {
     private val store = AppSessionClient.outbox(application)
     private var emailAttempt: EmailCodeRequest? = null
+    private var googleLinkPassword: String? = null
     private val api = AppSessionClient.get(application)
     private var foreground = false
     private var connection: RealtimeConnection? = null
@@ -371,8 +378,106 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
         }
     }
 
+    fun refreshGoogleAvailability() {
+        if (state.restoreLocked || state.identity != null || state.busy || state.googleCapabilitiesChecked) return
+        state = state.copy(googleCapabilitiesChecked = true)
+        work { client ->
+            val enabled = withContext(Dispatchers.IO) { client.authMethods().googleAndroid }
+            if (state.identity == null && !state.restoreLocked) state = state.copy(googleAvailable = enabled)
+        }
+    }
+
+    fun startGoogleLogin() {
+        if (!state.googleAvailable || state.restoreLocked || state.identity != null ||
+            state.emailCodeMode || state.googleAttempt != null || state.busy) return
+        work { client ->
+            val challenge = withContext(Dispatchers.IO) { client.beginGoogleAndroid() }
+            state = state.copy(googleAttempt = challenge)
+        }
+    }
+
+    fun cancelGoogleFlow(attempt: GoogleAndroidChallenge, message: String? = null) {
+        if (state.googleAttempt !== attempt) return
+        googleLinkPassword = null
+        state = state.copy(googleAttempt = null, notice = message)
+        viewModelScope.launch(Dispatchers.IO) { api?.cancelGoogleAndroid(attempt) }
+    }
+
+    fun finishGoogleFlow(attempt: GoogleAndroidChallenge, credential: String) {
+        if (state.googleAttempt !== attempt || state.busy) return
+        val password = googleLinkPassword
+        googleLinkPassword = null
+        state = state.copy(googleAttempt = null)
+        work { client ->
+            val account = state.identity?.id
+            if (account == null) {
+                val identity = withContext(Dispatchers.IO) { client.finishGoogleAndroidLogin(attempt, credential) }
+                signedIn(client, identity)
+            } else if (state.googleSettingsOpen && password != null) {
+                try {
+                    withContext(Dispatchers.IO) { client.finishGoogleAndroidLink(attempt, credential, password) }
+                    state = state.copy(googleLinked = true, notice = "Google account linked.")
+                } catch (failure: ApiFailure) {
+                    // A rejected password or one-time proof is not an automatic Virexo sign-out.
+                    if (withContext(Dispatchers.IO) { client.resumeSessionForAccount(account)?.id } != account) throw failure
+                    state = state.copy(googleLinked = withContext(Dispatchers.IO) { client.googleLinked(account) },
+                        notice = "Google linking was not confirmed. Check your password and start again.")
+                }
+            }
+        }
+    }
+
+    fun openGoogleSettings() {
+        val account = state.identity?.id ?: return
+        if (state.busy || state.room != null || state.googleSettingsOpen) return
+        state = state.copy(googleSettingsOpen = true, googleLinked = null)
+        work { client ->
+            val (linked, enabled) = withContext(Dispatchers.IO) { client.googleLinked(account) to client.authMethods().googleAndroid }
+            if (state.identity?.id == account && state.googleSettingsOpen) state = state.copy(googleLinked = linked, googleAvailable = enabled)
+        }
+    }
+
+    fun refreshGoogleSettings() {
+        if (state.busy || !state.googleSettingsOpen) return
+        state = state.copy(googleSettingsOpen = false)
+        openGoogleSettings()
+    }
+
+    fun closeGoogleSettings() {
+        if (state.busy || state.googleAttempt != null) return
+        googleLinkPassword = null
+        state = state.copy(googleSettingsOpen = false, googleLinked = null, notice = null)
+        refresh()
+    }
+
+    fun startGoogleLink(password: String) {
+        val account = state.identity?.id ?: return
+        if (state.busy || !state.googleSettingsOpen || !state.googleAvailable || state.googleLinked != false ||
+            state.googleAttempt != null || password.isBlank()) return
+        work { client ->
+            val challenge = withContext(Dispatchers.IO) { client.beginGoogleAndroid(account) }
+            googleLinkPassword = password
+            state = state.copy(googleAttempt = challenge)
+        }
+    }
+
+    fun unlinkGoogle(password: String) {
+        val account = state.identity?.id ?: return
+        if (state.busy || !state.googleSettingsOpen || state.googleLinked != true || password.isBlank()) return
+        work { client ->
+            try {
+                withContext(Dispatchers.IO) { client.unlinkGoogle(account, password) }
+                state = state.copy(googleLinked = false, notice = "Google account disconnected.")
+            } catch (failure: ApiFailure) {
+                if (withContext(Dispatchers.IO) { client.resumeSessionForAccount(account)?.id } != account) throw failure
+                state = state.copy(googleLinked = withContext(Dispatchers.IO) { client.googleLinked(account) },
+                    notice = "Google disconnect was not confirmed. A working password is required.")
+            }
+        }
+    }
+
     fun login(identifier: String, password: String) {
-        if (state.identity != null || state.emailCodeMode || state.restoreLocked) return
+        if (state.identity != null || state.emailCodeMode || state.restoreLocked || state.googleAttempt != null) return
         work { api ->
             val identity = withContext(Dispatchers.IO) { api.login(identifier, password) }
             signedIn(api, identity)
@@ -380,7 +485,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
     }
 
     fun openEmailCode() {
-        if (state.identity != null || state.emailCodeMode || state.restoreLocked) return
+        if (state.identity != null || state.emailCodeMode || state.restoreLocked || state.googleAttempt != null) return
         work { api ->
             val available = withContext(Dispatchers.IO) { api.authMethods().emailCode }
             state = if (available) state.copy(emailCodeMode = true)
@@ -1730,7 +1835,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
                     savedCursor = if (state.savedOpen) null else state.savedCursor)
             } finally {
                 state = state.copy(busy = false)
-                if (state.identity == null) { pendingPicker = null; pendingExport = null; stopRealtime() }
+                if (state.identity == null) { pendingPicker = null; pendingExport = null; googleLinkPassword = null; stopRealtime() }
                 else if (foreground) {
                     beginRealtime()
                     scheduleLiveRefresh()

@@ -125,3 +125,5 @@ Native WorkManager network-constrained text-outbox scheduling and account-scoped
 Native Google challenge backend implemented and targeted tests passed. Browser and Android proof scopes are separate, the new flag defaults off, and link/login requires valid existing account linkage. Native Credential Manager UI compilation and genuine Google OAuth device verification remain open.
 
 Native Google Credential Manager candidate is staged separately until the actual Android build, lint and app unit checks succeed. Google provider remains disabled by default; no real Android credential chooser, account linking or login device verification yet.
+
+Native Google Credential Manager login, linking and unlinking controls integrated after successful isolated Android and regular CI. Real Google OAuth credentials, configured OAuth signing identity, actual device login/link validation and native integration CI remain separate gates. No APK uploaded.
