@@ -805,3 +805,6 @@ Isolated Android 52765873463 succeeded (63,916,792-byte APK SHA-256 a7ac633edcd1
 
 ## Direct contact blocking
 The combined direct contact, web control and wake/privacy checkpoint passed 66/66 actual disposable PostgreSQL tests (ten suites), three focused web tests, targeted API/web/E2E lint and production build. Verified opposite-direction restrictions, prior-idempotent sends, scoped private list, historical access, group independence, real socket typing, presence, pending push/provider doubles, live calls and migration upgrade fixtures. Browser regression added and discovered, actual hosted run pending.
+
+## Native direct contact blocking candidate
+Fresh real 31/31 Kotlin transport tests on corrected direct block base; zero XML failure/error/skip, mailbox guards and lint. Exact reviewed source and reverse checks passed. Isolated SDK build, lint and instrumentation compilation pending. Device and live provider delivery unverified.

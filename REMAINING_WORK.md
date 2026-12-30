@@ -199,3 +199,5 @@ Native conversation mute candidate prepared for isolated SDK CI; live account-sc
 Native conversation notification mute has exact verified transport and isolated SDK source; integrated CI, physical UI and real push delivery remain separate. Group/mention notifications require distinct consent and local verification before enabling.
 
 Direct contact blocks implemented for API and web, local verification passed; hosted browser and native account-scoped controls remain next. External provider and physical-device checks remain open.
+
+Native direct contact controls and blocked account list prepared and transport verified; isolated native SDK and integrated CI remain pending.

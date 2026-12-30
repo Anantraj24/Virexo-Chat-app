@@ -1,0 +1,335 @@
+diff --git a/apps/android/app/src/main/kotlin/com/virexo/app/ChatViewModel.kt b/apps/android/app/src/main/kotlin/com/virexo/app/ChatViewModel.kt
+index 734129b..e397d44 100644
+--- a/apps/android/app/src/main/kotlin/com/virexo/app/ChatViewModel.kt
++++ b/apps/android/app/src/main/kotlin/com/virexo/app/ChatViewModel.kt
+@@ -120,0 +121,2 @@ internal data class ChatUi(
++    val directContactState: DirectContactState? = null,
++    val blockedContactWindow: BlockedContactWindow? = null,
+@@ -218 +220 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
+-            galleryState = state.galleryState?.clear(), muteState = null)
++            galleryState = state.galleryState?.clear(), muteState = null, directContactState = null, blockedContactWindow = null)
+@@ -274 +276 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
+-            galleryState = state.galleryState?.clear(), muteState = null)
++            galleryState = state.galleryState?.clear(), muteState = null, directContactState = null, blockedContactWindow = null)
+@@ -314 +316 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
+-                state = state.copy(joinedRoomId = null, typingUsers = emptySet(), room = null, forwardText = null, reportDraft = null, syncedDraft = null, draftSyncNotice = null, cachedHistory = false, cachedAt = null, groupState = null, threadState = null, pollState = null, searchState = null, galleryState = null, muteState = null, mediaDraft = null, imagePreview = null, reactionUncertain = emptySet(),
++                state = state.copy(joinedRoomId = null, typingUsers = emptySet(), room = null, forwardText = null, reportDraft = null, syncedDraft = null, draftSyncNotice = null, cachedHistory = false, cachedAt = null, groupState = null, threadState = null, pollState = null, searchState = null, galleryState = null, muteState = null, directContactState = null, mediaDraft = null, imagePreview = null, reactionUncertain = emptySet(),
+@@ -334 +336 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
+-                    state = state.copy(room = null, forwardText = null, reportDraft = null, syncedDraft = null, draftSyncNotice = null, cachedHistory = false, cachedAt = null, groupState = null, threadState = null, pollState = null, searchState = null, galleryState = null, muteState = null, mediaDraft = null, imagePreview = null, reactionUncertain = emptySet(), joinedRoomId = null, typingUsers = emptySet(),
++                    state = state.copy(room = null, forwardText = null, reportDraft = null, syncedDraft = null, draftSyncNotice = null, cachedHistory = false, cachedAt = null, groupState = null, threadState = null, pollState = null, searchState = null, galleryState = null, muteState = null, directContactState = null, mediaDraft = null, imagePreview = null, reactionUncertain = emptySet(), joinedRoomId = null, typingUsers = emptySet(),
+@@ -567 +569 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
+-        state = state.copy(profileOpen = true, ownProfile = null, ownReports = null, ownReportsNext = null)
++        state = state.copy(profileOpen = true, ownProfile = null, ownReports = null, ownReportsNext = null, blockedContactWindow = null)
+@@ -582 +584 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
+-        state = state.copy(profileOpen = false, ownProfile = null, ownReports = null, ownReportsNext = null, notice = null)
++        state = state.copy(profileOpen = false, ownProfile = null, ownReports = null, ownReportsNext = null, blockedContactWindow = null, notice = null)
+@@ -983 +985 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
+-            room = room, forwardText = null, reportDraft = null, syncedDraft = null, draftSyncNotice = null, cachedHistory = false, cachedAt = null, groupState = null, threadState = null, pollState = null, searchState = null, galleryState = null, muteState = null, mediaDraft = null, imagePreview = null, reactionUncertain = emptySet(), messages = emptyList(), composer = "", replyTarget = null, olderCursor = null, unreadCount = null)
++            room = room, forwardText = null, reportDraft = null, syncedDraft = null, draftSyncNotice = null, cachedHistory = false, cachedAt = null, groupState = null, threadState = null, pollState = null, searchState = null, galleryState = null, muteState = null, directContactState = null, mediaDraft = null, imagePreview = null, reactionUncertain = emptySet(), messages = emptyList(), composer = "", replyTarget = null, olderCursor = null, unreadCount = null)
+@@ -1238 +1240 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
+-                state = state.copy(room = null, forwardText = null, reportDraft = null, syncedDraft = null, draftSyncNotice = null, cachedHistory = false, cachedAt = null, groupState = null, threadState = null, pollState = null, searchState = null, galleryState = null, muteState = null, messages = emptyList(),
++                state = state.copy(room = null, forwardText = null, reportDraft = null, syncedDraft = null, draftSyncNotice = null, cachedHistory = false, cachedAt = null, groupState = null, threadState = null, pollState = null, searchState = null, galleryState = null, muteState = null, directContactState = null, messages = emptyList(),
+@@ -1245,0 +1248,58 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
++    fun openDirectContact() {
++        val account = state.identity?.id ?: return
++        val room = state.room ?: return
++        val peer = room.directPeerId ?: return
++        if (!foreground || state.busy || state.cachedHistory || state.mediaDraft != null || voiceDraft != null ||
++            state.imagePreview != null || state.forwardText != null || state.reportDraft != null) return
++        state = state.copy(directContactState = DirectContactState(account, room.id, peer))
++        refreshDirectContact()
++    }
++
++    fun closeDirectContact() {
++        if (!state.busy) state = state.copy(directContactState = null, notice = null)
++    }
++
++    fun refreshDirectContact() = loadDirectContact(null)
++    fun changeDirectContact(blocked: Boolean) = loadDirectContact(blocked)
++
++    private fun loadDirectContact(requested: Boolean?) {
++        val old = state.directContactState ?: return
++        if (!foreground || state.busy || state.cachedHistory ||
++            !old.scoped(state.identity?.id, state.room?.id, state.room?.directPeerId)) return
++        if (requested != null && (old.blocked == null || old.blocked == requested)) return
++        val pending = old.copy(blocked = null, requestId = java.util.UUID.randomUUID())
++        state = state.copy(directContactState = pending)
++        work { client ->
++            val result = withContext(Dispatchers.IO) {
++                if (requested == null) client.ownContactBlocked(pending.accountId, pending.peerId)
++                else client.setOwnContactBlocked(pending.accountId, pending.peerId, requested)
++            }
++            if (foreground && state.directContactState === pending &&
++                pending.scoped(state.identity?.id, state.room?.id, state.room?.directPeerId)) {
++                state = state.copy(directContactState = pending.copy(blocked = result))
++            }
++        }
++    }
++
++    fun loadBlockedContacts(older: Boolean = false, unblock: String? = null) {
++        val account = state.identity?.id ?: return
++        if (!foreground || !state.profileOpen || state.busy) return
++        val current = state.blockedContactWindow?.takeIf { it.accountId == account }
++        if (unblock != null && current?.contacts?.none { it.id == unblock } != false) return
++        val previous = if (older) current?.contacts ?: return else emptyList()
++        val cursor = if (older) current?.next ?: return else null
++        if (previous.size >= 100 || (older && unblock != null)) return
++        val pending = BlockedContactWindow(account)
++        state = state.copy(blockedContactWindow = pending)
++        work { client ->
++            val page = withContext(Dispatchers.IO) {
++                if (unblock != null) client.setOwnContactBlocked(account, unblock, false)
++                client.ownBlockedContacts(account, cursor)
++            }
++            if (foreground && state.profileOpen && state.identity?.id == account && state.blockedContactWindow === pending) {
++                val combined = (previous + page.contacts).distinctBy { it.id }.take(100)
++                state = state.copy(blockedContactWindow = pending.copy(contacts = combined, next = page.next.takeIf { combined.size < 100 }))
++            }
++        }
++    }
++
+@@ -1771 +1831 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
+-        state = state.copy(room = room, forwardText = null, reportDraft = null, syncedDraft = null, draftSyncNotice = null, cachedHistory = false, cachedAt = null, groupState = null, threadState = null, pollState = null, searchState = null, galleryState = null, muteState = null, mediaDraft = null, imagePreview = null, reactionUncertain = emptySet(), messages = emptyList(), composer = "", replyTarget = null, olderCursor = null, unreadCount = null)
++        state = state.copy(room = room, forwardText = null, reportDraft = null, syncedDraft = null, draftSyncNotice = null, cachedHistory = false, cachedAt = null, groupState = null, threadState = null, pollState = null, searchState = null, galleryState = null, muteState = null, directContactState = null, mediaDraft = null, imagePreview = null, reactionUncertain = emptySet(), messages = emptyList(), composer = "", replyTarget = null, olderCursor = null, unreadCount = null)
+@@ -1792 +1852 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
+-        state = state.copy(joinedRoomId = null, typingUsers = emptySet(), room = null, forwardText = null, reportDraft = null, syncedDraft = null, draftSyncNotice = null, cachedHistory = false, cachedAt = null, groupState = null, threadState = null, pollState = null, searchState = null, galleryState = null, muteState = null, mediaDraft = null, imagePreview = null, reactionUncertain = emptySet(), messages = emptyList(), composer = "", replyTarget = null, olderCursor = null, unreadCount = null, notice = null)
++        state = state.copy(joinedRoomId = null, typingUsers = emptySet(), room = null, forwardText = null, reportDraft = null, syncedDraft = null, draftSyncNotice = null, cachedHistory = false, cachedAt = null, groupState = null, threadState = null, pollState = null, searchState = null, galleryState = null, muteState = null, directContactState = null, mediaDraft = null, imagePreview = null, reactionUncertain = emptySet(), messages = emptyList(), composer = "", replyTarget = null, olderCursor = null, unreadCount = null, notice = null)
+@@ -2363 +2423 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
+-                    state = state.copy(room = null, forwardText = null, reportDraft = null, syncedDraft = null, draftSyncNotice = null, cachedHistory = false, cachedAt = null, groupState = null, threadState = null, pollState = null, searchState = null, galleryState = null, muteState = null, mediaDraft = null, imagePreview = null, reactionUncertain = emptySet(), messages = emptyList(),
++                    state = state.copy(room = null, forwardText = null, reportDraft = null, syncedDraft = null, draftSyncNotice = null, cachedHistory = false, cachedAt = null, groupState = null, threadState = null, pollState = null, searchState = null, galleryState = null, muteState = null, directContactState = null, mediaDraft = null, imagePreview = null, reactionUncertain = emptySet(), messages = emptyList(),
+@@ -2567 +2627 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
+-                    state = state.copy(room = null, forwardText = null, reportDraft = null, syncedDraft = null, draftSyncNotice = null, cachedHistory = false, cachedAt = null, groupState = null, threadState = null, pollState = null, searchState = null, galleryState = null, muteState = null, mediaDraft = null, imagePreview = null, reactionUncertain = emptySet(), messages = emptyList(), olderCursor = null,
++                    state = state.copy(room = null, forwardText = null, reportDraft = null, syncedDraft = null, draftSyncNotice = null, cachedHistory = false, cachedAt = null, groupState = null, threadState = null, pollState = null, searchState = null, galleryState = null, muteState = null, directContactState = null, mediaDraft = null, imagePreview = null, reactionUncertain = emptySet(), messages = emptyList(), olderCursor = null,
+@@ -2666 +2726 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
+-                        room = null, forwardText = null, reportDraft = null, syncedDraft = null, draftSyncNotice = null, cachedHistory = false, cachedAt = null, groupState = null, threadState = null, pollState = null, searchState = null, galleryState = null, muteState = null, mediaDraft = null, imagePreview = null, reactionUncertain = emptySet(), messages = emptyList(), composer = "", replyTarget = null, olderCursor = null, unreadCount = null,
++                        room = null, forwardText = null, reportDraft = null, syncedDraft = null, draftSyncNotice = null, cachedHistory = false, cachedAt = null, groupState = null, threadState = null, pollState = null, searchState = null, galleryState = null, muteState = null, directContactState = null, mediaDraft = null, imagePreview = null, reactionUncertain = emptySet(), messages = emptyList(), composer = "", replyTarget = null, olderCursor = null, unreadCount = null,
+@@ -2675 +2735 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
+-                state = copy.copy(galleryState = copy.galleryState?.clear(), muteState = null, groupState = copy.groupState?.clear(), threadState = copy.threadState?.clear(),
++                state = copy.copy(galleryState = copy.galleryState?.clear(), muteState = null, directContactState = null, blockedContactWindow = null, groupState = copy.groupState?.clear(), threadState = copy.threadState?.clear(),
+@@ -2679 +2739 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
+-                    searchState = state.searchState?.invalidate(), galleryState = state.galleryState?.clear(), muteState = null, groupState = state.groupState?.clear(),
++                    searchState = state.searchState?.invalidate(), galleryState = state.galleryState?.clear(), muteState = null, directContactState = null, blockedContactWindow = null, groupState = state.groupState?.clear(),
+diff --git a/apps/android/app/src/main/kotlin/com/virexo/app/DirectContactScreen.kt b/apps/android/app/src/main/kotlin/com/virexo/app/DirectContactScreen.kt
+new file mode 100644
+index 0000000..8cc9a84
+--- /dev/null
++++ b/apps/android/app/src/main/kotlin/com/virexo/app/DirectContactScreen.kt
+@@ -0,0 +1,71 @@
++package com.virexo.app
++
++import androidx.compose.foundation.layout.*
++import androidx.compose.material3.*
++import androidx.compose.runtime.*
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.unit.dp
++import com.virexo.transport.Identity
++import java.util.UUID
++
++internal data class DirectContactState(val accountId: String, val roomId: String, val peerId: String,
++    val blocked: Boolean? = null, val requestId: UUID = UUID.randomUUID()) {
++    fun scoped(account: String?, room: String?, peer: String?) = accountId == account && roomId == room && peerId == peer
++}
++
++internal data class BlockedContactWindow(val accountId: String, val contacts: List<Identity>? = null,
++    val next: String? = null, val requestId: UUID = UUID.randomUUID())
++
++@Composable
++internal fun DirectContactScreen(ui: ChatUi, model: ChatViewModel) {
++    val state = ui.directContactState ?: return
++    if (!state.scoped(ui.identity?.id, ui.room?.id, ui.room?.directPeerId) || ui.cachedHistory) return
++    var confirm by remember(state.requestId) { mutableStateOf(false) }
++    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
++        Text("Direct contact", style = MaterialTheme.typography.titleLarge)
++        Text("Blocking stops new direct messages and calls between you. Existing history and shared groups stay available.")
++        val blocked = state.blocked
++        Text(when (blocked) {
++            true -> "You blocked this contact."
++            false -> "You have not blocked this contact."
++            null -> if (ui.busy) "Checking contact preference…" else "Preference not confirmed. Refresh to check."
++        })
++        if (blocked == false) Button(onClick = { confirm = true }, enabled = !ui.busy,
++            modifier = Modifier.fillMaxWidth()) { Text("Block direct contact") }
++        if (blocked == true) Button(onClick = { model.changeDirectContact(false) }, enabled = !ui.busy,
++            modifier = Modifier.fillMaxWidth()) { Text("Unblock direct contact") }
++        OutlinedButton(onClick = model::refreshDirectContact, enabled = !ui.busy,
++            modifier = Modifier.fillMaxWidth()) { Text("Refresh contact preference") }
++    }
++    if (confirm && state.blocked == false) AlertDialog(
++        onDismissRequest = { confirm = false }, title = { Text("Block direct contact?") },
++        text = { Text("This stops new direct messages and calls, and ends any current direct call.") },
++        confirmButton = { TextButton(onClick = { confirm = false; model.changeDirectContact(true) }) { Text("Block") } },
++        dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } },
++    )
++}
++
++@Composable
++internal fun BlockedContactsSection(ui: ChatUi, model: ChatViewModel) {
++    val page = ui.blockedContactWindow?.takeIf { it.accountId == ui.identity?.id }
++    Text("Blocked contacts", style = MaterialTheme.typography.titleLarge)
++    Text("Manage your direct message and call restrictions.", style = MaterialTheme.typography.bodySmall)
++    TextButton(onClick = { model.loadBlockedContacts() }, enabled = !ui.busy) {
++        Text(if (page?.contacts == null) "View blocked contacts" else "Refresh blocked contacts")
++    }
++    page?.contacts?.let { contacts ->
++        if (contacts.isEmpty()) Text("No blocked contacts.")
++        contacts.forEach { person ->
++            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
++                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
++                Column(Modifier.weight(1f)) {
++                    Text(person.displayName.ifBlank { person.username })
++                    Text("@${person.username}", style = MaterialTheme.typography.bodySmall)
++                }
++                TextButton(onClick = { model.loadBlockedContacts(unblock = person.id) }, enabled = !ui.busy) { Text("Unblock") }
++            }
++        }
++        if (contacts.size >= 100) Text("Showing up to 100 contacts. Refresh after unblocking.", style = MaterialTheme.typography.bodySmall)
++        if (page?.next != null) TextButton(onClick = { model.loadBlockedContacts(older = true) }, enabled = !ui.busy) { Text("Load more contacts") }
++    }
++}
+diff --git a/apps/android/app/src/main/kotlin/com/virexo/app/MainActivity.kt b/apps/android/app/src/main/kotlin/com/virexo/app/MainActivity.kt
+index 88cb3a2..080fb51 100644
+--- a/apps/android/app/src/main/kotlin/com/virexo/app/MainActivity.kt
++++ b/apps/android/app/src/main/kotlin/com/virexo/app/MainActivity.kt
+@@ -92,0 +93 @@ private fun VirexoScreen(model: ChatViewModel = viewModel()) {
++            ui.directContactState != null -> model.closeDirectContact()
+@@ -119,0 +121 @@ private fun VirexoScreen(model: ChatViewModel = viewModel()) {
++                    ui.directContactState != null -> "Direct contact"
+@@ -137,0 +140 @@ private fun VirexoScreen(model: ChatViewModel = viewModel()) {
++                    else if (ui.directContactState != null) TextButton(onClick = model::closeDirectContact, enabled = !ui.busy) { Text("Back") }
+@@ -195,0 +199 @@ private fun VirexoScreen(model: ChatViewModel = viewModel()) {
++                ui.directContactState != null -> DirectContactScreen(ui, model)
+@@ -550,0 +555,2 @@ private fun ConversationPane(ui: ChatUi, model: ChatViewModel) {
++        if (room.directPeerId != null && !ui.cachedHistory) TextButton(onClick = model::openDirectContact,
++            enabled = !ui.busy && ui.mediaDraft == null) { Text("Direct contact") }
+diff --git a/apps/android/app/src/main/kotlin/com/virexo/app/OwnProfileScreen.kt b/apps/android/app/src/main/kotlin/com/virexo/app/OwnProfileScreen.kt
+index 41ab33d..218ad72 100644
+--- a/apps/android/app/src/main/kotlin/com/virexo/app/OwnProfileScreen.kt
++++ b/apps/android/app/src/main/kotlin/com/virexo/app/OwnProfileScreen.kt
+@@ -60,0 +61,2 @@ internal fun OwnProfileScreen(ui: ChatUi, model: ChatViewModel) {
++        BlockedContactsSection(ui, model)
++        HorizontalDivider()
+diff --git a/apps/android/transport/src/main/kotlin/com/virexo/transport/VirexoApi.kt b/apps/android/transport/src/main/kotlin/com/virexo/transport/VirexoApi.kt
+index e36421f..e7eb8da 100644
+--- a/apps/android/transport/src/main/kotlin/com/virexo/transport/VirexoApi.kt
++++ b/apps/android/transport/src/main/kotlin/com/virexo/transport/VirexoApi.kt
+@@ -32 +32,3 @@ data class Chat(val id: String, val name: String, val announcementOnly: Boolean,
+-    val canPin: Boolean = false, val canManagePins: Boolean = false, val isGroup: Boolean = false, val isCommunityChannel: Boolean = false)
++    val canPin: Boolean = false, val canManagePins: Boolean = false, val isGroup: Boolean = false, val isCommunityChannel: Boolean = false,
++    val directPeerId: String? = null)
++data class BlockedContactPage(val contacts: List<Identity>, val next: String?)
+@@ -650,0 +653,34 @@ class VirexoApi(
++    fun ownContactBlocked(accountId: String, peerId: String): Boolean {
++        require(accountId != peerId)
++        return authenticated("GET", "/users/${pathId(peerId)}/block", expectedAccountId = accountId)
++            .requiredBoolean("blocked")
++    }
++
++    fun setOwnContactBlocked(accountId: String, peerId: String, blocked: Boolean): Boolean {
++        require(accountId != peerId)
++        val value = authenticated("PUT", "/users/${pathId(peerId)}/block",
++            buildJsonObject { put("blocked", blocked) }, accountId).requiredBoolean("blocked")
++        if (value != blocked) throw ApiFailure(0, "INVALID_RESPONSE")
++        return value
++    }
++
++    fun ownBlockedContacts(accountId: String, before: String? = null, limit: Int = 20): BlockedContactPage {
++        require(limit in 1..50)
++        val query = "/users/blocked?limit=$limit" + (before?.let { "&before=${pathId(it)}" } ?: "")
++        val data = authenticated("GET", query, expectedAccountId = accountId)
++        val contacts = data.array("contacts").map { value ->
++            val item = value as? JsonObject ?: throw ApiFailure(0, "INVALID_RESPONSE")
++            val id = item.required("id")
++            if (id == accountId || !id.matches(Regex("[a-zA-Z0-9_-]{1,128}"))) throw ApiFailure(0, "INVALID_RESPONSE")
++            Identity(id, item.required("username"), item.required("displayName"))
++        }
++        if (contacts.size > limit || contacts.map { it.id }.toSet().size != contacts.size) throw ApiFailure(0, "INVALID_RESPONSE")
++        val next = when (val raw = data["next"]) {
++            JsonNull -> null
++            is JsonPrimitive -> raw.takeIf { it.isString }?.content?.takeIf { it != before && it == contacts.lastOrNull()?.id }
++                ?: throw ApiFailure(0, "INVALID_RESPONSE")
++            else -> throw ApiFailure(0, "INVALID_RESPONSE")
++        }
++        return BlockedContactPage(contacts, next)
++    }
++
+@@ -681,0 +718 @@ class VirexoApi(
++        var directPeerId: String? = null
+@@ -686,0 +724,2 @@ class VirexoApi(
++            directPeerId = user.required("id").takeIf { it.matches(Regex("[a-zA-Z0-9_-]{1,128}")) }
++                ?: throw ApiFailure(0, "INVALID_RESPONSE")
+@@ -692 +731 @@ class VirexoApi(
+-            isCommunityChannel = type == "group" && string("communityId") != null)
++            isCommunityChannel = type == "group" && string("communityId") != null, directPeerId = directPeerId)
+@@ -713 +752 @@ class VirexoApi(
+-        return DirectChatResult(Chat(row.required("id"), name, false), data.requiredBoolean("isExisting"))
++        return DirectChatResult(Chat(row.required("id"), name, false, directPeerId = recipientId), data.requiredBoolean("isExisting"))
+diff --git a/apps/android/transport/src/test/kotlin/com/virexo/transport/DirectContactTransportTest.kt b/apps/android/transport/src/test/kotlin/com/virexo/transport/DirectContactTransportTest.kt
+new file mode 100644
+index 0000000..68714f2
+--- /dev/null
++++ b/apps/android/transport/src/test/kotlin/com/virexo/transport/DirectContactTransportTest.kt
+@@ -0,0 +1,50 @@
++package com.virexo.transport
++
++import org.junit.Assume.assumeTrue
++import kotlin.test.Test
++import kotlin.test.assertEquals
++import kotlin.test.assertFailsWith
++import kotlin.test.assertFalse
++import kotlin.test.assertTrue
++
++class DirectContactTransportTest {
++    @Test fun privateOwnBlockSynchronizesAcrossSessionsAndPreservesGroupAccess() {
++        val origin = System.getenv("VIREXO_ANDROID_TEST_ORIGIN")
++        assumeTrue("Disposable API only", origin != null)
++        val local = requireNotNull(origin)
++        require(local.matches(Regex("http://127\\.0\\.0\\.1:[0-9]{1,5}")))
++        val password = requireNotNull(System.getenv("VIREXO_ANDROID_TEST_PASSWORD"))
++        val owner = VirexoApi(local, allowLocalHttp = true)
++        val other = VirexoApi(local, allowLocalHttp = true)
++        val peer = VirexoApi(local, allowLocalHttp = true)
++        val outsider = VirexoApi(local, allowLocalHttp = true)
++        val name = requireNotNull(System.getenv("VIREXO_ANDROID_TEST_USER"))
++        val a = owner.login(name, password)
++        assertEquals(a.id, other.login(name, password).id)
++        val b = peer.login(requireNotNull(System.getenv("VIREXO_ANDROID_TEST_BLOCK_PEER_USER")), password)
++        val c = outsider.login(requireNotNull(System.getenv("VIREXO_ANDROID_TEST_OUTSIDER_USER")), password)
++        try {
++            val room = owner.openDirect(a.id, b.id).chat
++            assertEquals(b.id, room.directPeerId)
++            assertEquals(a.id, peer.conversationDetails(b.id, room.id).directPeerId)
++            val group = owner.createGroup(a.id, "Block parity group", "", listOf(b.id, c.id))
++            assertEquals(null, owner.conversationDetails(a.id, group.id).directPeerId)
++            assertFalse(owner.ownContactBlocked(a.id, b.id))
++            assertTrue(owner.setOwnContactBlocked(a.id, b.id, true))
++            assertTrue(other.ownContactBlocked(a.id, b.id))
++            assertFalse(peer.ownContactBlocked(b.id, a.id))
++            assertTrue(other.ownBlockedContacts(a.id).contacts.any { it.id == b.id })
++            assertTrue(peer.ownBlockedContacts(b.id).contacts.none { it.id == a.id })
++            assertEquals("SESSION_CHANGED", assertFailsWith<ApiFailure> { peer.ownBlockedContacts(a.id) }.code)
++            assertEquals(403, assertFailsWith<ApiFailure> { owner.sendText(room.id, "Blocked outgoing fixture", "block-outgoing-fixture") }.status)
++            assertEquals(403, assertFailsWith<ApiFailure> { peer.sendText(room.id, "Blocked incoming fixture", "block-incoming-fixture") }.status)
++            assertTrue(peer.sendText(group.id, "Shared groups remain available", "block-group-fixture").isNotBlank())
++            assertFalse(other.setOwnContactBlocked(a.id, b.id, false))
++            assertFalse(owner.ownContactBlocked(a.id, b.id))
++            assertTrue(owner.sendText(room.id, "Unblocked fixture", "block-unblocked-fixture").isNotBlank())
++        } finally {
++            runCatching { owner.setOwnContactBlocked(a.id, b.id, false) }
++            listOf(owner, other, peer, outsider).forEach { runCatching { it.logout() } }
++        }
++    }
++}
+diff --git a/scripts/verify-android-transport.mjs b/scripts/verify-android-transport.mjs
+index 42b5ee8..940f5c9 100644
+--- a/scripts/verify-android-transport.mjs
++++ b/scripts/verify-android-transport.mjs
+@@ -35,0 +36 @@ const signupEmail = `native_signup_${fixtureId}@example.test`;
++const blockPeerEmail = `native_blockpeer_${fixtureId}@example.test`;
+@@ -39 +40 @@ const mailbox = installSyntheticEmailMailbox({
+-  addresses: [ownerEmail, peerEmail, outsiderEmail, signupEmail],
++  addresses: [ownerEmail, peerEmail, outsiderEmail, signupEmail, blockPeerEmail],
+@@ -72 +73 @@ try {
+-  const [owner, peer, outsider] = await Promise.all([create('owner'), create('peer'), create('outsider')]);
++  const [owner, peer, outsider, blockPeer] = await Promise.all([create('owner'), create('peer'), create('outsider'), create('blockpeer')]);
+@@ -165,0 +167 @@ try {
++      VIREXO_ANDROID_TEST_BLOCK_PEER_USER: blockPeer.user.username,
